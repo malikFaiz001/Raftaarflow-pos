@@ -1,0 +1,190 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator, Alert, FlatList, Modal, StyleSheet,
+  Text, TextInput, TouchableOpacity, View, KeyboardAvoidingView, Platform
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { categoryService } from '../services/api';
+
+export default function CategoriesScreen() {
+  const [categories, setCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
+  
+  // Modal state
+  const [modalVisible, setModalVisible] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [categoryName, setCategoryName] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+
+  const loadCategories = useCallback(async () => {
+    try {
+      const data = await categoryService.getCategories();
+      setCategories(data);
+    } catch (e) {
+      Alert.alert('Error', e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCategories();
+  }, [loadCategories]);
+
+  const openAddModal = () => {
+    setEditingId(null);
+    setCategoryName('');
+    setModalVisible(true);
+  };
+
+  const openEditModal = (category) => {
+    setEditingId(category.id);
+    setCategoryName(category.name);
+    setModalVisible(true);
+  };
+
+  const handleSave = async () => {
+    if (!categoryName.trim()) return;
+    setIsSaving(true);
+    try {
+      if (editingId) {
+        await categoryService.updateCategory(editingId, categoryName.trim());
+      } else {
+        await categoryService.createCategory(categoryName.trim());
+      }
+      setModalVisible(false);
+      loadCategories();
+    } catch (e) {
+      Alert.alert('Error', e.message);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDelete = (category) => {
+    Alert.alert(
+      'Delete Category',
+      `Are you sure you want to delete "${category.name}"?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await categoryService.deleteCategory(category.id);
+              loadCategories();
+            } catch (e) {
+              Alert.alert('Error', e.message);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const renderItem = ({ item }) => (
+    <View style={styles.card}>
+      <Text style={styles.cardName}>{item.name}</Text>
+      <View style={styles.actions}>
+        <TouchableOpacity style={styles.editBtn} onPress={() => openEditModal(item)}>
+          <Text style={styles.editText}>✏️ Edit</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.deleteBtn} onPress={() => handleDelete(item)}>
+          <Text style={styles.deleteText}>🗑️ Delete</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={styles.header}>
+        <Text style={styles.title}>Categories</Text>
+        <TouchableOpacity style={styles.addBtn} onPress={openAddModal}>
+          <Text style={styles.addBtnText}>+ Add Category</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.contentContainer}>
+        {loading ? (
+          <ActivityIndicator style={{ marginTop: 40 }} color="#2563EB" />
+        ) : (
+          <FlatList
+            data={categories}
+            keyExtractor={(item) => String(item.id)}
+            renderItem={renderItem}
+            contentContainerStyle={styles.list}
+            showsVerticalScrollIndicator={false}
+            ListEmptyComponent={<Text style={styles.emptyText}>No categories found. Add one!</Text>}
+          />
+        )}
+      </View>
+
+      {/* Add / Edit Modal */}
+      <Modal visible={modalVisible} animationType="fade" transparent>
+        <KeyboardAvoidingView 
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'} 
+          style={styles.modalBg}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>
+              {editingId ? 'Edit Category' : 'New Category'}
+            </Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. Electronics"
+              placeholderTextColor="#94A3B8"
+              value={categoryName}
+              onChangeText={setCategoryName}
+              autoFocus
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity 
+                style={[styles.modalBtn, styles.cancelBtn]} 
+                onPress={() => setModalVisible(false)}
+                disabled={isSaving}>
+                <Text style={styles.cancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity 
+                style={[styles.modalBtn, styles.saveBtn, isSaving && { opacity: 0.7 }]} 
+                onPress={handleSave}
+                disabled={isSaving}>
+                <Text style={styles.saveText}>{isSaving ? 'Saving...' : 'Save'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: '#F8FAFC' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
+  title: { fontSize: 22, fontWeight: '800', color: '#0F172A' },
+  addBtn: { backgroundColor: '#2563EB', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10 },
+  addBtnText: { color: '#FFF', fontSize: 13, fontWeight: '700' },
+  contentContainer: { flex: 1 },
+  list: { padding: 16, gap: 12 },
+  card: { backgroundColor: '#FFF', padding: 16, borderRadius: 14, borderWidth: 1, borderColor: '#E2E8F0', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  cardName: { fontSize: 16, fontWeight: '700', color: '#0F172A', flex: 1 },
+  actions: { flexDirection: 'row', gap: 8 },
+  editBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: '#EFF6FF' },
+  editText: { fontSize: 12, fontWeight: '600', color: '#2563EB' },
+  deleteBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: '#FEF2F2' },
+  deleteText: { fontSize: 12, fontWeight: '600', color: '#DC2626' },
+  emptyText: { textAlign: 'center', marginTop: 40, color: '#94A3B8', fontSize: 14 },
+  
+  // Modal
+  modalBg: { flex: 1, backgroundColor: 'rgba(15,23,42,0.5)', justifyContent: 'center', padding: 20 },
+  modalContent: { backgroundColor: '#FFF', borderRadius: 20, padding: 24 },
+  modalTitle: { fontSize: 20, fontWeight: '800', color: '#0F172A', marginBottom: 16 },
+  input: { backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, padding: 16, fontSize: 15, marginBottom: 20 },
+  modalActions: { flexDirection: 'row', gap: 12 },
+  modalBtn: { flex: 1, paddingVertical: 14, borderRadius: 12, alignItems: 'center' },
+  cancelBtn: { backgroundColor: '#F1F5F9' },
+  saveBtn: { backgroundColor: '#2563EB' },
+  cancelText: { fontSize: 14, fontWeight: '700', color: '#475569' },
+  saveText: { fontSize: 14, fontWeight: '700', color: '#FFF' },
+});

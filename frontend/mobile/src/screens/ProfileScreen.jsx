@@ -1,0 +1,279 @@
+// src/screens/ProfileScreen.jsx
+import React, { useState, useCallback } from 'react';
+import {
+  View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity,
+  ActivityIndicator, Alert, KeyboardAvoidingView, Platform
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
+import { api, formatMoney } from '../services/api'; // Using your axios instance
+
+export default function ProfileScreen() {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [formData, setFormData] = useState({
+    shop_name: '',
+    phone_number: '',
+    shop_address: '',
+    tax_info: '',
+  });
+
+  // Fetch settings when screen is focused
+  useFocusEffect(
+    useCallback(() => {
+      fetchSettings();
+    }, [])
+  );
+
+  const fetchSettings = async () => {
+    try {
+      const { data } = await api.get('/settings');
+      setFormData({
+        shop_name: data.shop_name || '',
+        phone_number: data.phone_number || '',
+        shop_address: data.shop_address || '',
+        tax_info: data.tax_info || '',
+      });
+    } catch (e) {
+      console.log('No settings found or error:', e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await api.put('/settings', formData);
+      Alert.alert('Success', 'Receipt settings saved successfully!');
+    } catch (e) {
+      Alert.alert('Error', 'Could not save settings: ' + e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleChange = (key, value) => {
+    setFormData(prev => ({ ...prev, [key]: value }));
+  };
+
+  const renderHeader = () => (
+    <View style={styles.header}>
+      <View style={styles.headerLeft}>
+        <View style={styles.logoBox}><Text style={{ fontSize: 20, color: '#FFF' }}>🧾</Text></View>
+        <View>
+          <Text style={styles.headerTitle}>LumaPOS</Text>
+          <Text style={styles.headerSubtitle}>REGISTER 01</Text>
+        </View>
+      </View>
+      <View style={styles.profileBtn}><Text style={{ fontSize: 18 }}>👤</Text></View>
+    </View>
+  );
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        {renderHeader()}
+        <ActivityIndicator style={{ marginTop: 40 }} color="#2563EB" />
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      {renderHeader()}
+      
+      <KeyboardAvoidingView 
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined} 
+        style={{ flex: 1 }}>
+        <ScrollView 
+          contentContainerStyle={styles.scrollContent} 
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled">
+
+          {/* Title Section */}
+          <View style={styles.titleSection}>
+            <Text style={styles.sectionEyebrow}>BUSINESS IDENTITY</Text>
+            <Text style={styles.sectionTitle}>Receipt Settings</Text>
+            <Text style={styles.sectionDesc}>
+              These details will appear at the top of every printed bill.
+            </Text>
+          </View>
+
+          {/* Form Card */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Shop information</Text>
+
+            <Text style={styles.label}>Shop Name</Text>
+            <TextInput
+              style={styles.input}
+              value={formData.shop_name}
+              onChangeText={t => handleChange('shop_name', t)}
+              placeholder="e.g. Northstar Retail"
+              placeholderTextColor="#94A3B8"
+            />
+
+            <Text style={styles.label}>Phone Number</Text>
+            <TextInput
+              style={styles.input}
+              value={formData.phone_number}
+              onChangeText={t => handleChange('phone_number', t)}
+              placeholder="e.g. +92 300 123 4567"
+              placeholderTextColor="#94A3B8"
+              keyboardType="phone-pad"
+            />
+
+            <Text style={styles.label}>Shop Address</Text>
+            <TextInput
+              style={styles.input}
+              value={formData.shop_address}
+              onChangeText={t => handleChange('shop_address', t)}
+              placeholder="e.g. 85 Main Boulevard, Lahore"
+              placeholderTextColor="#94A3B8"
+            />
+
+            <Text style={styles.label}>Tax / VAT Info</Text>
+            <TextInput
+              style={styles.input}
+              value={formData.tax_info}
+              onChangeText={t => handleChange('tax_info', t)}
+              placeholder="e.g. NTN 2048849-1"
+              placeholderTextColor="#94A3B8"
+            />
+
+            {/* Save Button (Added for functionality) */}
+            <TouchableOpacity 
+              style={[styles.saveBtn, saving && { opacity: 0.7 }]} 
+              onPress={handleSave}
+              disabled={saving}>
+              <Text style={styles.saveBtnText}>{saving ? 'Saving...' : 'Save Settings'}</Text>
+            </TouchableOpacity>
+
+            <View style={styles.divider} />
+
+            {/* Logo Upload UI (Mocked) */}
+            <Text style={styles.label}>Company Logo</Text>
+            <TouchableOpacity style={styles.uploadBox}>
+              <View style={styles.uploadIconCircle}>
+                <Text style={{ fontSize: 20, color: '#2563EB' }}>⬆️</Text>
+              </View>
+              <Text style={styles.uploadTitle}>Upload Company Logo</Text>
+              <Text style={styles.uploadSub}>Prints on every bill · PNG or JPG</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Live Preview Section */}
+          <View style={styles.previewHeader}>
+            <Text style={styles.previewTitle}>Live bill preview</Text>
+            <View style={styles.liveBadge}>
+              <Text style={styles.liveText}>LIVE</Text>
+            </View>
+          </View>
+
+          {/* Receipt Paper */}
+          <View style={styles.receiptContainer}>
+            <View style={styles.receiptPaper}>
+              
+              <View style={styles.receiptLogoBox}>
+                <Text style={{ fontSize: 24, color: '#FFF' }}>🧾</Text>
+              </View>
+              
+              <Text style={styles.receiptShopName}>
+                {formData.shop_name.toUpperCase() || 'YOUR SHOP NAME'}
+              </Text>
+              <Text style={styles.receiptText}>{formData.shop_address || 'Shop Address'}</Text>
+              <Text style={styles.receiptText}>{formData.phone_number || 'Phone Number'}</Text>
+              <Text style={styles.receiptText}>{formData.tax_info || 'Tax / VAT Info'}</Text>
+
+              <View style={styles.dashedLine} />
+
+              <View style={styles.receiptRow}>
+                <Text style={styles.receiptItemName}>Sample item × 1</Text>
+                <Text style={styles.receiptItemPrice}>{formatMoney(1200)}</Text>
+              </View>
+              <View style={styles.receiptRow}>
+                <Text style={styles.receiptItemName}>Another item × 2</Text>
+                <Text style={styles.receiptItemPrice}>{formatMoney(1800)}</Text>
+              </View>
+
+              <View style={styles.dashedLine} />
+
+              <View style={styles.receiptTotalRow}>
+                <Text style={styles.receiptTotalText}>TOTAL</Text>
+                <Text style={styles.receiptTotalAmount}>{formatMoney(3000)}</Text>
+              </View>
+
+              <View style={styles.dashedLine} />
+
+              <Text style={styles.receiptFooter}>WWW.BITNEKA.COM</Text>
+            </View>
+          </View>
+
+          <View style={{ height: 40 }} />
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: '#F8FAFC' },
+  
+  // Global Header
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  logoBox: { width: 44, height: 44, borderRadius: 12, backgroundColor: '#2563EB', alignItems: 'center', justifyContent: 'center' },
+  headerTitle: { fontSize: 18, fontWeight: '800', color: '#0F172A' },
+  headerSubtitle: { fontSize: 11, fontWeight: '700', color: '#94A3B8', letterSpacing: 1 },
+  profileBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#E2E8F0' },
+
+  // Main Content
+  scrollContent: { padding: 16 },
+  titleSection: { marginBottom: 20 },
+  sectionEyebrow: { fontSize: 12, fontWeight: '800', color: '#2563EB', letterSpacing: 0.5, marginBottom: 4 },
+  sectionTitle: { fontSize: 26, fontWeight: '800', color: '#0F172A', marginBottom: 6 },
+  sectionDesc: { fontSize: 14, color: '#64748B', lineHeight: 20 },
+
+  // Form Card
+  card: { backgroundColor: '#FFF', borderRadius: 16, padding: 20, marginBottom: 20, borderWidth: 1, borderColor: '#E2E8F0' },
+  cardTitle: { fontSize: 16, fontWeight: '800', color: '#0F172A', marginBottom: 16 },
+  label: { fontSize: 13, fontWeight: '700', color: '#0F172A', marginBottom: 8 },
+  input: { backgroundColor: '#FFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14, fontSize: 15, color: '#0F172A', marginBottom: 16 },
+  
+  saveBtn: { backgroundColor: '#2563EB', paddingVertical: 16, borderRadius: 12, alignItems: 'center', marginBottom: 20 },
+  saveBtnText: { color: '#FFF', fontSize: 16, fontWeight: '700' },
+  
+  divider: { height: 1, backgroundColor: '#E2E8F0', marginBottom: 20 },
+
+  // Upload Box
+  uploadBox: { borderWidth: 2, borderColor: '#E2E8F0', borderStyle: 'dashed', borderRadius: 16, padding: 24, alignItems: 'center', backgroundColor: '#F8FAFC' },
+  uploadIconCircle: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  uploadTitle: { fontSize: 15, fontWeight: '700', color: '#0F172A', marginBottom: 4 },
+  uploadSub: { fontSize: 12, color: '#94A3B8' },
+
+  // Preview Header
+  previewHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, paddingHorizontal: 4 },
+  previewTitle: { fontSize: 18, fontWeight: '800', color: '#0F172A' },
+  liveBadge: { backgroundColor: '#DCFCE7', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
+  liveText: { fontSize: 12, fontWeight: '800', color: '#16A34A', letterSpacing: 0.5 },
+
+  // Receipt Container
+  receiptContainer: { backgroundColor: '#F1F5F9', borderRadius: 16, padding: 16, alignItems: 'center' },
+  receiptPaper: { backgroundColor: '#FFF', width: '100%', padding: 24, borderRadius: 8, alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 },
+  
+  receiptLogoBox: { width: 48, height: 48, backgroundColor: '#0F172A', borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
+  receiptShopName: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 16, fontWeight: '700', color: '#0F172A', marginBottom: 8, textAlign: 'center' },
+  receiptText: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 12, color: '#64748B', marginBottom: 4, textAlign: 'center' },
+  
+  dashedLine: { width: '100%', borderBottomWidth: 1, borderStyle: 'dashed', borderBottomColor: '#CBD5E1', marginVertical: 20 },
+  
+  receiptRow: { flexDirection: 'row', justifyContent: 'space-between', width: '100%', marginBottom: 12 },
+  receiptItemName: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 13, color: '#64748B' },
+  receiptItemPrice: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 13, color: '#64748B' },
+  
+  receiptTotalRow: { flexDirection: 'row', justifyContent: 'space-between', width: '100%', alignItems: 'center' },
+  receiptTotalText: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 16, fontWeight: '700', color: '#0F172A' },
+  receiptTotalAmount: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 18, fontWeight: '700', color: '#0F172A' },
+
+  receiptFooter: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 11, color: '#0F172A', fontWeight: '600', marginTop: 4 }
+});

@@ -1,0 +1,53 @@
+# JavaScript dependencies and package-manager state
+**/node_modules/
+**/.npm/
+**/.yarn/cache/
+**/.pnp.*
+
+# React Native, Android and Gradle generated output
+**/android/**/build/
+**/android/.gradle/
+**/.gradle/
+**/.cxx/
+**/.kotlin/
+**/local.properties
+**/captures/
+**/outputs/
+**/*.apk
+**/*.aab
+**/*.hprof
+**/.metro-health-check*
+**/coverage/
+
+# iOS generated output and local IDE state
+**/ios/Pods/
+**/ios/build/
+**/DerivedData/
+**/xcuserdata/
+**/*.xcuserstate
+**/.idea/
+**/.vscode/*
+!**/.vscode/extensions.json
+
+# Local environment and secrets
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.sample
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.keystore
+**/debug.keystore
+**/key.properties
+**/secrets.*
+
+# Bundler configuration, OS/editor noise, logs
+**/.bundle/
+**/.DS_Store
+**/Thumbs.db
+**/*.log
+**/*~
+
+# Historical environment report contains machine-specific setup details
+/docs/archive/POS_REACT_NATIVE_ENVIRONMENT_PREPARATION.md
