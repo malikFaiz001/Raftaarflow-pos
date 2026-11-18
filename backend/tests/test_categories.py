@@ -138,3 +138,200 @@ async def test_category_delete_success_when_empty():
         # Verify not found now
         up_res = await client.put(f"/api/v1/categories/{cat_id}", json={"name": "Does Not Matter"})
         assert up_res.status_code == 404
+
+
+async def test_category_main_and_sub_creation_and_duplicate_validation():
+    """Verify Part 2/6: Main category required, sub optional, case-insensitive duplicate check, same main different sub allowed."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # 1. Main category required: empty or blank rejected
+        res_empty = await client.post("/api/v1/categories", json={"main_category": "   ", "sub_category": "Cola"})
+        assert res_empty.status_code == 422
+
+        res_no_main = await client.post("/api/v1/categories", json={"sub_category": "Only Sub"})
+        assert res_no_main.status_code == 422
+
+        # 2. Category creation succeeds with main + sub
+        res_beverage_water = await client.post(
+            "/api/v1/categories",
+            json={"main_category": "Beverages", "sub_category": "Water"},
+        )
+        assert res_beverage_water.status_code == 201
+        data_bw = res_beverage_water.json()
+        assert data_bw["name"] == "Beverages > Water"
+        assert data_bw["main_category"] == "Beverages"
+        assert data_bw["sub_category"] == "Water"
+
+        # 3. Duplicate category combination rejected case-insensitively and whitespace-normalized
+        res_dup = await client.post(
+            "/api/v1/categories",
+            json={"main_category": "  beverages  ", "sub_category": "  water  "},
+        )
+        assert res_dup.status_code == 409
+        assert "This category combination already exists." in res_dup.json()["detail"]
+
+        # 4. Different subcategories under same main category are allowed
+        res_beverage_soda = await client.post(
+            "/api/v1/categories",
+            json={"main_category": "Beverages", "sub_category": "Soda"},
+        )
+        assert res_beverage_soda.status_code == 201
+        assert res_beverage_soda.json()["name"] == "Beverages > Soda"
+
+        # 5. Main category without subcategory is allowed
+        res_beverage_only = await client.post(
+            "/api/v1/categories",
+            json={"main_category": "Beverages", "sub_category": ""},
+        )
+        assert res_beverage_only.status_code == 201
+        assert res_beverage_only.json()["name"] == "Beverages"
+        assert res_beverage_only.json()["sub_category"] is None
+
+        # 6. Duplicate main category without subcategory rejected case-insensitively
+        res_dup_main = await client.post(
+            "/api/v1/categories",
+            json={"main_category": "beverages"},
+        )
+        assert res_dup_main.status_code == 409
+        assert "This category combination already exists." in res_dup_main.json()["detail"]
+
+
+async def test_product_category_mandatory_enforcement():
+    """Verify Part 2.5/6: Product creation requires valid category; missing, invalid, and cross-shop IDs are rejected."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # Create valid category
+        c_res = await client.post("/api/v1/categories", json={"name": "Mandatory Cat Check"})
+        valid_cat_id = c_res.json()["id"]
+
+        # Missing category_id rejected
+        res_missing = await client.post(
+            "/api/v1/products",
+            json={"name": "Missing Cat Product", "sale_price": "50.00"},
+        )
+        assert res_missing.status_code == 422
+        assert "Category" in str(res_missing.json()["detail"])
+
+        # Invalid category_id (non-existent) rejected
+        res_invalid = await client.post(
+            "/api/v1/products",
+            json={"name": "Invalid Cat Product", "category_id": 9876543, "sale_price": "50.00"},
+        )
+        assert res_invalid.status_code == 422
+        assert "does not exist" in str(res_invalid.json()["detail"])
+
+        # Valid product creation succeeds
+        res_valid = await client.post(
+            "/api/v1/products",
+            json={"name": "Valid Cat Product", "category_id": valid_cat_id, "sale_price": "50.00", "stock": 5},
+        )
+        assert res_valid.status_code == 201
+        assert res_valid.json()["category_id"] == valid_cat_id
+
+
+async def test_category_internal_whitespace_normalization():
+    """Verify repeated internal whitespace is collapsed and duplicate combination rejected."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # Create with repeated internal spaces
+        res1 = await client.post(
+            "/api/v1/categories",
+            json={"main_category": "Fresh   Juices", "sub_category": "Orange   Pulp"},
+        )
+        assert res1.status_code == 201
+        data = res1.json()
+        assert data["name"] == "Fresh Juices > Orange Pulp"
+        assert data["main_category"] == "Fresh Juices"
+        assert data["sub_category"] == "Orange Pulp"
+
+        # Duplicate attempt with single space must be rejected
+        res2 = await client.post(
+            "/api/v1/categories",
+            json={"main_category": "Fresh Juices", "sub_category": "Orange Pulp"},
+        )
+        assert res2.status_code == 409
+        assert "already exists" in res2.json()["detail"].lower()
+
+
+async def test_category_product_count_and_inactive_assignment_protection():
+    """Verify product_count reporting and disallowing assignment of inactive categories."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # 1. Create category
+        c_res = await client.post("/api/v1/categories", json={"name": "Audit Soft Delete Cat"})
+        cat_id = c_res.json()["id"]
+
+        # Check product count is 0
+        list_res1 = await client.get("/api/v1/categories")
+        cat_item1 = next(c for c in list_res1.json() if c["id"] == cat_id)
+        assert cat_item1["product_count"] == 0
+
+        # 2. Add product with unit
+        p_res = await client.post(
+            "/api/v1/products",
+            json={
+                "name": "Audit Juice Bottle",
+                "category_id": cat_id,
+                "cost_price": "80.00",
+                "sale_price": "120.00",
+                "unit": "Bottle",
+                "stock": 10,
+            },
+        )
+        assert p_res.status_code == 201
+        prod_data = p_res.json()
+        assert prod_data["unit"] == "Bottle"
+        assert prod_data["main_category"] == "Audit Soft Delete Cat"
+        assert prod_data["barcode"] == prod_data["sku"]
+
+        # Check product count is now 1
+        list_res2 = await client.get("/api/v1/categories")
+        cat_item2 = next(c for c in list_res2.json() if c["id"] == cat_id)
+        assert cat_item2["product_count"] == 1
+
+        # 3. Soft-delete (deactivate) category
+        deact_res = await client.put(f"/api/v1/categories/{cat_id}", json={"is_active": False})
+        assert deact_res.status_code == 200
+        assert deact_res.json()["is_active"] is False
+
+        # 4. Attempt creating product with deactivated category must be rejected (422)
+        p_res_rejected = await client.post(
+            "/api/v1/products",
+            json={
+                "name": "Blocked Inactive Product",
+                "category_id": cat_id,
+                "cost_price": "10.00",
+                "sale_price": "20.00",
+            },
+        )
+        assert p_res_rejected.status_code == 422
+        assert "inactive" in p_res_rejected.json()["detail"].lower()
+
+        # 5. Attempt updating another product to deactivated category must be rejected (422)
+        valid_c_res = await client.post("/api/v1/categories", json={"name": "Active Category Alt"})
+        alt_cat_id = valid_c_res.json()["id"]
+        p2_res = await client.post(
+            "/api/v1/products",
+            json={
+                "name": "Product Alt",
+                "category_id": alt_cat_id,
+                "sale_price": "50.00",
+            },
+        )
+        p2_id = p2_res.json()["id"]
+
+        up_rejected = await client.put(
+            f"/api/v1/products/{p2_id}",
+            json={"category_id": cat_id},
+        )
+        assert up_rejected.status_code == 422
+        assert "inactive" in up_rejected.json()["detail"].lower()
+
+        # 6. Updating unit succeeds
+        up_unit = await client.put(
+            f"/api/v1/products/{p2_id}",
+            json={"unit": "Carton"},
+        )
+        assert up_unit.status_code == 200
+        assert up_unit.json()["unit"] == "Carton"
+

@@ -240,13 +240,16 @@ async def test_cross_shop_checkout_rejection_and_atomicity():
         headers_a = {"Authorization": f"Bearer {token_a}"}
         headers_b = {"Authorization": f"Bearer {token_b}"}
 
-        # Store A creates product
+        # Store A creates category and product
+        res_cat = await client.post("/api/v1/categories", headers=headers_a, json={"name": "Valuable Category"})
+        cat_a_id = res_cat.json()["id"]
         res_p = await client.post(
             "/api/v1/products",
             headers=headers_a,
             json={
                 "name": "Valuable Inventory Item",
                 "sku": "VAL-001",
+                "category_id": cat_a_id,
                 "cost_price": "500.00",
                 "sale_price": "1000.00",
                 "stock": 10,
@@ -327,3 +330,33 @@ async def test_shop_settings_isolation():
         res_b = await client.get("/api/v1/settings", headers=headers_b)
         assert res_b.json()["shop_name"] == "Beta Electronics Depot"
         assert res_b.json()["phone_number"] == "+92-300-2222222"
+
+
+async def test_cross_shop_category_usage_rejected():
+    """Verify Part 2.5/6: User B cannot use User A's category ID to create products."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token_a, shop_a, _ = await _register_and_login(client, name="Owner Cat A", username="owner_cat_a")
+        token_b, shop_b, _ = await _register_and_login(client, name="Owner Cat B", username="owner_cat_b")
+
+        headers_a = {"Authorization": f"Bearer {token_a}"}
+        headers_b = {"Authorization": f"Bearer {token_b}"}
+
+        # Owner A creates category in Shop A
+        res_cat_a = await client.post("/api/v1/categories", headers=headers_a, json={"name": "Shop A Secret Cat"})
+        assert res_cat_a.status_code == 201
+        cat_a_id = res_cat_a.json()["id"]
+
+        # Owner B attempts to create product referencing Shop A's category ID
+        res_prod_b = await client.post(
+            "/api/v1/products",
+            headers=headers_b,
+            json={
+                "name": "Intruder Product",
+                "category_id": cat_a_id,
+                "sale_price": "99.00",
+                "stock": 10,
+            },
+        )
+        assert res_prod_b.status_code == 422
+        assert "does not exist" in res_prod_b.json()["detail"]
+

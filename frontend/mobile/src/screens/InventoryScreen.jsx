@@ -23,6 +23,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import AppHeader from '../components/AppHeader';
 import SkeletonCard from '../components/SkeletonCard';
+import AddCategoryModal from '../components/AddCategoryModal';
 
 const getIcon = (category) => {
   switch (category?.toLowerCase()) {
@@ -35,16 +36,32 @@ const getIcon = (category) => {
   }
 };
 
+const UNITS = [
+  'Piece',
+  'Packet',
+  'Box',
+  'Carton',
+  'Bottle',
+  'Kilogram',
+  'Gram',
+  'Litre',
+  'Dozen',
+  'Bag',
+];
+
 const initialFormState = {
   name: '',
   category_id: '',
   stock: '0',
   cost_price: '',
   sale_price: '',
+  unit: 'Piece',
+  sku: '',
+  min_stock: '5',
 };
 
 export default function InventoryScreen() {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { cashier } = useAuth();
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -69,8 +86,29 @@ export default function InventoryScreen() {
 
   // Add Product modal state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isAddCategoryModalOpen, setIsAddCategoryModalOpen] = useState(false);
   const [formData, setFormData] = useState(initialFormState);
   const [isSaving, setIsSaving] = useState(false);
+
+  // Edit Product modal state
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [editFormData, setEditFormData] = useState(initialFormState);
+  const [isUpdating, setIsUpdating] = useState(false);
+
+  const handleCategoryCreated = (newCat) => {
+    if (!newCat) return;
+    setCategories((prev) => {
+      const exists = prev.some((c) =>
+        typeof c === 'object' ? c.id === newCat.id : String(c) === String(newCat.name)
+      );
+      return exists ? prev : [newCat, ...prev];
+    });
+    setFormData((prev) => ({
+      ...prev,
+      category_id: String(newCat.id),
+    }));
+  };
 
   // Stock adjustment in-flight tracker
   const [isAdjustingProductId, setIsAdjustingProductId] = useState(null);
@@ -95,6 +133,15 @@ export default function InventoryScreen() {
       setRefreshing(false);
     }
   }, [lowStockFilter]);
+
+  const fetchCategories = useCallback(async () => {
+    try {
+      const data = await categoryService.getCategories();
+      setCategories(data);
+    } catch (_) {
+      setCategories(['Mobile', 'Pharmacy', 'General']);
+    }
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -197,9 +244,10 @@ export default function InventoryScreen() {
   };
 
   const handleAddProduct = async () => {
-    const { name, category_id, stock, cost_price, sale_price } = formData;
+    const { name, category_id, stock, cost_price, sale_price, unit, sku, min_stock } = formData;
 
     if (!name.trim()) return Toast.show({ type: 'error', text1: 'Missing Field', text2: 'Product name is required.' });
+    if (!category_id) return Toast.show({ type: 'error', text1: 'Missing Field', text2: 'Please select a category before adding this product.' });
     if (!sale_price) return Toast.show({ type: 'error', text1: 'Missing Field', text2: 'Default sale price is required.' });
 
     setIsSaving(true);
@@ -210,17 +258,68 @@ export default function InventoryScreen() {
         cost_price: Number(cost_price) || 0,
         sale_price: Number(sale_price) || 0,
         stock: Number(stock) || 0,
-        min_stock: 5,
+        unit: unit || 'Piece',
+        sku: sku.trim() || undefined,
+        min_stock: Number(min_stock) || 5,
       });
 
       setIsAddModalOpen(false);
       setFormData(initialFormState);
       fetchProducts();
+      fetchCategories();
       Toast.show({ type: 'success', text1: 'Success', text2: 'Product added to inventory!' });
     } catch (e) {
       Toast.show({ type: 'error', text1: 'Could not add product', text2: e.message });
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const openEditModal = (product) => {
+    setEditingProduct(product);
+    setEditFormData({
+      name: product.name,
+      category_id: product.category_id ? String(product.category_id) : '',
+      stock: String(product.stock || 0),
+      cost_price: String(product.cost_price || '0'),
+      sale_price: String(product.sale_price || '0'),
+      unit: product.unit || 'Piece',
+      sku: product.sku || '',
+      min_stock: String(product.min_stock || 5),
+    });
+    setIsEditModalOpen(true);
+  };
+
+  const handleUpdateProduct = async () => {
+    if (!editingProduct) return;
+    const { name, category_id, cost_price, sale_price, unit, sku, min_stock } = editFormData;
+
+    if (!name.trim()) return Toast.show({ type: 'error', text1: 'Missing Field', text2: 'Product name is required.' });
+    if (!category_id) return Toast.show({ type: 'error', text1: 'Missing Field', text2: 'Please select a category.' });
+    if (!sale_price) return Toast.show({ type: 'error', text1: 'Missing Field', text2: 'Default sale price is required.' });
+
+    setIsUpdating(true);
+    try {
+      const updated = await productService.updateProduct(editingProduct.id, {
+        name: name.trim(),
+        category_id: category_id ? parseInt(category_id, 10) : null,
+        cost_price: Number(cost_price) || 0,
+        sale_price: Number(sale_price) || 0,
+        unit: unit || 'Piece',
+        sku: sku.trim() || undefined,
+        min_stock: Number(min_stock) || 5,
+        version: editingProduct.version,
+      });
+
+      setProducts((prev) => prev.map((p) => (p.id === editingProduct.id ? updated : p)));
+      setIsEditModalOpen(false);
+      setEditingProduct(null);
+      fetchProducts();
+      Toast.show({ type: 'success', text1: 'Success', text2: 'Product updated successfully!' });
+    } catch (e) {
+      Toast.show({ type: 'error', text1: 'Update Failed', text2: e.message });
+    } finally {
+      setIsUpdating(false);
     }
   };
 
@@ -329,67 +428,93 @@ export default function InventoryScreen() {
     </View>
   );
 
-  const renderItem = ({ item }) => (
-    <View
-      style={[
-        styles.itemRow,
-        {
-          backgroundColor: colors.surface,
-          borderColor: colors.border,
-        },
-      ]}
-    >
-      <View style={styles.itemLeft}>
-        <View style={[styles.itemIconBox, { backgroundColor: colors.surfaceMuted }]}>
-          <Text style={{ fontSize: 20 }}>{getIcon(item.category)}</Text>
+  const renderItem = ({ item }) => {
+    const isLow = item.stock <= (item.min_stock ?? 5);
+    const catLabel = item.category_name || item.category || '';
+    const unitLabel = item.unit || 'Piece';
+
+    return (
+      <View
+        style={[
+          styles.itemRow,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+          },
+        ]}
+      >
+        <View style={styles.itemLeft}>
+          <View style={[styles.itemIconBox, { backgroundColor: colors.surfaceMuted }]}>
+            <Text style={{ fontSize: 20 }}>{getIcon(catLabel)}</Text>
+          </View>
+          <View style={styles.itemInfo}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={[styles.itemName, { color: colors.text, flexShrink: 1 }]} numberOfLines={1}>
+                {item.name}
+              </Text>
+              {isLow && (
+                <View style={{ backgroundColor: isDark ? '#3D1D20' : '#FEF2F2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: colors.danger }}>LOW</Text>
+                </View>
+              )}
+            </View>
+            <Text style={[styles.itemMeta, { color: colors.textSecondary }]} numberOfLines={1}>
+              SKU: {item.sku} {catLabel ? `• ${catLabel}` : ''}
+            </Text>
+            <Text style={[styles.itemPrice, { color: colors.textSecondary }]} numberOfLines={1}>
+              Cost {formatMoney(item.cost_price)} • Sale {formatMoney(item.sale_price)} • {item.stock} {unitLabel}
+            </Text>
+          </View>
         </View>
-        <View style={styles.itemInfo}>
-          <Text style={[styles.itemName, { color: colors.text }]} numberOfLines={1}>
-            {item.name}
-          </Text>
-          <Text style={[styles.itemMeta, { color: colors.textSecondary }]} numberOfLines={1}>
-            SKU: {item.sku} {item.category ? `• ${item.category}` : ''}
-          </Text>
-          <Text style={[styles.itemPrice, { color: colors.textSecondary }]} numberOfLines={1}>
-            Cost {formatMoney(item.cost_price)} • Sale {formatMoney(item.sale_price)}
-          </Text>
+
+        <View style={styles.itemActions}>
+          {/* Edit Product Action Button */}
+          <TouchableOpacity
+            style={[
+              styles.historyBtn,
+              { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+            ]}
+            onPress={() => openEditModal(item)}
+            accessibilityRole="button"
+            accessibilityLabel={`Edit product ${item.name}`}
+          >
+            <Text style={{ fontSize: 13 }}>✏️</Text>
+          </TouchableOpacity>
+
+          {/* Restored Movement History Trigger Button */}
+          <TouchableOpacity
+            style={[
+              styles.historyBtn,
+              { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+            ]}
+            onPress={() => openMovementsModal(item)}
+            accessibilityLabel={`View movement history for ${item.name}`}
+          >
+            <Text style={{ fontSize: 13 }}>📜</Text>
+          </TouchableOpacity>
+
+          {/* Stepper Stock Adjustment */}
+          <View style={[styles.stepper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Pressable
+              style={styles.stepBtn}
+              onPress={() => handleStockChange(item, -1)}
+              disabled={isAdjustingProductId === item.id}
+            >
+              <Text style={[styles.stepBtnText, { color: colors.primary }]}>−</Text>
+            </Pressable>
+            <Text style={[styles.stepQty, { color: colors.text }]}>{item.stock}</Text>
+            <Pressable
+              style={styles.stepBtn}
+              onPress={() => handleStockChange(item, 1)}
+              disabled={isAdjustingProductId === item.id}
+            >
+              <Text style={[styles.stepBtnText, { color: colors.primary }]}>+</Text>
+            </Pressable>
+          </View>
         </View>
       </View>
-
-      <View style={styles.itemActions}>
-        {/* Restored Movement History Trigger Button */}
-        <TouchableOpacity
-          style={[
-            styles.historyBtn,
-            { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
-          ]}
-          onPress={() => openMovementsModal(item)}
-          accessibilityLabel={`View movement history for ${item.name}`}
-        >
-          <Text style={{ fontSize: 13 }}>📜</Text>
-        </TouchableOpacity>
-
-        {/* Stepper Stock Adjustment */}
-        <View style={[styles.stepper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Pressable
-            style={styles.stepBtn}
-            onPress={() => handleStockChange(item, -1)}
-            disabled={isAdjustingProductId === item.id}
-          >
-            <Text style={[styles.stepBtnText, { color: colors.primary }]}>−</Text>
-          </Pressable>
-          <Text style={[styles.stepQty, { color: colors.text }]}>{item.stock}</Text>
-          <Pressable
-            style={styles.stepBtn}
-            onPress={() => handleStockChange(item, 1)}
-            disabled={isAdjustingProductId === item.id}
-          >
-            <Text style={[styles.stepBtnText, { color: colors.primary }]}>+</Text>
-          </Pressable>
-        </View>
-      </View>
-    </View>
-  );
+    );
+  };
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -468,7 +593,27 @@ export default function InventoryScreen() {
               onChangeText={(t) => setFormData((prev) => ({ ...prev, name: t }))}
             />
 
-            <Text style={[styles.label, { color: colors.text }]}>Category</Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, marginTop: 4 }}>
+              <Text style={[styles.label, { color: colors.text, marginBottom: 0 }]}>Category *</Text>
+              <TouchableOpacity
+                onPress={() => setIsAddCategoryModalOpen(true)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  borderRadius: 10,
+                  backgroundColor: colors.surfaceSubtle,
+                  borderWidth: 1,
+                  borderColor: colors.primary,
+                }}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Add Category"
+              >
+                <Text style={{ fontSize: 13, fontWeight: '800', color: colors.primary }}>+ Add Category</Text>
+              </TouchableOpacity>
+            </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
               {categories.map((c) => {
                 const catId = typeof c === 'object' ? String(c.id) : String(c);
@@ -504,6 +649,49 @@ export default function InventoryScreen() {
               })}
             </ScrollView>
 
+            {/* Unit Selection */}
+            <Text style={[styles.label, { color: colors.text }]}>Unit of Measurement *</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+              {UNITS.map((u) => {
+                const isSelected = (formData.unit || 'Piece') === u;
+                return (
+                  <TouchableOpacity
+                    key={u}
+                    style={[
+                      styles.modalCatPill,
+                      { backgroundColor: colors.card, borderColor: colors.border },
+                      isSelected && { backgroundColor: colors.primary, borderColor: colors.primary },
+                    ]}
+                    onPress={() => setFormData((prev) => ({ ...prev, unit: u }))}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.modalCatText,
+                        { color: colors.textSecondary },
+                        isSelected && { color: colors.onPrimary, fontWeight: '700' },
+                      ]}
+                    >
+                      {u}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {/* Barcode / SKU Input */}
+            <Text style={[styles.label, { color: colors.text }]}>Barcode / SKU <Text style={{ color: colors.textMuted, fontWeight: '400' }}>(Optional)</Text></Text>
+            <TextInput
+              style={[
+                styles.input,
+                { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
+              ]}
+              placeholder="Auto-generated if left blank"
+              placeholderTextColor={colors.textSecondary}
+              value={formData.sku}
+              onChangeText={(t) => setFormData((prev) => ({ ...prev, sku: t }))}
+            />
+
             <Text style={[styles.label, { color: colors.text }]}>Opening Stock *</Text>
             <TextInput
               style={[
@@ -515,6 +703,19 @@ export default function InventoryScreen() {
               keyboardType="numeric"
               value={formData.stock}
               onChangeText={(t) => setFormData((prev) => ({ ...prev, stock: t }))}
+            />
+
+            <Text style={[styles.label, { color: colors.text }]}>Low-Stock Alert Threshold</Text>
+            <TextInput
+              style={[
+                styles.input,
+                { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
+              ]}
+              placeholder="5"
+              placeholderTextColor={colors.textSecondary}
+              keyboardType="numeric"
+              value={formData.min_stock}
+              onChangeText={(t) => setFormData((prev) => ({ ...prev, min_stock: t }))}
             />
 
             <Text style={[styles.label, { color: colors.text }]}>Purchase Price (Rs.)</Text>
@@ -543,6 +744,76 @@ export default function InventoryScreen() {
               onChangeText={(t) => setFormData((prev) => ({ ...prev, sale_price: t }))}
             />
 
+            {/* Real-time Profit Indicator */}
+            {(() => {
+              const cost = parseFloat(formData.cost_price);
+              const sale = parseFloat(formData.sale_price);
+
+              if (
+                formData.cost_price === '' ||
+                formData.sale_price === '' ||
+                isNaN(cost) ||
+                isNaN(sale) ||
+                sale <= 0 ||
+                cost < 0
+              ) {
+                return null;
+              }
+
+              const profit = sale - cost;
+              const margin = (profit / sale) * 100;
+              const isLoss = profit < 0;
+              const isZero = profit === 0;
+              const isLowMargin = profit > 0 && margin < 15;
+              const indicatorColor = isLoss
+                ? '#EF4444'
+                : isZero
+                ? (isDark ? '#94A3B8' : '#64748B')
+                : isLowMargin
+                ? '#F59E0B'
+                : '#10A37F';
+              const marginDisplay = Math.round(margin);
+              const profitFormatted = Math.abs(profit).toLocaleString('en-IN', {
+                minimumFractionDigits: 0,
+                maximumFractionDigits: 2,
+              });
+
+              let label = `Profit: Rs. ${profitFormatted} (${marginDisplay}% margin)`;
+              if (isLoss) {
+                label = `Loss: Rs. ${profitFormatted} (${marginDisplay}% margin)`;
+              } else if (isZero) {
+                label = `Zero Profit: Rs. 0 (0% margin)`;
+              }
+
+              return (
+                <View
+                  testID="profit-indicator"
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    marginTop: 6,
+                    marginBottom: 12,
+                    paddingHorizontal: 14,
+                    paddingVertical: 10,
+                    borderRadius: 10,
+                    backgroundColor: isDark ? '#1E293B' : '#F8FAFC',
+                    borderLeftWidth: 4,
+                    borderLeftColor: indicatorColor,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 14,
+                      fontWeight: '800',
+                      color: indicatorColor,
+                    }}
+                  >
+                    {label}
+                  </Text>
+                </View>
+              );
+            })()}
+
             <TouchableOpacity
               style={[
                 styles.submitBtn,
@@ -556,6 +827,255 @@ export default function InventoryScreen() {
                 <ActivityIndicator color={colors.onPrimary} />
               ) : (
                 <Text style={[styles.submitBtnText, { color: colors.onPrimary }]}>Save Product</Text>
+              )}
+            </TouchableOpacity>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Edit Product Modal */}
+      <Modal
+        visible={isEditModalOpen}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setIsEditModalOpen(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[styles.modalContainer, { backgroundColor: colors.surface }]}
+        >
+          <ScrollView contentContainerStyle={styles.modalScrollContent}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={[styles.modalTitle, { color: colors.text }]}>Edit Product</Text>
+                <Text style={[styles.modalSubtitle, { color: colors.textSecondary }]}>
+                  Update catalog information and prices.
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setIsEditModalOpen(false)}
+                style={[styles.closeBtn, { backgroundColor: colors.surfaceMuted }]}
+                accessibilityRole="button"
+                accessibilityLabel="Close Edit Modal"
+              >
+                <Text style={{ fontSize: 16, color: colors.textSecondary }}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            <Text style={[styles.label, { color: colors.text }]}>Product Name *</Text>
+            <TextInput
+              style={[
+                styles.input,
+                { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
+              ]}
+              placeholder="e.g. Panadol 500mg"
+              placeholderTextColor={colors.textSecondary}
+              value={editFormData.name}
+              onChangeText={(t) => setEditFormData((prev) => ({ ...prev, name: t }))}
+            />
+
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, marginTop: 4 }}>
+              <Text style={[styles.label, { color: colors.text, marginBottom: 0 }]}>Category *</Text>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+              {categories.map((c) => {
+                const catId = typeof c === 'object' ? String(c.id) : String(c);
+                const catName = typeof c === 'object' ? c.name : String(c);
+                const isSelected = String(editFormData.category_id) === catId || editFormData.category_id === catName;
+                return (
+                  <TouchableOpacity
+                    key={catId}
+                    style={[
+                      styles.modalCatPill,
+                      { backgroundColor: colors.card, borderColor: colors.border },
+                      isSelected && { backgroundColor: colors.primary, borderColor: colors.primary },
+                    ]}
+                    onPress={() =>
+                      setEditFormData((prev) => ({
+                        ...prev,
+                        category_id: catId,
+                      }))
+                    }
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.modalCatText,
+                        { color: colors.textSecondary },
+                        isSelected && { color: colors.onPrimary, fontWeight: '700' },
+                      ]}
+                    >
+                      {catName}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {/* Unit Selection */}
+            <Text style={[styles.label, { color: colors.text }]}>Unit of Measurement *</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+              {UNITS.map((u) => {
+                const isSelected = (editFormData.unit || 'Piece') === u;
+                return (
+                  <TouchableOpacity
+                    key={u}
+                    style={[
+                      styles.modalCatPill,
+                      { backgroundColor: colors.card, borderColor: colors.border },
+                      isSelected && { backgroundColor: colors.primary, borderColor: colors.primary },
+                    ]}
+                    onPress={() => setEditFormData((prev) => ({ ...prev, unit: u }))}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.modalCatText,
+                        { color: colors.textSecondary },
+                        isSelected && { color: colors.onPrimary, fontWeight: '700' },
+                      ]}
+                    >
+                      {u}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {/* Barcode / SKU Input */}
+            <Text style={[styles.label, { color: colors.text }]}>Barcode / SKU</Text>
+            <TextInput
+              style={[
+                styles.input,
+                { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
+              ]}
+              placeholder="Barcode or SKU"
+              placeholderTextColor={colors.textSecondary}
+              value={editFormData.sku}
+              onChangeText={(t) => setEditFormData((prev) => ({ ...prev, sku: t }))}
+            />
+
+            <Text style={[styles.label, { color: colors.text }]}>Low-Stock Alert Threshold</Text>
+            <TextInput
+              style={[
+                styles.input,
+                { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
+              ]}
+              placeholder="5"
+              placeholderTextColor={colors.textSecondary}
+              keyboardType="numeric"
+              value={editFormData.min_stock}
+              onChangeText={(t) => setEditFormData((prev) => ({ ...prev, min_stock: t }))}
+            />
+
+            <Text style={[styles.label, { color: colors.text }]}>Purchase Price (Rs.)</Text>
+            <TextInput
+              style={[
+                styles.input,
+                { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
+              ]}
+              placeholder="0.00"
+              placeholderTextColor={colors.textSecondary}
+              keyboardType="numeric"
+              value={editFormData.cost_price}
+              onChangeText={(t) => setEditFormData((prev) => ({ ...prev, cost_price: t }))}
+            />
+
+            <Text style={[styles.label, { color: colors.text }]}>Default Sale Price (Rs.) *</Text>
+            <TextInput
+              style={[
+                styles.input,
+                { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
+              ]}
+              placeholder="0.00"
+              placeholderTextColor={colors.textSecondary}
+              keyboardType="numeric"
+              value={editFormData.sale_price}
+              onChangeText={(t) => setEditFormData((prev) => ({ ...prev, sale_price: t }))}
+            />
+
+            {/* Real-time Profit Indicator in Edit Modal */}
+            {(() => {
+              const cost = parseFloat(editFormData.cost_price);
+              const sale = parseFloat(editFormData.sale_price);
+
+              if (
+                editFormData.cost_price === '' ||
+                editFormData.sale_price === '' ||
+                isNaN(cost) ||
+                isNaN(sale) ||
+                sale <= 0 ||
+                cost < 0
+              ) {
+                return null;
+              }
+
+              const profit = sale - cost;
+              const margin = (profit / sale) * 100;
+              const isLoss = profit < 0;
+              const isZero = profit === 0;
+              const isLowMargin = profit > 0 && margin < 15;
+              const indicatorColor = isLoss
+                ? '#EF4444'
+                : isZero
+                ? (isDark ? '#94A3B8' : '#64748B')
+                : isLowMargin
+                ? '#F59E0B'
+                : '#10A37F';
+              const marginDisplay = Math.round(margin);
+              const profitFormatted = Math.abs(profit).toLocaleString('en-IN', {
+                minimumFractionDigits: 0,
+                maximumFractionDigits: 2,
+              });
+
+              let label = `Profit: Rs. ${profitFormatted} (${marginDisplay}% margin)`;
+              if (isLoss) {
+                label = `Loss: Rs. ${profitFormatted} (${marginDisplay}% margin)`;
+              } else if (isZero) {
+                label = `Zero Profit: Rs. 0 (0% margin)`;
+              }
+
+              return (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    marginTop: 6,
+                    marginBottom: 12,
+                    paddingHorizontal: 14,
+                    paddingVertical: 10,
+                    borderRadius: 10,
+                    backgroundColor: isDark ? '#1E293B' : '#F8FAFC',
+                    borderLeftWidth: 4,
+                    borderLeftColor: indicatorColor,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 14,
+                      fontWeight: '800',
+                      color: indicatorColor,
+                    }}
+                  >
+                    {label}
+                  </Text>
+                </View>
+              );
+            })()}
+
+            <TouchableOpacity
+              style={[
+                styles.submitBtn,
+                { backgroundColor: colors.primary },
+                isUpdating && { opacity: 0.7 },
+              ]}
+              onPress={handleUpdateProduct}
+              disabled={isUpdating}
+            >
+              {isUpdating ? (
+                <ActivityIndicator color={colors.onPrimary} />
+              ) : (
+                <Text style={[styles.submitBtnText, { color: colors.onPrimary }]}>Save Changes</Text>
               )}
             </TouchableOpacity>
           </ScrollView>
@@ -676,6 +1196,14 @@ export default function InventoryScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Add Category Modal */}
+      <AddCategoryModal
+        visible={isAddCategoryModalOpen}
+        onClose={() => setIsAddCategoryModalOpen(false)}
+        onSuccess={handleCategoryCreated}
+        existingCategories={categories}
+      />
     </SafeAreaView>
   );
 }

@@ -67,6 +67,12 @@ class Product(Base):
         default=5,
         server_default=text("5"),
     )
+    unit: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+        default="Piece",
+        server_default=text("'Piece'"),
+    )
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,

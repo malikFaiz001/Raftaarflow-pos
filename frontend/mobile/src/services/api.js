@@ -65,6 +65,12 @@ api.interceptors.response.use(
     const status = error.response?.status;
     const reqUrl = error.config?.url || '';
 
+    // Handle network failure without response (offline, timeout, connection refused)
+    if (!error.response) {
+      const targetHost = error.config?.baseURL || api.defaults.baseURL || 'backend server';
+      message = `Cannot connect to server at ${targetHost}. Please ensure the backend is running and verify network/USB configuration.`;
+    }
+
     // Handle 401 Unauthorized session invalidation (strictly exempting /auth/login)
     if (status === 401) {
       const isLoginRequest = reqUrl.includes('/auth/login');
@@ -85,7 +91,7 @@ api.interceptors.response.use(
           })
           .join('\n');
       }
-    } else if (error.message) {
+    } else if (error.message && error.response) {
       message = error.message;
     }
 
@@ -184,6 +190,11 @@ export const productService = {
     const { data } = await api.post('/products', productData);
     return data;
   },
+  /** Update existing product catalog information. */
+  updateProduct: async (id, productData) => {
+    const { data } = await api.put('/products/' + id, productData);
+    return data;
+  },
   /** Adjust product stock. Sends target stock level and optional reason. */
   adjustStock: async (id, stock, reason) => {
     const { data } = await api.put('/products/' + id + '/stock', { stock, reason });
@@ -225,8 +236,12 @@ export const categoryService = {
     const { data } = await api.get('/categories');
     return data;
   },
-  createCategory: async (name) => {
-    const { data } = await api.post('/categories', { name });
+  createCategory: async (categoryInput) => {
+    const payload =
+      typeof categoryInput === 'string'
+        ? { name: categoryInput }
+        : categoryInput;
+    const { data } = await api.post('/categories', payload);
     return data;
   },
   updateCategory: async (id, name) => {

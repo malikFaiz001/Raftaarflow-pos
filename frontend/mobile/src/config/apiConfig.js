@@ -70,3 +70,23 @@ export const resolveApiBaseUrl = () => {
 
 export const API_BASE_URL = resolveApiBaseUrl();
 export const API_V1_URL = `${API_BASE_URL}/api/v1`;
+
+let currentApiBaseUrl = API_BASE_URL;
+
+export const getCurrentApiBaseUrl = () => currentApiBaseUrl;
+
+export const setCurrentApiBaseUrl = (newUrl) => {
+  if (newUrl && /^https?:\/\/.+/i.test(newUrl)) {
+    currentApiBaseUrl = newUrl.replace(/\/+$/, '');
+  }
+};
+
+export const getCandidateBaseUrls = () => {
+  const primary = currentApiBaseUrl || resolveApiBaseUrl();
+  const candidates = [
+    primary,
+    'http://10.0.2.2:8000',
+    'http://127.0.0.1:8000',
+  ];
+  return Array.from(new Set(candidates.map((u) => u.replace(/\/+$/, ''))));
+};

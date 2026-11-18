@@ -1,7 +1,7 @@
 """Repository for Category database operations."""
 
-from typing import List, Optional
-from sqlalchemy import func, select
+from typing import List, Optional, Tuple
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.category import Category
@@ -32,6 +32,27 @@ class CategoryRepository:
         stmt = stmt.order_by(Category.name.asc())
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
+
+    async def list_categories_with_counts(
+        self, shop_id: int, is_active: Optional[bool] = None
+    ) -> List[Tuple[Category, int]]:
+        stmt = (
+            select(Category, func.count(Product.id).label("product_count"))
+            .outerjoin(
+                Product,
+                and_(
+                    Category.id == Product.category_id,
+                    Category.shop_id == Product.shop_id,
+                    Product.is_active == True,
+                ),
+            )
+            .where(Category.shop_id == shop_id)
+        )
+        if is_active is not None:
+            stmt = stmt.where(Category.is_active == is_active)
+        stmt = stmt.group_by(Category.id).order_by(Category.name.asc())
+        result = await self.session.execute(stmt)
+        return [(row[0], row[1]) for row in result.all()]
 
     async def create(self, category: Category) -> Category:
         self.session.add(category)

@@ -237,12 +237,15 @@ async def test_stock_mutation_records_authenticated_cashier_actor_reference():
         token = login_res.json()["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
 
-        # Create a product as george
+        # Create a category and product as george
+        c_res = await client.post("/api/v1/categories", headers=headers, json={"name": "George Cat"})
+        cat_id = c_res.json()["id"]
         p_res = await client.post(
             "/api/v1/products",
             headers=headers,
             json={
                 "name": "Auth Attributed Product",
+                "category_id": cat_id,
                 "cost_price": "10.00",
                 "sale_price": "20.00",
                 "stock": 5,

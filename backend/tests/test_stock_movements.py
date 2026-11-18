@@ -16,11 +16,14 @@ async def test_product_creation_with_nonzero_stock_creates_initial_stock_movemen
     """Verify that creating product with stock > 0 atomically inserts an INITIAL_STOCK movement row."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        c_res = await client.post("/api/v1/categories", json={"name": "Movement Test Cat 1"})
+        cat_id = c_res.json()["id"]
         res = await client.post(
             "/api/v1/products",
             json={
                 "name": "Test Initial Stock Widget",
                 "sku": "WIDGET-INIT-01",
+                "category_id": cat_id,
                 "cost_price": "10.00",
                 "sale_price": "20.00",
                 "stock": 25,
@@ -57,11 +60,14 @@ async def test_product_creation_with_zero_stock_creates_no_movement():
     """Verify that creating product with stock == 0 creates zero movement records."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        c_res = await client.post("/api/v1/categories", json={"name": "Movement Test Cat 2"})
+        cat_id = c_res.json()["id"]
         res = await client.post(
             "/api/v1/products",
             json={
                 "name": "Test Zero Stock Widget",
                 "sku": "WIDGET-ZERO-01",
+                "category_id": cat_id,
                 "cost_price": "10.00",
                 "sale_price": "20.00",
                 "stock": 0,

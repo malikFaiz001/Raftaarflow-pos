@@ -114,12 +114,16 @@ async def test_idempotent_replay_returns_existing_sale():
         token = await _get_auth_token(client)
         headers = {"Authorization": f"Bearer {token}"}
 
-        # 1. Create a product with known initial stock
+        # 1. Create a category and product with known initial stock
+        c_res = await client.post("/api/v1/categories", headers=headers, json={"name": f"Idem Cat {uuid.uuid4().hex[:6]}"})
+        cat_id = c_res.json()["id"]
+
         prod_res = await client.post(
             "/api/v1/products",
             headers=headers,
             json={
                 "name": f"M6 Stock Test {uuid.uuid4().hex[:6]}",
+                "category_id": cat_id,
                 "cost_price": "50.00",
                 "selling_price": "100.00",
                 "stock": 20,

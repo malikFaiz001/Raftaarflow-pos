@@ -12,10 +12,13 @@ pytestmark = pytest.mark.asyncio
 async def test_product_create_with_auto_generated_sku():
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        c_res = await client.post("/api/v1/categories", json={"name": "ProdTest AutoSKU Cat"})
+        cat_id = c_res.json()["id"]
         res = await client.post(
             "/api/v1/products",
             json={
                 "name": "Test Wireless Mouse",
+                "category_id": cat_id,
                 "cost_price": "12.50",
                 "sale_price": "25.00",
                 "stock": 20,
@@ -30,8 +33,8 @@ async def test_product_create_with_auto_generated_sku():
         assert data["stock"] == 20
         assert data["min_stock"] == 5
         assert data["is_active"] is True
-        assert data["category_id"] is None
-        assert data["category_name"] is None
+        assert data["category_id"] == cat_id
+        assert data["category_name"] == "ProdTest AutoSKU Cat"
         # Verify collision-resistant SKU pattern SKU-YYYYMMDD-XXXXX
         assert re.match(r"^SKU-\d{8}-[A-Z0-9]{5}$", data["sku"])
 
@@ -66,11 +69,14 @@ async def test_product_create_with_explicit_sku_and_category():
 async def test_product_create_duplicate_active_sku_rejected():
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        c_res = await client.post("/api/v1/categories", json={"name": "ProdTest DupSKU Cat"})
+        cat_id = c_res.json()["id"]
         res1 = await client.post(
             "/api/v1/products",
             json={
                 "name": "Test Product One",
                 "sku": "DUPLICATE-SKU-01",
+                "category_id": cat_id,
                 "sale_price": "10.00",
             },
         )
@@ -82,6 +88,7 @@ async def test_product_create_duplicate_active_sku_rejected():
             json={
                 "name": "Test Product Two",
                 "sku": "duplicate-sku-01",
+                "category_id": cat_id,
                 "sale_price": "15.00",
             },
         )
@@ -94,11 +101,14 @@ async def test_product_inactive_sku_reuse_and_restoration_conflict():
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # Step 1: Create active product A with SKU 'SHARED-SKU-99'
+        c_res = await client.post("/api/v1/categories", json={"name": "ProdTest ReuseSKU Cat"})
+        cat_id = c_res.json()["id"]
         res_a = await client.post(
             "/api/v1/products",
             json={
                 "name": "Test Product Alpha",
                 "sku": "SHARED-SKU-99",
+                "category_id": cat_id,
                 "sale_price": "50.00",
             },
         )
@@ -119,6 +129,7 @@ async def test_product_inactive_sku_reuse_and_restoration_conflict():
             json={
                 "name": "Test Product Beta",
                 "sku": "SHARED-SKU-99",
+                "category_id": cat_id,
                 "sale_price": "60.00",
             },
         )
@@ -174,11 +185,13 @@ async def test_product_listing_and_filtering_and_deterministic_order():
         # Create category
         c_res = await client.post("/api/v1/categories", json={"name": "ProdTest Audio"})
         cat_id = c_res.json()["id"]
+        c_res2 = await client.post("/api/v1/categories", json={"name": "ProdTest Earbuds"})
+        cat_id2 = c_res2.json()["id"]
 
         # Create products: B, A, C (with same name prefix)
         await client.post("/api/v1/products", json={"name": "Test Zebra Speaker", "category_id": cat_id, "sale_price": "30.00"})
         await client.post("/api/v1/products", json={"name": "Test Alpha Speaker", "category_id": cat_id, "sale_price": "20.00"})
-        await client.post("/api/v1/products", json={"name": "Test Beta Earbuds", "sale_price": "15.00"})
+        await client.post("/api/v1/products", json={"name": "Test Beta Earbuds", "category_id": cat_id2, "sale_price": "15.00"})
 
         # Query with search
         res_search = await client.get("/api/v1/products?query=Speaker")

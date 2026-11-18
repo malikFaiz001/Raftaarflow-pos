@@ -62,11 +62,11 @@ class ProductService:
         data: ProductCreate,
         actor_reference: Optional[str] = None,
     ) -> ProductResponse:
-        cat = None
-        if data.category_id is not None:
-            cat = await self.category_repo.get_by_id(shop_id=shop_id, category_id=data.category_id)
-            if cat is None:
-                raise ValidationException(f"Referenced category ID {data.category_id} does not exist")
+        if data.category_id is None:
+            raise ValidationException("Category is required for product creation")
+        cat = await self.category_repo.get_by_id(shop_id=shop_id, category_id=data.category_id)
+        if cat is None or not cat.is_active:
+            raise ValidationException(f"Referenced category ID {data.category_id} does not exist or is inactive")
 
         # Determine SKU: either client-provided or server-generated
         sku = data.sku
@@ -95,6 +95,7 @@ class ProductService:
             sale_price=data.sale_price,
             stock=0,
             min_stock=data.min_stock,
+            unit=data.unit,
             is_active=data.is_active,
             version=1,
         )
@@ -141,9 +142,10 @@ class ProductService:
         # Category FK validation within shop
         if data.category_id is not None:
             cat = await self.category_repo.get_by_id(shop_id=shop_id, category_id=data.category_id)
-            if cat is None:
-                raise ValidationException(f"Referenced category ID {data.category_id} does not exist")
+            if cat is None or not cat.is_active:
+                raise ValidationException(f"Referenced category ID {data.category_id} does not exist or is inactive")
             product.category_id = data.category_id
+            product.category = cat
 
         # Name update
         if data.name is not None:
@@ -156,6 +158,8 @@ class ProductService:
             product.sale_price = data.sale_price
         if data.min_stock is not None:
             product.min_stock = data.min_stock
+        if data.unit is not None:
+            product.unit = data.unit
 
         # SKU update & validation within shop
         target_sku = data.sku if data.sku is not None else product.sku

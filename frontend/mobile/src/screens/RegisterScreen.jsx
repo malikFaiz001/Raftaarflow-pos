@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { productService, checkoutService, categoryService, formatMoney, api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
@@ -33,6 +34,7 @@ export default function RegisterScreen({ navigation }) {
   const [category, setCategory] = useState('All');
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Cart State: { [id]: { item, qty, finalPrice } }
   const [cart, setCart] = useState({});
@@ -57,37 +59,6 @@ export default function RegisterScreen({ navigation }) {
   // Completed sale confirmation modal
   const [completedSale, setCompletedSale] = useState(null);
 
-  // Load categories and settings from backend on mount
-  // Only load after authentication has been established
-  useEffect(() => {
-    if (!cashier) return;
-    const loadCategories = async () => {
-      try {
-        const data = await categoryService.getCategories();
-        setCategories(data);
-      } catch (e) {
-        console.warn('Could not load categories:', e.message);
-      }
-    };
-    const loadSettings = async () => {
-      try {
-        const { data } = await api.get('/settings');
-        if (data?.shop_name) {
-          setShopSettings({
-            shop_name: data.shop_name,
-            shop_address: data.shop_address || '85 Main Boulevard, Lahore',
-            phone_number: data.phone_number || '+92 300 123 4567',
-            tax_info: data.tax_info || 'NTN 2048849-1',
-          });
-        }
-      } catch (_) {
-        // Fallback default Northstar settings already present
-      }
-    };
-    loadCategories();
-    loadSettings();
-  }, [cashier]);
-
   const loadProducts = useCallback(async () => {
     try {
       const data = await productService.getProducts();
@@ -98,6 +69,57 @@ export default function RegisterScreen({ navigation }) {
       setLoading(false);
     }
   }, []);
+
+  const loadCategories = useCallback(async () => {
+    try {
+      const data = await categoryService.getCategories();
+      setCategories(data);
+    } catch (e) {
+      console.warn('Could not load categories:', e.message);
+    }
+  }, []);
+
+  const loadSettings = useCallback(async () => {
+    try {
+      const { data } = await api.get('/settings');
+      if (data?.shop_name) {
+        setShopSettings({
+          shop_name: data.shop_name,
+          shop_address: data.shop_address || '85 Main Boulevard, Lahore',
+          phone_number: data.phone_number || '+92 300 123 4567',
+          tax_info: data.tax_info || 'NTN 2048849-1',
+        });
+      }
+    } catch (_) {
+      // Fallback default Northstar settings already present
+    }
+  }, []);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.allSettled([loadProducts(), loadCategories(), loadSettings()]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [loadProducts, loadCategories, loadSettings]);
+
+  // Synchronize products, categories and store settings whenever Register is focused
+  useFocusEffect(
+    useCallback(() => {
+      loadProducts();
+      if (cashier) {
+        loadCategories();
+        loadSettings();
+      }
+    }, [cashier, loadProducts, loadCategories, loadSettings])
+  );
+
+  useEffect(() => {
+    if (!cashier) return;
+    loadCategories();
+    loadSettings();
+  }, [cashier, loadCategories, loadSettings]);
 
   useEffect(() => {
     loadProducts();
@@ -238,6 +260,28 @@ export default function RegisterScreen({ navigation }) {
     }
   };
 
+  // Barcode search / scan handler
+  const handleBarcodeScanOrSubmit = (code) => {
+    const rawCode = (code || query || '').trim();
+    if (!rawCode) return;
+    const match = products.find(
+      (p) =>
+        (p.sku && p.sku.toLowerCase() === rawCode.toLowerCase()) ||
+        (p.barcode && p.barcode.toLowerCase() === rawCode.toLowerCase())
+    );
+    if (match) {
+      if (match.stock <= 0) {
+        Toast.show({ type: 'error', text1: 'Out of Stock', text2: `${match.name} is currently out of stock.` });
+      } else {
+        updateQty(match, 1);
+        setQuery('');
+        Toast.show({ type: 'success', text1: 'Item Added', text2: `${match.name} added to cart.` });
+      }
+    } else {
+      Toast.show({ type: 'info', text1: 'Item Not Found', text2: `No product found matching code: "${rawCode}".` });
+    }
+  };
+
   // Helper for product icon & badge styling to match Figma screens
   const getProductBadge = (item) => {
     const name = (item.name || '').toLowerCase();
@@ -366,13 +410,28 @@ export default function RegisterScreen({ navigation }) {
             placeholderTextColor={colors.textMuted}
             value={query}
             onChangeText={setQuery}
+            onSubmitEditing={() => handleBarcodeScanOrSubmit(query)}
+            returnKeyType="search"
           />
           <TouchableOpacity
             style={[styles.barcodeBtn, { backgroundColor: colors.surfaceSubtle }]}
-            onPress={() => Toast.show({ type: 'success', text1: 'Barcode Scanner', text2: 'Camera barcode scanner ready for scanning.' })}
+            onPress={() => handleBarcodeScanOrSubmit(query)}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Scan Barcode"
           >
             <Text style={[styles.barcodeIconText, { color: colors.textSecondary }]}>||||</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.refreshBtn,
+              { backgroundColor: isDark ? '#1E293B' : '#F1F5F9' },
+            ]}
+            onPress={handleRefresh}
+            activeOpacity={0.7}
+            disabled={refreshing}
+          >
+            <Text style={[styles.refreshIcon, { color: colors.primary }]}>↻</Text>
           </TouchableOpacity>
         </View>
 
@@ -427,6 +486,11 @@ export default function RegisterScreen({ navigation }) {
         </ScrollView>
       </View>
 
+      {refreshing && (
+        <View style={styles.refreshOverlay}>
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      )}
       {/* Products Grid with Skeleton Loading */}
       <View style={styles.contentContainer}>
         {loading ? (
@@ -764,6 +828,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   barcodeIconText: { fontSize: 11, fontWeight: '900', letterSpacing: 1.5 },
+  refreshBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+  },
+  refreshIcon: { fontSize: 20, fontWeight: '700' },
   catScroll: { marginBottom: 6 },
   catPill: {
     paddingHorizontal: 18,
@@ -781,6 +854,17 @@ const styles = StyleSheet.create({
   emptyContainer: { alignItems: 'center', justifyContent: 'center', marginTop: 40 },
   emptyTitle: { fontSize: 18, fontWeight: '700', marginBottom: 4 },
   emptySub: { fontSize: 13 },
+  refreshOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(15, 41, 66, 0.4)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 100,
+  },
   card: {
     flex: 1,
     borderRadius: 20,

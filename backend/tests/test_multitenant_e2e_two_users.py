@@ -253,6 +253,7 @@ async def test_end_to_end_two_independent_users_and_shops():
             json={
                 "name": "Spoofed Product",
                 "sku": "SPOOF-01",
+                "category_id": cat_a_id,
                 "shop_id": shop_b_id,
                 "cost_price": "10.00",
                 "sale_price": "20.00",

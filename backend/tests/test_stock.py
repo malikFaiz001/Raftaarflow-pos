@@ -23,10 +23,19 @@ pytestmark = pytest.mark.asyncio
 
 
 async def _create_test_product(client: AsyncClient, name: str = "Stepper Test Item", stock: int = 10, min_stock: int = 5) -> int:
+    cat_res = await client.get("/api/v1/categories")
+    categories = cat_res.json() if cat_res.status_code == 200 else []
+    if categories:
+        cat_id = categories[0]["id"]
+    else:
+        new_cat = await client.post("/api/v1/categories", json={"name": "Stock Test Category"})
+        cat_id = new_cat.json()["id"]
+
     res = await client.post(
         "/api/v1/products",
         json={
             "name": name,
+            "category_id": cat_id,
             "cost_price": "15.00",
             "sale_price": "25.00",
             "stock": stock,

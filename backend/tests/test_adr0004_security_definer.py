@@ -40,11 +40,20 @@ pytestmark = pytest.mark.asyncio
 # ---------------------------------------------------------------------------
 
 async def _create_test_product(client: AsyncClient, name: str, sku: str, stock: int = 0) -> dict:
+    cat_res = await client.get("/api/v1/categories")
+    categories = cat_res.json() if cat_res.status_code == 200 else []
+    if categories:
+        cat_id = categories[0]["id"]
+    else:
+        new_cat = await client.post("/api/v1/categories", json={"name": "SecDef Category"})
+        cat_id = new_cat.json()["id"]
+
     res = await client.post(
         "/api/v1/products",
         json={
             "name": name,
             "sku": sku,
+            "category_id": cat_id,
             "cost_price": "10.00",
             "sale_price": "25.00",
             "stock": stock,
@@ -434,9 +443,11 @@ async def test_15_product_creation_with_positive_initial_stock_records_one_movem
     """15. Product creation with positive initial stock records exactly one valid initial movement."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        c_res = await client.post("/api/v1/categories", json={"name": "SecDef Mov Cat"})
+        cat_id = c_res.json()["id"]
         res = await client.post(
             "/api/v1/products",
-            json={"name": "Init One Mov Item", "sku": "SKU-INITONE-01", "stock": 42},
+            json={"name": "Init One Mov Item", "sku": "SKU-INITONE-01", "category_id": cat_id, "stock": 42},
         )
         assert res.status_code == 201
         data = res.json()
@@ -463,9 +474,11 @@ async def test_16_product_creation_with_zero_stock_creates_no_movement():
     """16. Product creation with zero stock does not create an unnecessary movement."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        c_res = await client.post("/api/v1/categories", json={"name": "SecDef Zero Cat"})
+        cat_id = c_res.json()["id"]
         res = await client.post(
             "/api/v1/products",
-            json={"name": "Zero Mov Item", "sku": "SKU-ZEROMOV-01", "stock": 0},
+            json={"name": "Zero Mov Item", "sku": "SKU-ZEROMOV-01", "category_id": cat_id, "stock": 0},
         )
         assert res.status_code == 201
         data = res.json()
@@ -494,10 +507,12 @@ async def test_17_product_creation_rolls_back_if_initial_stock_recording_fails(m
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        c_res = await client.post("/api/v1/categories", json={"name": "SecDef Fail Cat"})
+        cat_id = c_res.json()["id"]
         with pytest.raises(RuntimeError):
             await client.post(
                 "/api/v1/products",
-                json={"name": "Failing Init Stock Item", "sku": "SKU-FAILINIT-01", "stock": 10},
+                json={"name": "Failing Init Stock Item", "sku": "SKU-FAILINIT-01", "category_id": cat_id, "stock": 10},
             )
 
         # Verify product was NOT persisted (atomic transaction rollback)

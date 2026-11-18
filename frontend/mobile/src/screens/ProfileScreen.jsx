@@ -13,7 +13,7 @@ import { useTheme } from '../theme/ThemeContext';
 import ThemeSelector from '../components/ThemeSelector';
 import AppHeader from '../components/AppHeader';
 import RaftarFlowLogo from '../components/RaftarFlowLogo';
-import ConfirmationModal from '../components/ConfirmationModal';
+import LogoutModal from '../components/LogoutModal';
 
 export default function ProfileScreen({ navigation }) {
   const { cashier, logout } = useAuth();
@@ -273,15 +273,10 @@ export default function ProfileScreen({ navigation }) {
           <View style={{ height: 40 }} />
         </ScrollView>
       </KeyboardAvoidingView>
-      <ConfirmationModal
+      <LogoutModal
         visible={isLogoutModalVisible}
-        title="End Cashier Shift"
-        message="Are you sure you want to log out and end your shift?"
-        confirmLabel="Log Out"
-        variant="destructive"
-        isConfirming={loggingOut}
-        onCancel={() => setLogoutModalVisible(false)}
         onConfirm={confirmLogout}
+        onCancel={() => setLogoutModalVisible(false)}
       />
     </SafeAreaView>
   );

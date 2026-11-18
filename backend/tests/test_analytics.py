@@ -135,10 +135,13 @@ async def test_sales_date_range_filtering():
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         headers = await _register_and_login(client, "date_filter_shop")
 
+        c_res = await client.post("/api/v1/categories", headers=headers, json={"name": "Date Range Cat"})
+        cat_id = c_res.json()["id"]
+
         p = (await client.post(
             "/api/v1/products",
             headers=headers,
-            json={"name": "Item A", "cost_price": "50.00", "sale_price": "100.00", "stock": 10},
+            json={"name": "Item A", "category_id": cat_id, "cost_price": "50.00", "sale_price": "100.00", "stock": 10},
         )).json()
 
         co = await client.post(
@@ -187,10 +190,12 @@ async def test_analytics_tenant_isolation():
         headers_b = await _register_and_login(client, "iso_b")
 
         # Shop A creates product and makes a sale
+        c_a = await client.post("/api/v1/categories", headers=headers_a, json={"name": "Shop A Cat"})
+        cat_a_id = c_a.json()["id"]
         p_a = (await client.post(
             "/api/v1/products",
             headers=headers_a,
-            json={"name": "Shop A Item", "cost_price": "100.00", "sale_price": "200.00", "stock": 10},
+            json={"name": "Shop A Item", "category_id": cat_a_id, "cost_price": "100.00", "sale_price": "200.00", "stock": 10},
         )).json()
 
         co_res = await client.post(

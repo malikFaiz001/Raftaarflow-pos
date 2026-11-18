@@ -63,11 +63,20 @@ async def _create_cashier_and_login(client: AsyncClient, username: str = "checko
 async def _create_test_product(client: AsyncClient, token: str, name: str, stock: int = 20, sale_price: str = "50.00", cost_price: str = "25.00") -> int:
     """Helper to create a catalog product."""
     headers = {"Authorization": f"Bearer {token}"}
+    cat_res = await client.get("/api/v1/categories", headers=headers)
+    categories = cat_res.json() if cat_res.status_code == 200 else []
+    if categories:
+        cat_id = categories[0]["id"]
+    else:
+        new_cat = await client.post("/api/v1/categories", headers=headers, json={"name": "Checkout Cat"})
+        cat_id = new_cat.json()["id"]
+
     res = await client.post(
         "/api/v1/products",
         headers=headers,
         json={
             "name": name,
+            "category_id": cat_id,
             "cost_price": cost_price,
             "sale_price": sale_price,
             "stock": stock,
