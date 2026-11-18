@@ -108,8 +108,8 @@ class CheckoutService:
 
         payload_hash = compute_payload_hash(request)
 
-        # 3. Idempotency check: query database for existing sale by exact string idempotency_key
-        existing_sale = await self.sale_repo.get_by_idempotency_key(request.idempotency_key)
+        # 3. Idempotency check: query database for existing sale by exact string idempotency_key in current shop
+        existing_sale = await self.sale_repo.get_by_idempotency_key(cashier.shop_id, request.idempotency_key)
         if existing_sale is not None:
             if existing_sale.payload_hash == payload_hash:
                 # Idempotent replay: return existing sale without re-deducting stock
@@ -119,7 +119,7 @@ class CheckoutService:
             else:
                 raise ConflictException("Idempotency key reuse violation: payload does not match original transaction")
 
-        # 4. Extract and lock catalog products in strict ascending numeric order (LOCK-01)
+        # 4. Extract and lock catalog products in strict ascending numeric order (LOCK-01) within shop
         catalog_items = [it for it in request.items if not it.is_custom]
         distinct_pids = sorted(list(set(it.product_id for it in catalog_items if it.product_id is not None)))
 
@@ -128,14 +128,14 @@ class CheckoutService:
             stmt = (
                 select(Product)
                 .options(selectinload(Product.category))
-                .where(Product.id.in_(distinct_pids))
+                .where(Product.id.in_(distinct_pids), Product.shop_id == cashier.shop_id)
                 .order_by(Product.id.asc())
                 .with_for_update()
             )
             res = await self.session.execute(stmt)
             locked_products = {p.id: p for p in res.scalars().all()}
 
-            # Check for missing products
+            # Check for missing or cross-shop products
             for pid in distinct_pids:
                 if pid not in locked_products:
                     raise ResourceNotFoundException(f"Catalog product with ID {pid} not found")
@@ -200,6 +200,7 @@ class CheckoutService:
                 total_cost += line_cost
 
             sale_item = SaleItem(
+                shop_id=cashier.shop_id,
                 product_id=it.product_id,
                 item_name=it.item_name,
                 sku_snapshot=sku_snapshot,
@@ -243,6 +244,7 @@ class CheckoutService:
 
         # 7. Create master sale record
         sale = Sale(
+            shop_id=cashier.shop_id,
             sale_number=sale_number,
             total_amount=total_amount,
             items_count=total_items_count,
@@ -265,6 +267,7 @@ class CheckoutService:
             new_stock = product.stock - deducted_qty
             await self.stock_repo.mutate_stock(
                 product_id=pid,
+                shop_id=cashier.shop_id,
                 new_stock=new_stock,
                 movement_type="SALE_DEDUCTION",
                 reason=f"Sale {sale_number}",
@@ -275,14 +278,27 @@ class CheckoutService:
 
         return SaleResponse.model_validate(created_sale)
 
-    async def list_sales(self, limit: int = 100, offset: int = 0) -> List[SaleResponse]:
-        """List historical sales ordered newest first."""
-        sales = await self.sale_repo.list_sales(limit=limit, offset=offset)
+    async def list_sales(
+        self,
+        shop_id: int,
+        limit: int = 100,
+        offset: int = 0,
+        start_date: Optional[datetime] = None,
+        end_date: Optional[datetime] = None,
+    ) -> List[SaleResponse]:
+        """List historical sales ordered newest first for current shop with optional date-range filtering."""
+        sales = await self.sale_repo.list_sales(
+            shop_id=shop_id,
+            limit=limit,
+            offset=offset,
+            start_date=start_date,
+            end_date=end_date,
+        )
         return [SaleResponse.model_validate(s) for s in sales]
 
-    async def get_sale(self, sale_id: int) -> SaleDetailResponse:
-        """Retrieve detailed sale transaction with itemized line snapshots."""
-        sale = await self.sale_repo.get_by_id(sale_id)
+    async def get_sale(self, shop_id: int, sale_id: int) -> SaleDetailResponse:
+        """Retrieve detailed sale transaction with itemized line snapshots within current shop."""
+        sale = await self.sale_repo.get_by_id(shop_id=shop_id, sale_id=sale_id)
         if sale is None:
             raise ResourceNotFoundException(f"Sale with ID {sale_id} not found")
         return SaleDetailResponse.model_validate(sale)

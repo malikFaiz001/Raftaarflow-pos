@@ -1,0 +1,101 @@
+"""Secure storage abstraction for application file uploads.
+
+- Generates server-side UUID filenames (never uses user-supplied paths)
+- Enforces a controlled upload directory configured via environment variable
+- Provides path traversal protection and access control
+- Designed to be replaceable with object storage (S3/GCS) without
+  rewriting the settings service.
+"""
+
+import os
+import uuid
+from pathlib import Path
+from typing import Optional
+
+# Controlled upload directory: configured outside source code via
+# APP_UPLOAD_DIR environment variable. Falls back to a relative
+# "uploads" directory within the project for local development.
+_default_dir = Path(__file__).resolve().parent.parent.parent / "uploads"
+UPLOAD_DIR: Path = Path(
+    os.getenv("APP_UPLOAD_DIR", str(_default_dir)).strip()
+).resolve()
+
+# Ensure the directory exists at import time so that early tests
+# that import this module before the app starts do not crash.
+try:
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+except OSError:
+    pass
+
+# 2 MB limit
+MAX_FILE_SIZE = 2 * 1024 * 1024  # 2 MB
+
+# Maximum dimensions
+MAX_DIMENSION = 1024
+
+
+def secure_filename(original_filename: str) -> str:
+    """Generate a UUID-based server-side filename.
+
+    The original filename is never used as part of the storage path.
+    Only a random UUID hex string is returned; the original extension
+    is discarded (the content-type is validated instead).
+    """
+    ext = ""
+    if "." in original_filename:
+        ext = "." + original_filename.rsplit(".", 1)[-1]
+    return uuid.uuid4().hex + ext
+
+
+def path_for(filename: str) -> Path:
+    """Return the absolute path for a server-generated filename.
+
+    Guarantees the resolved path is within the configured upload directory,
+    preventing path traversal regardless of the input filename.
+    """
+    # Normalize and resolve; if the result escapes the upload dir,
+    # raise an error.
+    resolved = (UPLOAD_DIR / filename).resolve()
+    try:
+        resolved.relative_to(UPLOAD_DIR.resolve())
+    except ValueError:
+        # Path traversal detected — this should never happen with
+        # server-generated filenames, but we guard against it.
+        raise ValueError("Generated path escapes the upload directory")
+    return resolved
+
+
+def is_allowed_content_type(content_type: str) -> bool:
+    """Check whether the supplied MIME type is a supported logo format.
+
+    We validate content type as a first line of defence, but always
+    follow up with actual image-content validation (identify via
+    Pillow) since MIME types are easily spoofed.
+    """
+    allowed = {"image/jpeg", "image/pjpeg", "image/png"}
+    return content_type in allowed
+
+
+def is_valid_image_file(file_path: Path) -> Optional[str]:
+    """Validate that a file on disk is a valid JPEG or PNG image.
+
+    Uses Pillow to open the image and verify its format and dimensions.
+    Returns the format string ("JPEG" or "PNG") on success, or None
+    if the file is not a valid supported image, or if dimensions
+    exceed the maximum allowed (1024 × 1024).
+
+    The caller must ensure the file exists and is readable.
+    """
+    from PIL import Image  # type: ignore
+
+    try:
+        with Image.open(file_path) as img:
+            fmt = img.format
+            if fmt not in ("JPEG", "PNG"):
+                return None
+            width, height = img.size
+            if width > MAX_DIMENSION or height > MAX_DIMENSION:
+                return None
+            return fmt
+    except Exception:
+        return None

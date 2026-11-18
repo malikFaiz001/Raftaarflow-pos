@@ -1,7 +1,7 @@
 """SQLAlchemy 2.0 model for categories table."""
 
 from datetime import datetime
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Integer, String, func, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -15,6 +15,11 @@ class Category(Base):
         primary_key=True,
         autoincrement=True,
         server_default=text("GENERATED ALWAYS AS IDENTITY"),
+    )
+    shop_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("shops.id", ondelete="RESTRICT"),
+        nullable=False,
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("TRUE"))
@@ -32,10 +37,20 @@ class Category(Base):
         server_default=func.now(),
     )
 
-    products = relationship("Product", back_populates="category", passive_deletes="all")
+    shop = relationship("Shop", back_populates="categories")
+    products = relationship(
+        "Product",
+        back_populates="category",
+        primaryjoin="and_(Category.shop_id == Product.shop_id, Category.id == Product.category_id)",
+        foreign_keys="[Product.shop_id, Product.category_id]",
+        passive_deletes="all",
+        overlaps="category,shop",
+    )
 
     __table_args__ = (
         CheckConstraint("TRIM(name) != ''", name="ck_categories_name_not_empty"),
-        Index("uq_categories_name_lower", text("lower(TRIM(BOTH FROM name))"), unique=True),
+        UniqueConstraint("shop_id", "id", name="uq_categories_shop_id_id"),
+        Index("uq_categories_shop_name_lower", "shop_id", text("lower(TRIM(BOTH FROM name))"), unique=True),
+        Index("idx_categories_shop_id", "shop_id"),
     )
 

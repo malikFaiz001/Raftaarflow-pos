@@ -20,7 +20,7 @@ router = APIRouter(prefix="/products", tags=["Products"])
     "",
     response_model=List[ProductResponse],
     summary="List Products",
-    description="Query catalog products with optional filtering by category, active status, low stock status, or search query.",
+    description="Query catalog products belonging to the current shop with optional filtering.",
 )
 async def list_products(
     session: DBSession,
@@ -34,6 +34,7 @@ async def list_products(
 ) -> List[ProductResponse]:
     service = ProductService(session)
     return await service.list_products(
+        shop_id=current_cashier.shop_id,
         category_id=category_id,
         is_active=is_active,
         search_query=query,
@@ -47,7 +48,7 @@ async def list_products(
     "/{product_id}",
     response_model=ProductResponse,
     summary="Get Product by ID",
-    description="Retrieve a single product by its integer ID.",
+    description="Retrieve a single product by its integer ID within the current shop.",
 )
 async def get_product(
     product_id: int,
@@ -55,7 +56,7 @@ async def get_product(
     current_cashier: AuthenticatedCashier,
 ) -> ProductResponse:
     service = ProductService(session)
-    return await service.get_product(product_id)
+    return await service.get_product(shop_id=current_cashier.shop_id, product_id=product_id)
 
 
 @router.post(
@@ -63,7 +64,7 @@ async def get_product(
     response_model=ProductResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create Product",
-    description="Create a new catalog product. If SKU is omitted, a unique collision-resistant SKU is generated.",
+    description="Create a new catalog product scoped to the current shop.",
 )
 async def create_product(
     product_in: ProductCreate,
@@ -71,14 +72,18 @@ async def create_product(
     current_cashier: AuthenticatedCashier,
 ) -> ProductResponse:
     service = ProductService(session)
-    return await service.create_product(product_in, actor_reference=f"cashier:{current_cashier.username}")
+    return await service.create_product(
+        shop_id=current_cashier.shop_id,
+        data=product_in,
+        actor_reference=f"cashier:{current_cashier.username}",
+    )
 
 
 @router.put(
     "/{product_id}",
     response_model=ProductResponse,
     summary="Update Product",
-    description="Update a product's details. Enforces active SKU uniqueness and optimistic concurrency versioning.",
+    description="Update a shop's product details. Enforces active SKU uniqueness within the shop.",
 )
 async def update_product(
     product_id: int,
@@ -88,14 +93,19 @@ async def update_product(
     expected_version: Optional[int] = Query(default=None, description="Optional expected product version for concurrency control"),
 ) -> ProductResponse:
     service = ProductService(session)
-    return await service.update_product(product_id, product_in, expected_version=expected_version)
+    return await service.update_product(
+        shop_id=current_cashier.shop_id,
+        product_id=product_id,
+        data=product_in,
+        expected_version=expected_version,
+    )
 
 
 @router.patch(
     "/{product_id}",
     response_model=ProductResponse,
     summary="Partially Update Product / Archive",
-    description="Partially update product fields, toggle archival status, or verify optimistic concurrency version.",
+    description="Partially update shop product fields or toggle archival status.",
 )
 async def patch_product(
     product_id: int,
@@ -105,18 +115,19 @@ async def patch_product(
     expected_version: Optional[int] = Query(default=None, description="Optional expected product version for concurrency control"),
 ) -> ProductResponse:
     service = ProductService(session)
-    return await service.update_product(product_id, product_in, expected_version=expected_version)
+    return await service.update_product(
+        shop_id=current_cashier.shop_id,
+        product_id=product_id,
+        data=product_in,
+        expected_version=expected_version,
+    )
 
 
 @router.put(
     "/{product_id}/stock",
     response_model=StockAdjustmentResponse,
     summary="Adjust Product Stock Level",
-    description=(
-        "Inventory stepper adjustment (AUD-07, STEP-01). Concurrency-safe stock update "
-        "with row locking and zero-delta no-op handling. Automatically creates an append-only "
-        "COUNT_CORRECTION audit ledger movement record if delta is non-zero."
-    ),
+    description="Inventory stepper adjustment scoped to current shop product.",
 )
 async def adjust_product_stock(
     product_id: int,
@@ -126,6 +137,7 @@ async def adjust_product_stock(
 ) -> StockAdjustmentResponse:
     service = StockMutationService(session)
     return await service.adjust_stock(
+        shop_id=current_cashier.shop_id,
         product_id=product_id,
         new_stock=adjustment.stock,
         reason=adjustment.reason,
@@ -137,7 +149,7 @@ async def adjust_product_stock(
     "/{product_id}/movements",
     response_model=List[StockMovementResponse],
     summary="List Product Stock Movements",
-    description="Retrieve append-only audit trail of stock movements for a specific product, ordered newest first.",
+    description="Retrieve audit trail of stock movements for a specific shop product.",
 )
 async def list_product_stock_movements(
     product_id: int,
@@ -148,6 +160,7 @@ async def list_product_stock_movements(
 ) -> List[StockMovementResponse]:
     service = StockMutationService(session)
     return await service.list_product_movements(
+        shop_id=current_cashier.shop_id,
         product_id=product_id,
         limit=limit,
         offset=offset,

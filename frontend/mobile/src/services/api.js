@@ -112,10 +112,11 @@ export const authService = {
   login: async (username, password, rememberMe = false) => {
     const { data } = await api.post('/auth/login', { username, password });
     if (data?.access_token) {
-      storage.setMemoryAuth(data.access_token, data.cashier);
+      const shop = data.shop || data.cashier?.shop || null;
+      storage.setMemoryAuth(data.access_token, data.cashier, shop);
       if (rememberMe) {
         try {
-          await storage.saveAuth(data.access_token, data.cashier);
+          await storage.saveAuth(data.access_token, data.cashier, shop);
         } catch (err) {
           // If persistence fails even with Remember Me checked,
           // still return the token but warn the user.
@@ -148,7 +149,8 @@ export const authService = {
       password,
     });
     if (data?.access_token) {
-      await storage.saveAuth(data.access_token, data.cashier);
+      const shop = data.shop || data.cashier?.shop || null;
+      await storage.saveAuth(data.access_token, data.cashier, shop);
     }
     return data;
   },
@@ -233,5 +235,29 @@ export const categoryService = {
   },
   deleteCategory: async (id) => {
     await api.delete('/categories/' + id);
+  },
+};
+
+export const settingsService = {
+  getSettings: async () => {
+    const { data } = await api.get('/settings');
+    return data;
+  },
+  updateSettings: async (settingsData) => {
+    const { data } = await api.put('/settings', settingsData);
+    return data;
+  },
+  uploadLogo: async (formData) => {
+    const { data } = await api.post('/settings/logo', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return data;
+  },
+};
+
+export const analysisService = {
+  getAnalysis: async (params = {}) => {
+    const { data } = await api.get('/analysis', { params });
+    return data;
   },
 };

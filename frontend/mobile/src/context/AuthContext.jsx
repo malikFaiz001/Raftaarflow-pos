@@ -5,6 +5,7 @@ import { storage } from '../services/storage';
 
 const AuthContext = createContext({
   cashier: null,
+  shop: null,
   isAuthenticated: false,
   isLoading: true,
   login: async () => {},
@@ -15,6 +16,7 @@ const AuthContext = createContext({
 
 export const AuthProvider = ({ children }) => {
   const [cashier, setCashier] = useState(null);
+  const [shop, setShop] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
 
   // Restore session from secure storage on startup
@@ -27,10 +29,12 @@ export const AuthProvider = ({ children }) => {
           try {
             const profile = await authService.getCurrentCashier();
             setCashier(profile);
+            setShop(profile.shop || null);
           } catch (e) {
             console.warn('Session verification failed, clearing stale auth:', e.message);
             await storage.clearAuth();
             setCashier(null);
+            setShop(null);
           }
         }
       } catch (err) {
@@ -46,12 +50,14 @@ export const AuthProvider = ({ children }) => {
     setUnauthorizedHandler(async () => {
       await storage.clearAuth();
       setCashier(null);
+      setShop(null);
     });
   }, []);
 
   const login = async (username, password, rememberMe = false) => {
     const data = await authService.login(username, password, rememberMe);
     setCashier(data.cashier);
+    setShop(data.shop || data.cashier?.shop || null);
     return data;
   };
 
@@ -62,6 +68,7 @@ export const AuthProvider = ({ children }) => {
   const registerFirst = async (username, password) => {
     const data = await authService.registerFirst(username, password);
     setCashier(data.cashier);
+    setShop(data.shop || data.cashier?.shop || null);
     return data;
   };
 
@@ -70,18 +77,20 @@ export const AuthProvider = ({ children }) => {
       await authService.logout();
     } finally {
       setCashier(null);
+      setShop(null);
     }
   };
 
   const value = useMemo(() => ({
     cashier,
+    shop,
     isAuthenticated: !!cashier,
     isLoading,
     login,
     register,
     registerFirst,
     logout,
-  }), [cashier, isLoading]);
+  }), [cashier, shop, isLoading]);
 
   return (
     <AuthContext.Provider value={value}>

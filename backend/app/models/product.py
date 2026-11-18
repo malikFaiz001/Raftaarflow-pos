@@ -4,14 +4,17 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
     String,
+    UniqueConstraint,
     func,
     text,
 )
@@ -29,11 +32,15 @@ class Product(Base):
         autoincrement=True,
         server_default=text("GENERATED ALWAYS AS IDENTITY"),
     )
+    shop_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("shops.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     sku: Mapped[str] = mapped_column(String(100), nullable=False)
     category_id: Mapped[Optional[int]] = mapped_column(
         Integer,
-        ForeignKey("categories.id", ondelete="RESTRICT"),
         nullable=True,
     )
     cost_price: Mapped[Decimal] = mapped_column(
@@ -86,12 +93,31 @@ class Product(Base):
         server_default=func.now(),
     )
 
-    category = relationship("Category", back_populates="products")
-    stock_movements = relationship("StockMovement", back_populates="product")
+    shop = relationship("Shop", back_populates="products")
+    category = relationship(
+        "Category",
+        back_populates="products",
+        primaryjoin="and_(Product.shop_id == Category.shop_id, Product.category_id == Category.id)",
+        foreign_keys="[Product.shop_id, Product.category_id]",
+        lazy="selectin",
+        overlaps="products,shop",
+    )
+    stock_movements = relationship(
+        "StockMovement",
+        back_populates="product",
+        primaryjoin="and_(Product.shop_id == StockMovement.shop_id, Product.id == StockMovement.product_id)",
+        foreign_keys="[StockMovement.shop_id, StockMovement.product_id]",
+        lazy="selectin",
+        overlaps="product,shop",
+    )
 
     @property
     def category_name(self) -> Optional[str]:
-        return self.category.name if self.category is not None else None
+        from sqlalchemy import inspect
+        insp = inspect(self)
+        if "category" in insp.dict and self.category is not None:
+            return self.category.name
+        return None
 
     __table_args__ = (
         CheckConstraint("TRIM(name) != ''", name="ck_products_name_not_empty"),
@@ -100,12 +126,21 @@ class Product(Base):
         CheckConstraint("sale_price >= 0", name="ck_products_sale_price_non_negative"),
         CheckConstraint("stock >= 0", name="ck_products_stock_non_negative"),
         CheckConstraint("min_stock >= 0", name="ck_products_min_stock_non_negative"),
+        UniqueConstraint("shop_id", "id", name="uq_products_shop_id_id"),
+        ForeignKeyConstraint(
+            ["shop_id", "category_id"],
+            ["categories.shop_id", "categories.id"],
+            name="fk_products_category_shop",
+            ondelete="RESTRICT",
+        ),
         Index(
-            "uq_products_sku_upper",
+            "uq_products_shop_sku_upper",
+            "shop_id",
             text("upper(TRIM(BOTH FROM sku))"),
             unique=True,
             postgresql_where=text("is_active = TRUE"),
         ),
+        Index("idx_products_shop_id", "shop_id"),
         Index("idx_products_category", "category_id"),
         Index("idx_products_active_stock", "is_active", "stock"),
     )

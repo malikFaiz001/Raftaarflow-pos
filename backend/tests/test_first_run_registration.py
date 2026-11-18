@@ -62,13 +62,21 @@ async def _create_cashier(username: str = "cashier_1", password: str = "Pass123!
     pwd_hash = hash_password(password)
     async with DatabaseEngine() as engine:
         async with engine.connect() as conn:
-            cid = await conn.scalar(
+            sid = await conn.scalar(
                 text("""
-                    INSERT INTO cashiers (username, password_hash, is_active, created_at)
-                    VALUES (:u, :p, :act, NOW())
+                    INSERT INTO shops (name, timezone, is_active)
+                    VALUES (:n, 'Asia/Karachi', TRUE)
                     RETURNING id
                 """),
-                {"u": username, "p": pwd_hash, "act": True},
+                {"n": f"{username}'s Shop"},
+            )
+            cid = await conn.scalar(
+                text("""
+                    INSERT INTO cashiers (username, password_hash, is_active, shop_id, created_at)
+                    VALUES (:u, :p, :act, :sid, NOW())
+                    RETURNING id
+                """),
+                {"u": username, "p": pwd_hash, "act": True, "sid": sid},
             )
             await conn.commit()
     return cid

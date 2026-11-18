@@ -19,6 +19,7 @@ class StockMutationService:
 
     async def adjust_stock(
         self,
+        shop_id: int,
         product_id: int,
         new_stock: int,
         reason: Optional[str] = None,
@@ -27,17 +28,15 @@ class StockMutationService:
         """Adjust a product's stock level via inventory stepper (AUD-07, STEP-01).
 
         Invariants:
-        1. Row-level pessimistic locking via `SELECT ... FOR UPDATE` prevents lost updates.
-        2. Zero-Delta Handling (STEP-01): If new_stock == current_stock, executes safe no-op,
-           skipping updates and ledger insertion, returning HTTP 200 with "Stock unchanged".
-        3. If delta != 0, enforces movement_type = 'COUNT_CORRECTION', applies default reason
-           if omitted, and executes atomic update via trusted function fn_mutate_product_stock.
+        1. Row-level pessimistic locking via `SELECT ... FOR UPDATE` filtered by `shop_id`.
+        2. Zero-Delta Handling (STEP-01): If new_stock == current_stock, executes safe no-op.
+        3. If delta != 0, enforces movement_type = 'COUNT_CORRECTION' via trusted function.
         """
         if new_stock < 0:
             raise ValidationException("Stock level cannot be negative")
 
-        # Pessimistic row locking on target product
-        product = await self.product_repo.get_by_id_for_update(product_id)
+        # Pessimistic row locking on target product scoped to shop
+        product = await self.product_repo.get_by_id_for_update(shop_id=shop_id, product_id=product_id)
         if product is None:
             raise ResourceNotFoundException(f"Product with ID {product_id} not found")
 
@@ -51,7 +50,6 @@ class StockMutationService:
                 message="Stock unchanged",
             )
 
-        # Enforce movement taxonomy & default reason for inventory stepper (AUD-07)
         effective_reason = (
             reason.strip()
             if reason and reason.strip()
@@ -61,6 +59,7 @@ class StockMutationService:
         # Channel mutation through trusted database function (ADR-0004 Option B)
         updated_stock = await self.stock_repo.mutate_stock(
             product_id=product.id,
+            shop_id=shop_id,
             new_stock=new_stock,
             movement_type="COUNT_CORRECTION",
             reason=effective_reason,
@@ -68,7 +67,6 @@ class StockMutationService:
             actor_reference=actor_reference,
         )
 
-        # Synchronize ORM instance with committed database state
         await self.session.refresh(product)
 
         return StockAdjustmentResponse(
@@ -79,12 +77,13 @@ class StockMutationService:
 
     async def list_product_movements(
         self,
+        shop_id: int,
         product_id: int,
         limit: int = 100,
         offset: int = 0,
     ) -> List[StockMovementResponse]:
         """Retrieve audit ledger history of stock movements for a specific product."""
-        product = await self.product_repo.get_by_id(product_id)
+        product = await self.product_repo.get_by_id(shop_id=shop_id, product_id=product_id)
         if product is None:
             raise ResourceNotFoundException(f"Product with ID {product_id} not found")
 

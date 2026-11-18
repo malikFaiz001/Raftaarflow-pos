@@ -21,13 +21,20 @@ async def _get_auth_token(client: AsyncClient) -> str:
     pwd_hash = hash_password(password)
     engine = create_async_engine(settings.database_admin_url, isolation_level="AUTOCOMMIT")
     async with engine.connect() as conn:
+        sid = await conn.scalar(
+            text("""
+                INSERT INTO shops (name, timezone, is_active)
+                VALUES ('M6 Shop', 'Asia/Karachi', TRUE)
+                RETURNING id
+            """)
+        )
         await conn.execute(
             text("""
-                INSERT INTO cashiers (username, name, password_hash, is_active, created_at)
-                VALUES (:u, 'M6 Cashier', :p, TRUE, NOW())
+                INSERT INTO cashiers (username, name, password_hash, is_active, shop_id, created_at)
+                VALUES (:u, 'M6 Cashier', :p, TRUE, :sid, NOW())
                 ON CONFLICT (username) DO NOTHING
             """),
-            {"u": username, "p": pwd_hash},
+            {"u": username, "p": pwd_hash, "sid": sid},
         )
     await engine.dispose()
     login_res = await client.post("/api/v1/auth/login", json={"username": username, "password": password})

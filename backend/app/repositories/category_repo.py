@@ -12,16 +12,21 @@ class CategoryRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def get_by_id(self, category_id: int) -> Optional[Category]:
-        return await self.session.get(Category, category_id)
-
-    async def get_by_name_lower(self, name: str) -> Optional[Category]:
-        stmt = select(Category).where(func.lower(func.trim(Category.name)) == func.lower(func.trim(name)))
+    async def get_by_id(self, shop_id: int, category_id: int) -> Optional[Category]:
+        stmt = select(Category).where(Category.id == category_id, Category.shop_id == shop_id)
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def list_categories(self, is_active: Optional[bool] = None) -> List[Category]:
-        stmt = select(Category)
+    async def get_by_name_lower(self, shop_id: int, name: str) -> Optional[Category]:
+        stmt = select(Category).where(
+            Category.shop_id == shop_id,
+            func.lower(func.trim(Category.name)) == func.lower(func.trim(name)),
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def list_categories(self, shop_id: int, is_active: Optional[bool] = None) -> List[Category]:
+        stmt = select(Category).where(Category.shop_id == shop_id)
         if is_active is not None:
             stmt = stmt.where(Category.is_active == is_active)
         stmt = stmt.order_by(Category.name.asc())
@@ -37,7 +42,10 @@ class CategoryRepository:
         await self.session.delete(category)
         await self.session.flush()
 
-    async def count_products_for_category(self, category_id: int) -> int:
-        stmt = select(func.count(Product.id)).where(Product.category_id == category_id)
+    async def count_products_for_category(self, shop_id: int, category_id: int) -> int:
+        stmt = select(func.count(Product.id)).where(
+            Product.category_id == category_id,
+            Product.shop_id == shop_id,
+        )
         result = await self.session.execute(stmt)
         return result.scalar_one() or 0

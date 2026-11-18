@@ -1,7 +1,7 @@
 """API v1 root router aggregating all v1 endpoints."""
 
 from fastapi import APIRouter
-from app.api.v1.endpoints import auth, categories, checkout, health, products, settings
+from app.api.v1.endpoints import analysis, auth, categories, checkout, health, products, settings
 
 api_router = APIRouter()
 
@@ -18,3 +18,6 @@ api_router.include_router(settings.router)
 
 # Mount checkout & sales endpoints under /api/v1
 api_router.include_router(checkout.router)
+
+# Mount analytics endpoints under /api/v1
+api_router.include_router(analysis.router)

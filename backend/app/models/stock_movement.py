@@ -7,6 +7,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -27,9 +28,13 @@ class StockMovement(Base):
         autoincrement=True,
         server_default=text("GENERATED ALWAYS AS IDENTITY"),
     )
+    shop_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("shops.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
     product_id: Mapped[int] = mapped_column(
         Integer,
-        ForeignKey("products.id", ondelete="RESTRICT"),
         nullable=False,
     )
     product_name_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -48,7 +53,13 @@ class StockMovement(Base):
         server_default=func.now(),
     )
 
-    product = relationship("Product", back_populates="stock_movements")
+    product = relationship(
+        "Product",
+        back_populates="stock_movements",
+        primaryjoin="and_(StockMovement.shop_id == Product.shop_id, StockMovement.product_id == Product.id)",
+        foreign_keys="[StockMovement.shop_id, StockMovement.product_id]",
+        overlaps="stock_movements,shop",
+    )
 
     __table_args__ = (
         CheckConstraint("previous_stock >= 0", name="ck_stock_movements_previous_stock_non_negative"),
@@ -65,6 +76,13 @@ class StockMovement(Base):
             "OR (movement_type = 'SALE_DEDUCTION' AND quantity_delta < 0)",
             name="ck_stock_movements_direction",
         ),
+        ForeignKeyConstraint(
+            ["shop_id", "product_id"],
+            ["products.shop_id", "products.id"],
+            name="fk_stock_movements_product_shop",
+            ondelete="RESTRICT",
+        ),
+        Index("idx_stock_movements_shop", "shop_id"),
         Index("idx_stock_movements_product", "product_id", text("created_at DESC")),
         Index("idx_stock_movements_created_at", text("created_at DESC")),
     )

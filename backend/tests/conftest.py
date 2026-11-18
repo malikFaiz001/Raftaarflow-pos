@@ -75,7 +75,10 @@ def setup_disposable_test_database():
         await close_database_engine()
         engine = create_async_engine(postgres_admin_url, isolation_level="AUTOCOMMIT")
         async with engine.connect() as conn:
-            await conn.execute(text(f"DROP DATABASE IF EXISTS {TEST_DB_NAME} WITH (FORCE)"))
+            try:
+                await conn.execute(text(f"DROP DATABASE IF EXISTS {TEST_DB_NAME} WITH (FORCE)"))
+            except Exception:
+                pass
         await engine.dispose()
 
     asyncio.run(drop_db())
@@ -86,16 +89,30 @@ def setup_disposable_test_database():
 
 
 @pytest.fixture(autouse=True)
-async def cleanup_per_test():
+def cleanup_per_test():
     """Ensure engine pool connections are cleanly disposed between tests and tables cleaned."""
-    admin_engine = create_async_engine(settings.database_admin_url, isolation_level="AUTOCOMMIT")
-    async with admin_engine.connect() as conn:
-        await conn.execute(text("TRUNCATE TABLE sale_items, sales, revoked_tokens, cashiers, stock_movements, products, categories RESTART IDENTITY CASCADE;"))
-    await admin_engine.dispose()
+    async def clean():
+        admin_engine = create_async_engine(settings.database_admin_url, isolation_level="AUTOCOMMIT")
+        async with admin_engine.connect() as conn:
+            await conn.execute(
+                text("TRUNCATE TABLE sale_items, sales, revoked_tokens, cashiers, stock_movements, products, categories, shops RESTART IDENTITY CASCADE;")
+            )
+            await conn.execute(
+                text("INSERT INTO shops (id, name, timezone, is_active) OVERRIDING SYSTEM VALUE VALUES (1, 'Test Shop', 'Asia/Karachi', TRUE) ON CONFLICT (id) DO NOTHING;")
+            )
+            await conn.execute(
+                text("SELECT setval(pg_get_serial_sequence('shops', 'id'), COALESCE((SELECT MAX(id) FROM shops), 1), true);")
+            )
+        await admin_engine.dispose()
+
+    asyncio.run(clean())
 
     yield
 
-    await close_database_engine()
+    async def teardown():
+        await close_database_engine()
+
+    asyncio.run(teardown())
 
 
 @pytest.fixture(autouse=True)
@@ -104,13 +121,16 @@ def override_auth_for_legacy_tests(request):
 
     Excludes test_auth.py, test_checkout.py, test_registration.py, test_idempotency.py, and test_deadlock_retry.py to allow full real-world authentication and cashier attribution verification.
     """
-    excluded = ("test_auth", "test_checkout", "test_registration", "test_idempotency", "test_deadlock_retry")
+    excluded = ("test_auth", "test_checkout", "test_registration", "test_idempotency", "test_deadlock_retry", "test_multitenant", "test_analytics")
     if any(k in request.node.nodeid for k in excluded):
         app.dependency_overrides.pop(get_current_cashier, None)
         yield
         app.dependency_overrides.pop(get_current_cashier, None)
     else:
-        dummy_cashier = Cashier(id=1, username="legacy_test_cashier", is_active=True)
+        from app.models.shop import Shop
+        dummy_shop = Shop(id=1, name="Test Shop", timezone="Asia/Karachi", is_active=True)
+        dummy_cashier = Cashier(id=1, username="legacy_test_cashier", shop_id=1, is_active=True)
+        dummy_cashier.shop = dummy_shop
         app.dependency_overrides[get_current_cashier] = lambda: dummy_cashier
         yield
         app.dependency_overrides.pop(get_current_cashier, None)

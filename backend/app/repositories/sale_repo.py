@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.sale import Sale, SaleItem
+from app.models.sale import Sale
 
 
 class SaleRepository:
@@ -19,20 +19,20 @@ class SaleRepository:
         date_str = datetime.now(timezone.utc).strftime("%Y%m%d")
         return f"SALE-{date_str}-{seq_val:06d}"
 
-    async def get_by_id(self, sale_id: int) -> Optional[Sale]:
+    async def get_by_id(self, shop_id: int, sale_id: int) -> Optional[Sale]:
         stmt = (
             select(Sale)
             .options(selectinload(Sale.items))
-            .where(Sale.id == sale_id)
+            .where(Sale.id == sale_id, Sale.shop_id == shop_id)
         )
         res = await self.session.execute(stmt)
         return res.scalar_one_or_none()
 
-    async def get_by_idempotency_key(self, idempotency_key: str) -> Optional[Sale]:
+    async def get_by_idempotency_key(self, shop_id: int, idempotency_key: str) -> Optional[Sale]:
         stmt = (
             select(Sale)
             .options(selectinload(Sale.items))
-            .where(Sale.idempotency_key == idempotency_key)
+            .where(Sale.idempotency_key == idempotency_key, Sale.shop_id == shop_id)
         )
         res = await self.session.execute(stmt)
         return res.scalar_one_or_none()
@@ -42,11 +42,25 @@ class SaleRepository:
         await self.session.flush()
         return sale
 
-    async def list_sales(self, limit: int = 100, offset: int = 0) -> List[Sale]:
+    async def list_sales(
+        self,
+        shop_id: int,
+        limit: int = 100,
+        offset: int = 0,
+        start_date: Optional[datetime] = None,
+        end_date: Optional[datetime] = None,
+    ) -> List[Sale]:
         stmt = (
             select(Sale)
             .options(selectinload(Sale.items))
-            .order_by(Sale.created_at.desc(), Sale.id.desc())
+            .where(Sale.shop_id == shop_id)
+        )
+        if start_date is not None:
+            stmt = stmt.where(Sale.created_at >= start_date)
+        if end_date is not None:
+            stmt = stmt.where(Sale.created_at <= end_date)
+        stmt = (
+            stmt.order_by(Sale.created_at.desc(), Sale.id.desc())
             .limit(limit)
             .offset(offset)
         )

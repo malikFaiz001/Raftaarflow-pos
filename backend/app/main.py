@@ -89,3 +89,46 @@ async def root_ready() -> JSONResponse:
 
 # Mount versioned API router under /api/v1
 app.include_router(api_router, prefix=settings.api_v1_prefix)
+
+import re
+from fastapi.responses import FileResponse
+from app.storage import path_for
+from app.core.exceptions import ResourceNotFoundException
+
+_VALID_ASSET_REGEX = re.compile(r"^[a-f0-9]{32}\.(jpe?g|png)$", re.IGNORECASE)
+
+
+@app.get(
+    "/uploads/{filename}",
+    tags=["Assets"],
+    summary="Retrieve Static Uploaded Image Asset",
+    description="Securely serve validated public logo image assets strictly matching UUID filenames.",
+)
+async def get_uploaded_asset(filename: str):
+    # 1. Strict regex validation prevents path traversal, non-UUID names, and non-image extensions
+    if not _VALID_ASSET_REGEX.match(filename):
+        raise ResourceNotFoundException("Asset not found")
+
+    # 2. Path resolution ensuring confinement to UPLOAD_DIR
+    try:
+        file_path = path_for(filename)
+    except ValueError:
+        raise ResourceNotFoundException("Asset not found")
+
+    # 3. File existence check
+    if not file_path.is_file():
+        raise ResourceNotFoundException("Asset not found")
+
+    # 4. Strict MIME type determination based on extension
+    ext = file_path.suffix.lower()
+    media_type = "image/png" if ext == ".png" else "image/jpeg"
+
+    # 5. Serve with secure cache headers
+    return FileResponse(
+        path=str(file_path),
+        media_type=media_type,
+        headers={
+            "Cache-Control": "public, max-age=86400, immutable",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

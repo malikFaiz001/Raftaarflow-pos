@@ -2,7 +2,7 @@
 import React, { useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity,
-  ActivityIndicator, KeyboardAvoidingView, Platform
+  ActivityIndicator, KeyboardAvoidingView, Platform, Image
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -28,6 +28,7 @@ export default function ProfileScreen({ navigation }) {
     shop_address: '',
     tax_info: '',
     timezone: 'Asia/Karachi',
+    logo_url: '',
   });
 
   // Fetch settings when screen is focused
@@ -46,6 +47,7 @@ export default function ProfileScreen({ navigation }) {
         shop_address: data.shop_address || '',
         tax_info: data.tax_info || '',
         timezone: data.timezone || 'Asia/Karachi',
+        logo_url: data.logo_url || '',
       });
     } catch (e) {
       console.log('No settings found or error:', e.message);
@@ -225,7 +227,15 @@ export default function ProfileScreen({ navigation }) {
           <View style={[styles.receiptContainer, { backgroundColor: colors.surfaceSubtle }]}>
             <View style={styles.receiptPaper}>
               <View style={styles.receiptLogoBox}>
-                <RaftarFlowLogo size={36} showBackground={true} backgroundColor="#0F2942" />
+                {formData.logo_url ? (
+                  <Image
+                    source={{ uri: `${(api.defaults.baseURL || '').replace(/\/api\/v1\/?$/, '')}${formData.logo_url}` }}
+                    style={{ width: 44, height: 44, borderRadius: 8 }}
+                    resizeMode="contain"
+                  />
+                ) : (
+                  <RaftarFlowLogo size={36} showBackground={true} backgroundColor="#0F2942" />
+                )}
               </View>
 
               <Text style={styles.receiptShopName}>

@@ -86,7 +86,7 @@ export default function RegisterScreen({ navigation }) {
     };
     loadCategories();
     loadSettings();
-  }, []);
+  }, [cashier]);
 
   const loadProducts = useCallback(async () => {
     try {

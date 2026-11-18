@@ -9,10 +9,12 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
     String,
+    UniqueConstraint,
     func,
     text,
 )
@@ -31,6 +33,11 @@ class Sale(Base):
         primary_key=True,
         autoincrement=True,
         server_default=text("GENERATED ALWAYS AS IDENTITY"),
+    )
+    shop_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("shops.id", ondelete="RESTRICT"),
+        nullable=False,
     )
     sale_number: Mapped[str] = mapped_column(
         String(64),
@@ -100,19 +107,21 @@ class Sale(Base):
     items: Mapped[List["SaleItem"]] = relationship(
         "SaleItem",
         back_populates="sale",
-        cascade="all, delete-orphan",
         order_by="SaleItem.id",
     )
     cashier = relationship("Cashier")
+    shop = relationship("Shop", back_populates="sales")
 
     __table_args__ = (
         CheckConstraint("total_amount >= 0", name="ck_sales_total_amount_positive"),
         CheckConstraint("items_count > 0", name="ck_sales_items_count_positive"),
         CheckConstraint("payment_method IN ('cash')", name="ck_sales_payment_method"),
         CheckConstraint("status IN ('completed')", name="ck_sales_status"),
+        UniqueConstraint("shop_id", "id", name="uq_sales_shop_id_id"),
         Index("idx_sales_created_at", text("created_at DESC")),
         Index("idx_sales_status", "status"),
         Index("idx_sales_cashier", "cashier_id"),
+        Index("idx_sales_shop", "shop_id"),
     )
 
 
@@ -127,14 +136,17 @@ class SaleItem(Base):
         autoincrement=True,
         server_default=text("GENERATED ALWAYS AS IDENTITY"),
     )
+    shop_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("shops.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
     sale_id: Mapped[int] = mapped_column(
         BigInteger,
-        ForeignKey("sales.id", ondelete="RESTRICT"),
         nullable=False,
     )
     product_id: Mapped[Optional[int]] = mapped_column(
         Integer,
-        ForeignKey("products.id", ondelete="RESTRICT"),
         nullable=True,
     )
     item_name: Mapped[str] = mapped_column(
@@ -190,13 +202,38 @@ class SaleItem(Base):
         server_default=func.now(),
     )
 
-    sale: Mapped["Sale"] = relationship("Sale", back_populates="items")
-    product = relationship("Product")
+    sale: Mapped["Sale"] = relationship(
+        "Sale",
+        back_populates="items",
+        primaryjoin="and_(SaleItem.shop_id == Sale.shop_id, SaleItem.sale_id == Sale.id)",
+        foreign_keys="[SaleItem.shop_id, SaleItem.sale_id]",
+        overlaps="items,shop",
+    )
+    product = relationship(
+        "Product",
+        primaryjoin="and_(SaleItem.shop_id == Product.shop_id, SaleItem.product_id == Product.id)",
+        foreign_keys="[SaleItem.shop_id, SaleItem.product_id]",
+        lazy="selectin",
+        overlaps="items,sale,product",
+    )
 
     __table_args__ = (
         CheckConstraint("quantity > 0", name="ck_sale_items_quantity_positive"),
         CheckConstraint("unit_sale_price_snapshot >= 0", name="ck_sale_items_unit_sale_price_positive"),
         CheckConstraint("line_total >= 0", name="ck_sale_items_line_total_positive"),
+        ForeignKeyConstraint(
+            ["shop_id", "sale_id"],
+            ["sales.shop_id", "sales.id"],
+            name="fk_sale_items_sale_shop",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["shop_id", "product_id"],
+            ["products.shop_id", "products.id"],
+            name="fk_sale_items_product_shop",
+            ondelete="RESTRICT",
+        ),
+        Index("idx_sale_items_shop", "shop_id"),
         Index("idx_sale_items_sale", "sale_id"),
         Index("idx_sale_items_product", "product_id"),
         Index("idx_sale_items_category_snapshot", "category_name_snapshot"),

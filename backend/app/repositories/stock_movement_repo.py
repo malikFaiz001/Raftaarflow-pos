@@ -14,13 +14,14 @@ class StockMovementRepository:
     async def mutate_stock(
         self,
         product_id: int,
+        shop_id: int,
         new_stock: int,
         movement_type: str,
         reason: str,
         reference_id: Optional[str] = None,
         actor_reference: Optional[str] = None,
     ) -> int:
-        """Call trusted SECURITY DEFINER function public.fn_mutate_product_stock.
+        """Call trusted SECURITY DEFINER function public.fn_mutate_product_stock with tenant shop scoping.
 
         Atomically validates, locks, updates product stock/version, and logs movement ledger entry.
         Returns the resulting new stock level.
@@ -28,6 +29,7 @@ class StockMovementRepository:
         stmt = text("""
             SELECT public.fn_mutate_product_stock(
                 :product_id,
+                :shop_id,
                 :new_stock,
                 :movement_type,
                 :reason,
@@ -39,6 +41,7 @@ class StockMovementRepository:
             stmt,
             {
                 "product_id": product_id,
+                "shop_id": shop_id,
                 "new_stock": new_stock,
                 "movement_type": movement_type,
                 "reason": reason,

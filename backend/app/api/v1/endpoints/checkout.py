@@ -1,7 +1,8 @@
 """Itemized checkout and sales history API endpoints (Milestone 5)."""
 
-from typing import List
-from fastapi import APIRouter, Query, Response, status
+from datetime import datetime
+from typing import List, Optional
+from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from app.api.deps import AuthenticatedCashier, DBSession
 from app.core.retry import with_deadlock_retry
@@ -36,23 +37,36 @@ async def checkout(
     "/sales",
     response_model=List[SaleResponse],
     summary="List Historical Sales",
-    description="Retrieve paginated sales transaction history ordered newest first.",
+    description="Retrieve paginated sales transaction history ordered newest first for current shop with optional date filtering.",
 )
 async def list_sales(
     session: DBSession,
     current_cashier: AuthenticatedCashier,
     limit: int = Query(default=100, ge=1, le=500, description="Pagination limit"),
     offset: int = Query(default=0, ge=0, description="Pagination offset"),
+    start_date: Optional[datetime] = Query(default=None, description="Filter sales on or after this timestamp"),
+    end_date: Optional[datetime] = Query(default=None, description="Filter sales on or before this timestamp"),
 ) -> List[SaleResponse]:
+    if start_date and end_date and start_date > end_date:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="start_date cannot be after end_date",
+        )
     service = CheckoutService(session)
-    return await service.list_sales(limit=limit, offset=offset)
+    return await service.list_sales(
+        shop_id=current_cashier.shop_id,
+        limit=limit,
+        offset=offset,
+        start_date=start_date,
+        end_date=end_date,
+    )
 
 
 @router.get(
     "/sales/{sale_id}",
     response_model=SaleDetailResponse,
     summary="Get Sale Details by ID",
-    description="Retrieve detailed transaction receipt with itemized line snapshots and financial breakdowns.",
+    description="Retrieve detailed transaction receipt with itemized line snapshots within current shop.",
 )
 async def get_sale(
     sale_id: int,
@@ -60,4 +74,4 @@ async def get_sale(
     current_cashier: AuthenticatedCashier,
 ) -> SaleDetailResponse:
     service = CheckoutService(session)
-    return await service.get_sale(sale_id)
+    return await service.get_sale(shop_id=current_cashier.shop_id, sale_id=sale_id)

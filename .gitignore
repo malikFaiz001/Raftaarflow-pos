@@ -41,6 +41,8 @@
 **/debug.keystore
 **/key.properties
 **/secrets.*
+backend/backups/
+*.dump
 
 # Python bytecode, environments, and test artifacts
 **/__pycache__/
@@ -53,6 +55,8 @@
 full_test_summary.txt
 test_summary.txt
 frontend/mobile/src/screens/gen_reg_1.py
+scratch/
+uploads/
 
 # Bundler configuration, OS/editor noise, logs
 **/.bundle/

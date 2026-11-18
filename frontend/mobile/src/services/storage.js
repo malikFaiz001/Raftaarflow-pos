@@ -6,25 +6,29 @@ const SERVICE_NAME = 'com.raftaarflow.pos.auth';
 // In-memory fallback if native keychain module is not initialized (e.g. Jest / Node tests)
 let inMemoryToken = null;
 let inMemoryCashier = null;
+let inMemoryShop = null;
 
 export const storage = {
   /**
    * Set in-memory auth state directly (used for session-only login or fallback).
    * @param {string|null} token
    * @param {object|null} cashier
+   * @param {object|null} shop
    */
-  setMemoryAuth(token, cashier) {
+  setMemoryAuth(token, cashier, shop = null) {
     inMemoryToken = token;
     inMemoryCashier = cashier;
+    inMemoryShop = shop || cashier?.shop || null;
   },
 
   /**
    * Securely store access token and cashier info using OS Keyring/Keystore.
    * @param {string} token - JWT access token
-   * @param {object} cashier - Cashier object { id, username, name }
+   * @param {object} cashier - Cashier object { id, username, name, shop_id, shop }
+   * @param {object|null} shop - Associated shop object
    */
-  async saveAuth(token, cashier) {
-    this.setMemoryAuth(token, cashier);
+  async saveAuth(token, cashier, shop = null) {
+    this.setMemoryAuth(token, cashier, shop);
     try {
       if (Keychain && typeof Keychain.setGenericPassword === 'function') {
         const usernamePayload = JSON.stringify(cashier || {});
@@ -52,8 +56,10 @@ export const storage = {
           inMemoryToken = credentials.password;
           try {
             inMemoryCashier = JSON.parse(credentials.username);
+            inMemoryShop = inMemoryCashier?.shop || null;
           } catch (_) {
             inMemoryCashier = null;
+            inMemoryShop = null;
           }
           return credentials.password;
         }
@@ -77,10 +83,22 @@ export const storage = {
   },
 
   /**
+   * Retrieve cached shop info.
+   * @returns {Promise<object|null>}
+   */
+  async getShop() {
+    if (inMemoryShop) {
+      return inMemoryShop;
+    }
+    await this.getToken();
+    return inMemoryShop;
+  },
+
+  /**
    * Clear stored credentials on logout.
    */
   async clearAuth() {
-    this.setMemoryAuth(null, null);
+    this.setMemoryAuth(null, null, null);
     try {
       if (Keychain && typeof Keychain.resetGenericPassword === 'function') {
         await Keychain.resetGenericPassword({ service: SERVICE_NAME });

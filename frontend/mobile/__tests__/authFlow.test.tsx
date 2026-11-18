@@ -197,6 +197,7 @@ describe('Authentication Flow & Token Storage', () => {
       jest.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
         login: mockLogin,
         cashier: null,
+        shop: null,
         isAuthenticated: false,
         isLoading: false,
         register: jest.fn(),
@@ -241,6 +242,7 @@ describe('Authentication Flow & Token Storage', () => {
       jest.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
         login: mockLogin,
         cashier: null,
+        shop: null,
         isAuthenticated: false,
         isLoading: false,
         register: jest.fn(),
@@ -314,6 +316,7 @@ describe('Authentication Flow & Token Storage', () => {
       jest.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
         login: jest.fn(),
         cashier: null,
+        shop: null,
         isAuthenticated: false,
         isLoading: false,
         register: mockRegister,
@@ -358,6 +361,7 @@ describe('Authentication Flow & Token Storage', () => {
       jest.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
         login: jest.fn(),
         cashier: null,
+        shop: null,
         isAuthenticated: false,
         isLoading: false,
         register: mockRegister,

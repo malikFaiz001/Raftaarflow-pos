@@ -14,7 +14,7 @@ router = APIRouter(prefix="/categories", tags=["Categories"])
     "",
     response_model=List[CategoryResponse],
     summary="List Categories",
-    description="Retrieve all product categories, optionally filtered by active status.",
+    description="Retrieve product categories belonging to the current shop, optionally filtered by active status.",
 )
 async def list_categories(
     session: DBSession,
@@ -22,7 +22,7 @@ async def list_categories(
     is_active: Optional[bool] = Query(default=None, description="Filter categories by active status"),
 ) -> List[CategoryResponse]:
     service = CategoryService(session)
-    return await service.list_categories(is_active=is_active)
+    return await service.list_categories(shop_id=current_cashier.shop_id, is_active=is_active)
 
 
 @router.post(
@@ -30,7 +30,7 @@ async def list_categories(
     response_model=CategoryResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create Category",
-    description="Create a new product category with a unique case-insensitive name.",
+    description="Create a new product category scoped to the current shop.",
 )
 async def create_category(
     category_in: CategoryCreate,
@@ -38,14 +38,14 @@ async def create_category(
     current_cashier: AuthenticatedCashier,
 ) -> CategoryResponse:
     service = CategoryService(session)
-    return await service.create_category(category_in)
+    return await service.create_category(shop_id=current_cashier.shop_id, data=category_in)
 
 
 @router.put(
     "/{category_id}",
     response_model=CategoryResponse,
     summary="Update Category",
-    description="Update a category's name and/or active status.",
+    description="Update a shop's category name and/or active status.",
 )
 async def update_category(
     category_id: int,
@@ -54,7 +54,11 @@ async def update_category(
     current_cashier: AuthenticatedCashier,
 ) -> CategoryResponse:
     service = CategoryService(session)
-    return await service.update_category(category_id, category_in)
+    return await service.update_category(
+        shop_id=current_cashier.shop_id,
+        category_id=category_id,
+        data=category_in,
+    )
 
 
 @router.delete(
@@ -69,5 +73,5 @@ async def delete_category(
     current_cashier: AuthenticatedCashier,
 ) -> Response:
     service = CategoryService(session)
-    await service.delete_category(category_id)
+    await service.delete_category(shop_id=current_cashier.shop_id, category_id=category_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

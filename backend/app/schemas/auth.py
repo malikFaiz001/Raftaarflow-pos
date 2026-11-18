@@ -3,6 +3,7 @@
 from datetime import datetime
 from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from app.schemas.shop import ShopResponse
 
 
 class CashierLoginRequest(BaseModel):
@@ -83,11 +84,13 @@ class CashierResponse(BaseModel):
     """Cashier public profile schema."""
 
     id: int
+    shop_id: Optional[int] = None
     name: Optional[str] = ""
     username: str
     is_active: bool
     created_at: Optional[datetime] = None
     last_login_at: Optional[datetime] = None
+    shop: Optional[ShopResponse] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -98,6 +101,7 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     cashier: CashierResponse
+    shop: Optional[ShopResponse] = None
 
 
 class LogoutResponse(BaseModel):

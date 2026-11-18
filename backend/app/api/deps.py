@@ -24,7 +24,14 @@ async def get_current_cashier(
         raise AuthenticationException("Not authenticated")
 
     service = AuthService(session)
-    return await service.get_current_cashier(credentials.credentials)
+    cashier = await service.get_current_cashier(credentials.credentials)
+    # Set transaction-scoped PostgreSQL session variable for database-level tenancy enforcement
+    from sqlalchemy import text
+    await session.execute(
+        text("SELECT set_config('app.current_shop_id', :shop_id, true)"),
+        {"shop_id": str(cashier.shop_id)},
+    )
+    return cashier
 
 
 AuthenticatedCashier = Annotated[Cashier, Depends(get_current_cashier)]

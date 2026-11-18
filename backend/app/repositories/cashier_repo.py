@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.cashier import Cashier, RevokedToken
 
@@ -13,13 +14,17 @@ class CashierRepository:
         self.session = session
 
     async def get_by_id(self, cashier_id: int) -> Optional[Cashier]:
-        stmt = select(Cashier).where(Cashier.id == cashier_id)
+        stmt = select(Cashier).options(selectinload(Cashier.shop)).where(Cashier.id == cashier_id)
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
     async def get_by_username(self, username: str) -> Optional[Cashier]:
         normalized = username.strip().lower()
-        stmt = select(Cashier).where(func.lower(func.trim(Cashier.username)) == normalized)
+        stmt = (
+            select(Cashier)
+            .options(selectinload(Cashier.shop))
+            .where(func.lower(func.trim(Cashier.username)) == normalized)
+        )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 

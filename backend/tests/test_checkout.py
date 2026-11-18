@@ -33,13 +33,21 @@ async def _create_cashier_and_login(client: AsyncClient, username: str = "checko
     pwd_hash = hash_password(password)
     engine = create_async_engine(settings.database_admin_url)
     async with engine.connect() as conn:
+        sid = await conn.scalar(
+            text("""
+                INSERT INTO shops (name, timezone, is_active)
+                VALUES (:n, 'Asia/Karachi', TRUE)
+                RETURNING id
+            """),
+            {"n": f"{username}'s Shop"},
+        )
         await conn.execute(
             text("""
-                INSERT INTO cashiers (username, password_hash, is_active, created_at)
-                VALUES (:u, :p, TRUE, NOW())
+                INSERT INTO cashiers (username, password_hash, is_active, shop_id, created_at)
+                VALUES (:u, :p, TRUE, :sid, NOW())
                 ON CONFLICT (username) DO NOTHING
             """),
-            {"u": username, "p": pwd_hash},
+            {"u": username, "p": pwd_hash, "sid": sid},
         )
         await conn.commit()
     await engine.dispose()

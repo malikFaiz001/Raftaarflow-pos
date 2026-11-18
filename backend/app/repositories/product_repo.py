@@ -12,30 +12,33 @@ class ProductRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def get_by_id(self, product_id: int) -> Optional[Product]:
+    async def get_by_id(self, shop_id: int, product_id: int) -> Optional[Product]:
         stmt = (
             select(Product)
             .options(selectinload(Product.category))
-            .where(Product.id == product_id)
+            .where(Product.id == product_id, Product.shop_id == shop_id)
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def get_by_id_for_update(self, product_id: int) -> Optional[Product]:
+    async def get_by_id_for_update(self, shop_id: int, product_id: int) -> Optional[Product]:
         stmt = (
             select(Product)
             .options(selectinload(Product.category))
-            .where(Product.id == product_id)
+            .where(Product.id == product_id, Product.shop_id == shop_id)
             .with_for_update()
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def get_by_sku_upper(self, sku: str, active_only: bool = True) -> Optional[Product]:
+    async def get_by_sku_upper(self, shop_id: int, sku: str, active_only: bool = True) -> Optional[Product]:
         stmt = (
             select(Product)
             .options(selectinload(Product.category))
-            .where(func.upper(func.trim(Product.sku)) == func.upper(func.trim(sku)))
+            .where(
+                Product.shop_id == shop_id,
+                func.upper(func.trim(Product.sku)) == func.upper(func.trim(sku)),
+            )
         )
         if active_only:
             stmt = stmt.where(Product.is_active.is_(True))
@@ -44,6 +47,7 @@ class ProductRepository:
 
     async def list_products(
         self,
+        shop_id: int,
         category_id: Optional[int] = None,
         is_active: Optional[bool] = None,
         search_query: Optional[str] = None,
@@ -51,7 +55,11 @@ class ProductRepository:
         limit: int = 100,
         offset: int = 0,
     ) -> List[Product]:
-        stmt = select(Product).options(selectinload(Product.category))
+        stmt = (
+            select(Product)
+            .options(selectinload(Product.category))
+            .where(Product.shop_id == shop_id)
+        )
 
         if category_id is not None:
             stmt = stmt.where(Product.category_id == category_id)

@@ -20,8 +20,10 @@ from app.core.security import (
     verify_password,
 )
 from app.models.cashier import Cashier
+from app.models.shop import Shop
 from app.repositories.cashier_repo import CashierRepository
 from app.schemas.auth import CashierResponse, LogoutResponse, TokenResponse
+from app.schemas.shop import ShopResponse
 
 
 class AuthService:
@@ -41,6 +43,12 @@ class AuthService:
         if not verify_password(password, cashier.password_hash):
             raise AuthenticationException("Invalid username or password")
 
+        if cashier.shop_id is None or cashier.shop is None:
+            raise AuthenticationException("Cashier account is not associated with an active shop")
+
+        if not cashier.shop.is_active:
+            raise AuthenticationException("Shop account is inactive")
+
         # Update last login timestamp
         await self.repo.update_last_login(cashier.id)
 
@@ -49,6 +57,7 @@ class AuthService:
             data={
                 "sub": str(cashier.id),
                 "username": cashier.username,
+                "shop_id": cashier.shop_id,
             }
         )
 
@@ -56,6 +65,7 @@ class AuthService:
             access_token=token_str,
             token_type="bearer",
             cashier=CashierResponse.model_validate(cashier),
+            shop=ShopResponse.model_validate(cashier.shop),
         )
 
     async def register_cashier(
@@ -91,35 +101,42 @@ class AuthService:
         # Hash password using existing Argon2id implementation
         pwd_hash = hash_password(password)
 
-        new_cashier = Cashier(
-            name=trimmed_name,
-            username=normalized_username,
-            password_hash=pwd_hash,
-            is_active=True,
+        # Determine default or custom shop name
+        effective_shop_name = (
+            shop_name.strip() if shop_name and shop_name.strip() else f"{trimmed_name}'s Shop"
         )
+        effective_logo = logo_url.strip() if logo_url and logo_url.strip() else None
 
         try:
-            await self.repo.create(new_cashier)
+            # 1. Create shop in atomic transaction
+            shop = Shop(
+                name=effective_shop_name,
+                logo_url=effective_logo,
+                timezone="Asia/Karachi",
+                is_active=True,
+            )
+            self.session.add(shop)
+            await self.session.flush()
 
-            # Update shop metadata atomically if provided
-            if shop_name or logo_url:
-                updates = []
-                params = {}
-                if shop_name and shop_name.strip():
-                    updates.append("shop_name = :shop_name")
-                    params["shop_name"] = shop_name.strip()
-                if logo_url and logo_url.strip():
-                    updates.append("logo_url = :logo_url")
-                    params["logo_url"] = logo_url.strip()
-                if updates:
-                    updates.append("updated_at = NOW()")
-                    sql = f"UPDATE shop_settings SET {', '.join(updates)} WHERE id = 1"
-                    await self.session.execute(text(sql), params)
+            # 2. Create cashier linked to shop
+            new_cashier = Cashier(
+                name=trimmed_name,
+                username=normalized_username,
+                password_hash=pwd_hash,
+                shop_id=shop.id,
+                is_active=True,
+            )
+            await self.repo.create(new_cashier)
+            new_cashier.shop = shop
 
             await self.session.commit()
-        except IntegrityError:
+        except IntegrityError as exc:
             await self.session.rollback()
-            raise ConflictException(f"Username '{normalized_username}' is already taken")
+            # If the error is on cashiers_username_key or username duplicate
+            orig_msg = str(exc.orig) if hasattr(exc, "orig") else str(exc)
+            if "cashiers_username" in orig_msg or "username" in orig_msg:
+                raise ConflictException(f"Username '{normalized_username}' is already taken")
+            raise
 
         return CashierResponse.model_validate(new_cashier)
 
@@ -199,23 +216,43 @@ class AuthService:
                 "First-run registration is not available. An account already exists."
             )
 
-        # Atomic creation of the first cashier account
+        # Atomic creation of shop and first cashier
+        shop = Shop(
+            name=f"{normalized_username}'s Shop",
+            timezone="Asia/Karachi",
+            is_active=True,
+        )
+        self.session.add(shop)
+        await self.session.flush()
+
         pwd_hash = hash_password(password)
-        first_cashier = Cashier(username=normalized_username, name=normalized_username, password_hash=pwd_hash)
+        first_cashier = Cashier(
+            username=normalized_username,
+            name=normalized_username,
+            password_hash=pwd_hash,
+            shop_id=shop.id,
+            is_active=True,
+        )
         await self.repo.create(first_cashier)
+        first_cashier.shop = shop
 
         # Mark first-run as complete
         await self.repo.mark_first_run_complete()
 
         # Issue access token for immediate use
         token_str, jti = create_access_token(
-            data={"sub": str(first_cashier.id), "username": first_cashier.username}
+            data={
+                "sub": str(first_cashier.id),
+                "username": first_cashier.username,
+                "shop_id": first_cashier.shop_id,
+            }
         )
 
         return TokenResponse(
             access_token=token_str,
             token_type="bearer",
             cashier=CashierResponse.model_validate(first_cashier),
+            shop=ShopResponse.model_validate(shop),
         )
 
 
@@ -271,5 +308,11 @@ class AuthService:
 
         if not cashier.is_active:
             raise AuthenticationException("Cashier account is inactive")
+
+        if cashier.shop_id is None or cashier.shop is None:
+            raise AuthenticationException("Cashier account is not associated with an active shop")
+
+        if not cashier.shop.is_active:
+            raise AuthenticationException("Shop account is inactive")
 
         return cashier

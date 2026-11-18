@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { formatMoney } from '../services/api';
+import { formatMoney, analysisService } from '../services/api';
 import { useTheme } from '../theme/ThemeContext';
 import AppHeader from '../components/AppHeader';
 
@@ -39,12 +39,20 @@ export default function AnalysisScreen() {
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Optional: Hook this up to your API later
+  // Fetch live aggregated metrics from backend
   const loadAnalysis = useCallback(async () => {
-    // In the future, fetch real data here:
-    // const res = await api.get('/analysis');
-    // setData(res.data);
-    setRefreshing(false);
+    try {
+      setLoading(true);
+      const res = await analysisService.getAnalysis();
+      if (res) {
+        setData(res);
+      }
+    } catch (err) {
+      console.warn('Could not load analysis:', err.message);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, []);
 
   useFocusEffect(
@@ -125,7 +133,7 @@ export default function AnalysisScreen() {
           </View>
 
           <View style={styles.chartContainer}>
-            {WEEKLY_DATA.map((item, index) => (
+            {(data.weekly_sales || WEEKLY_DATA).map((item, index) => (
               <View key={index} style={styles.barCol}>
                 <View style={[styles.barTrack, { backgroundColor: colors.surfaceSubtle }]}>
                   <View style={[styles.barFill, { height: `${item.value}%`, backgroundColor: colors.primary }]} />
@@ -142,7 +150,7 @@ export default function AnalysisScreen() {
           <Text style={[styles.chartSub, { color: colors.textMuted }]}>Share of monthly revenue</Text>
 
           <View style={{ marginTop: 16 }}>
-            {data.by_category.map((cat, index) => (
+            {(data.by_category || []).map((cat, index) => (
               <View key={index} style={styles.categoryRow}>
                 <View style={styles.categoryHeader}>
                   <Text style={[styles.categoryName, { color: colors.text }]}>{cat.category}</Text>

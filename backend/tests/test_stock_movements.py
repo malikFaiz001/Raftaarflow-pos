@@ -85,16 +85,16 @@ async def test_stock_movement_ledger_immutability_trigger():
         # Create a test product directly for movement testing
         p_id = await conn.scalar(
             text(
-                "INSERT INTO products (name, sku, cost_price, sale_price, stock, min_stock, is_active, version) "
-                "VALUES ('Immutability Product', 'IMMUT-01', 5, 10, 10, 2, TRUE, 1) RETURNING id"
+                "INSERT INTO products (shop_id, name, sku, cost_price, sale_price, stock, min_stock, is_active, version) "
+                "VALUES (1, 'Immutability Product', 'IMMUT-01', 5, 10, 10, 2, TRUE, 1) RETURNING id"
             )
         )
         # Insert a valid initial movement
         m_id = await conn.scalar(
             text(
-                "INSERT INTO stock_movements (product_id, product_name_snapshot, sku_snapshot, movement_type, "
+                "INSERT INTO stock_movements (shop_id, product_id, product_name_snapshot, sku_snapshot, movement_type, "
                 "quantity_delta, previous_stock, new_stock, reason) "
-                "VALUES (:pid, 'Immutability Product', 'IMMUT-01', 'INITIAL_STOCK', 10, 0, 10, 'Initial setup') RETURNING id"
+                "VALUES (1, :pid, 'Immutability Product', 'IMMUT-01', 'INITIAL_STOCK', 10, 0, 10, 'Initial setup') RETURNING id"
             ),
             {"pid": p_id},
         )

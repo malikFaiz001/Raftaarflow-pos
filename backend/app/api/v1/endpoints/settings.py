@@ -1,10 +1,10 @@
 """Shop settings API endpoints."""
-
-from fastapi import APIRouter
+from fastapi import APIRouter, UploadFile, File, HTTPException
 
 from app.api.deps import AuthenticatedCashier, DBSession
 from app.schemas.settings import ShopSettingsResponse, ShopSettingsUpdate
 from app.services.settings_service import SettingsService
+from app.storage import is_allowed_content_type, secure_filename, path_for, MAX_FILE_SIZE
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
 
@@ -13,14 +13,14 @@ router = APIRouter(prefix="/settings", tags=["Settings"])
     "",
     response_model=ShopSettingsResponse,
     summary="Get Store Settings",
-    description="Retrieve the global store settings singleton row.",
+    description="Retrieve the store settings for the authenticated shop.",
 )
 async def get_settings(
     session: DBSession,
     current_cashier: AuthenticatedCashier,
 ) -> ShopSettingsResponse:
     service = SettingsService(session)
-    return await service.get_settings()
+    return await service.get_settings(shop_id=current_cashier.shop_id)
 
 
 @router.put(
@@ -35,4 +35,83 @@ async def update_settings(
     current_cashier: AuthenticatedCashier,
 ) -> ShopSettingsResponse:
     service = SettingsService(session)
-    return await service.update_settings(settings_in)
+    return await service.update_settings(shop_id=current_cashier.shop_id, data=settings_in)
+
+
+import re
+from fastapi.responses import FileResponse
+from app.core.exceptions import ResourceNotFoundException
+
+_VALID_ASSET_REGEX = re.compile(r"^[a-f0-9]{32}\.(jpe?g|png)$", re.IGNORECASE)
+
+
+@router.get(
+    "/logo",
+    summary="Get Shop Logo Image",
+    description="Retrieve the logo image file for the currently authenticated shop.",
+)
+async def get_shop_logo(
+    session: DBSession,
+    current_cashier: AuthenticatedCashier,
+):
+    service = SettingsService(session)
+    settings = await service.get_settings(current_cashier.shop_id)
+    if not settings.logo_url:
+        raise ResourceNotFoundException("No logo configured for this shop")
+
+    filename = settings.logo_url.rsplit("/", 1)[-1]
+    if not _VALID_ASSET_REGEX.match(filename):
+        raise ResourceNotFoundException("Invalid logo reference")
+
+    try:
+        file_path = path_for(filename)
+    except ValueError:
+        raise ResourceNotFoundException("Invalid logo reference")
+
+    if not file_path.is_file():
+        raise ResourceNotFoundException("Logo image file not found on server")
+
+    ext = file_path.suffix.lower()
+    media_type = "image/png" if ext == ".png" else "image/jpeg"
+
+    return FileResponse(
+        path=str(file_path),
+        media_type=media_type,
+        headers={
+            "Cache-Control": "private, max-age=3600",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post(
+    "/logo",
+    response_model=ShopSettingsResponse,
+    summary="Upload Shop Logo",
+    description="Upload a shop logo image (JPEG or PNG, max 2 MB, max 1024x1024).",
+)
+async def upload_logo(
+    logo: UploadFile = File(...),
+    session: DBSession = ...,
+    current_cashier: AuthenticatedCashier = ...,
+) -> ShopSettingsResponse:
+    """Upload a shop logo.
+
+    - Multipart form-field name: ``logo``
+    - Accepted MIME types: ``image/jpeg``, ``image/pjpeg``, ``image/png``
+    - Maximum file size: 2 MB
+    - Maximum dimensions: 1024 x 1024 pixels
+    - Actual image content is validated (not just MIME type or filename)
+    - Returns the updated ``ShopSettingsResponse`` with the new ``logo_url``.
+    """
+    # Read the uploaded content into memory
+    raw = await logo.read()
+
+    # Delegate validation, storage, and persistence to SettingsService
+    service = SettingsService(session)
+    return await service.upload_logo(
+        shop_id=current_cashier.shop_id,
+        raw_bytes=raw,
+        content_type=logo.content_type or "",
+        filename=logo.filename or "logo",
+    )

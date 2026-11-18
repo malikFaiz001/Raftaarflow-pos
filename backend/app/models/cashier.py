@@ -32,6 +32,12 @@ class Cashier(Base):
         autoincrement=True,
         server_default=text("GENERATED ALWAYS AS IDENTITY"),
     )
+    shop_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("shops.id", ondelete="RESTRICT"),
+        nullable=False,
+        unique=True,
+    )
     username: Mapped[str] = mapped_column(
         String(50),
         nullable=False,
@@ -65,9 +71,11 @@ class Cashier(Base):
     )
 
     revoked_tokens = relationship("RevokedToken", back_populates="cashier", cascade="all, delete-orphan")
+    shop = relationship("Shop", back_populates="cashier")
 
     __table_args__ = (
         Index("uq_cashiers_username_lower", func.lower(func.trim(username)), unique=True),
+        Index("uq_cashiers_shop_id", "shop_id", unique=True),
         Index("idx_cashiers_is_active", "is_active"),
     )
 
