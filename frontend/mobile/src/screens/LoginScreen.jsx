@@ -13,6 +13,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import RaftarFlowLogo from '../components/RaftarFlowLogo';
@@ -20,12 +21,25 @@ import RaftarFlowLogo from '../components/RaftarFlowLogo';
 export default function LoginScreen() {
   const { login } = useAuth();
   const { colors } = useTheme();
-  const [username, setUsername] = useState('');
+  const navigation = useNavigation();
+  const route = useRoute();
+
+  const [username, setUsername] = useState(route.params?.registeredUsername || '');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [infoMessage, setInfoMessage] = useState(route.params?.successMessage || '');
+
+  React.useEffect(() => {
+    if (route.params?.registeredUsername) {
+      setUsername(route.params.registeredUsername);
+    }
+    if (route.params?.successMessage) {
+      setInfoMessage(route.params.successMessage);
+    }
+  }, [route.params?.registeredUsername, route.params?.successMessage]);
 
   const togglePasswordVisibility = () => setPasswordVisible((visible) => !visible);
 
@@ -171,6 +185,13 @@ export default function LoginScreen() {
               </TouchableOpacity>
             </View>
 
+            {!!infoMessage && (
+              <View style={[styles.successBanner, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}>
+                <Text style={styles.successIcon}>✓</Text>
+                <Text style={styles.successText}>{infoMessage}</Text>
+              </View>
+            )}
+
             {!!errorMessage && (
               <View style={[styles.errorBanner, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}>
                 <Text style={styles.errorIcon}>⚠️</Text>
@@ -192,6 +213,17 @@ export default function LoginScreen() {
               ) : (
                 <Text style={[styles.loginBtnText, { color: colors.onPrimary }]}>Start Shift →</Text>
               )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => navigation.navigate('Registration')}
+              style={styles.registerLink}
+              disabled={submitting}
+              accessibilityLabel="Create account"
+            >
+              <Text style={[styles.registerLinkText, { color: colors.primary }]}>
+                New cashier? Create your account →
+              </Text>
             </TouchableOpacity>
           </View>
 
@@ -325,6 +357,26 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     flex: 1,
   },
+  successBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 14,
+    gap: 8,
+  },
+  successIcon: {
+    color: '#059669',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  successText: {
+    color: '#059669',
+    fontSize: 13,
+    fontWeight: '600',
+    flex: 1,
+  },
   loginBtn: {
     paddingVertical: 16,
     borderRadius: 12,
@@ -337,6 +389,15 @@ const styles = StyleSheet.create({
   loginBtnText: {
     fontSize: 16,
     fontWeight: '700',
+  },
+  registerLink: {
+    alignItems: 'center',
+    marginTop: 16,
+    paddingVertical: 8,
+  },
+  registerLinkText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   footer: {
     alignItems: 'center',

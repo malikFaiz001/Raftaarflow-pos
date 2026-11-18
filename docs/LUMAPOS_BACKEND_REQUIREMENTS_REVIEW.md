@@ -1,5 +1,18 @@
-# LumaPOS — Independent Backend Requirements Review
+# SUPERSEDED & HISTORICAL ARCHIVE — DO NOT IMPLEMENT
 
+> [!WARNING]
+> **HISTORICAL ARCHIVE & SUPERSEDED RECOMMENDATIONS:**
+> This document is an early independent review dated 2026-11-15.
+> Its recommendation for a "Dual-Schema Checkout with Legacy Fallback" has been **PERMANENTLY REJECTED & SUPERSEDED** by formal Owner Decision **DEC-01 (Mandatory Itemized Checkout)**.
+> For authoritative requirements and implementation architecture, refer exclusively to:
+> - Canonical Requirements: `docs/LUMAPOS_BACKEND_REQUIREMENTS.md` (v2.2.3 / v2.2.4)
+> - Implementation Plan: `docs/LUMAPOS_BACKEND_IMPLEMENTATION_PLAN.md` (Revision 2.0)
+> - Technical Addendum: `docs/LUMAPOS_REQUIREMENTS_V2.2.4_ADDENDUM.md`
+> - Owner Decision Register: `docs/LUMAPOS_OWNER_DECISION_REGISTER.md`
+
+# LumaPOS — Independent Backend Requirements Review (Historical)
+
+**Document Status:** SUPERSEDED & HISTORICAL ARCHIVE  
 **Document:** `docs/LUMAPOS_BACKEND_REQUIREMENTS_REVIEW.md`  
 **Review Target:** `docs/LUMAPOS_BACKEND_REQUIREMENTS.md` (and workspace architectural specifications)  
 **Workspace:** `E:\pos system by bitneks`  
@@ -213,7 +226,10 @@ flowchart TD
     end
 ```
 
-1. **Implement Dual-Schema Checkout**:
+> [!WARNING]
+> **SUPERSEDED (DEC-01):** The "Dual-Schema Checkout" recommendation below is superseded. The Product Owner officially approved **DEC-01: Mandatory Itemized Checkout**, permanently eliminating unitemized legacy checkouts.
+
+1. **Implement Dual-Schema Checkout (SUPERSEDED by DEC-01)**:
    Define Pydantic schema supporting both legacy and itemized checkouts:
    ```python
    class CheckoutItemSchema(BaseModel):

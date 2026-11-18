@@ -1,0 +1,106 @@
+"""Pydantic schemas for cashier authentication and session management."""
+
+from datetime import datetime
+from typing import Optional
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class CashierLoginRequest(BaseModel):
+    """Payload for cashier login."""
+
+    username: str = Field(..., min_length=1, max_length=50, description="Cashier username")
+    password: str = Field(..., min_length=1, description="Cashier password")
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        trimmed = v.strip()
+        if not trimmed:
+            raise ValueError("Username cannot be blank")
+        return trimmed
+
+
+class CashierRegistrationRequest(BaseModel):
+    """Payload for first-run cashier registration (fresh installation only)."""
+
+    username: str = Field(..., min_length=1, max_length=50, description="Cashier username")
+    password: str = Field(..., min_length=8, description="Cashier password (min 8 characters)")
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        trimmed = v.strip()
+        if not trimmed:
+            raise ValueError("Username cannot be blank")
+        return trimmed
+
+
+class CashierRegisterRequest(BaseModel):
+    """Payload for open cashier self-registration."""
+
+    name: str = Field(..., min_length=1, max_length=100, description="Cashier's full name")
+    username: str = Field(..., min_length=1, max_length=50, description="Cashier username")
+    password: str = Field(..., min_length=8, description="Cashier password (min 8 characters)")
+    confirm_password: Optional[str] = Field(default=None, description="Password confirmation")
+    shop_name: Optional[str] = Field(default=None, max_length=255, description="Optional shop name")
+    logo_url: Optional[str] = Field(default=None, max_length=500, description="Optional shop logo URL/path")
+
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        trimmed = v.strip()
+        if not trimmed:
+            raise ValueError("Name cannot be blank")
+        return trimmed
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        trimmed = v.strip().lower()
+        if not trimmed:
+            raise ValueError("Username cannot be blank")
+        if " " in trimmed:
+            raise ValueError("Username cannot contain spaces")
+        return trimmed
+
+    @field_validator("confirm_password")
+    @classmethod
+    def validate_confirm_password(cls, v: Optional[str], info) -> Optional[str]:
+        if v is not None and "password" in info.data:
+            if v != info.data["password"]:
+                raise ValueError("Passwords do not match")
+        return v
+
+
+# Ensure the schema is fully resolved before OpenAPI schema generation.
+CashierRegistrationRequest.model_rebuild(force=True)
+CashierRegisterRequest.model_rebuild(force=True)
+
+
+class CashierResponse(BaseModel):
+    """Cashier public profile schema."""
+
+    id: int
+    name: Optional[str] = ""
+    username: str
+    is_active: bool
+    created_at: Optional[datetime] = None
+    last_login_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TokenResponse(BaseModel):
+    """Authentication token response schema."""
+
+    access_token: str
+    token_type: str = "bearer"
+    cashier: CashierResponse
+
+
+class LogoutResponse(BaseModel):
+    """Logout confirmation response schema."""
+
+    message: str = "Successfully logged out"

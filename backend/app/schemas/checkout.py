@@ -1,0 +1,118 @@
+"""Pydantic schemas for checkout processing and sales history (Milestone 5)."""
+
+from datetime import datetime
+from decimal import Decimal
+from typing import List, Optional
+import uuid
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.schemas.common import MoneyAmount
+
+
+class CartItemRequest(BaseModel):
+    """Cart line item submitted for checkout."""
+
+    product_id: Optional[int] = Field(default=None, description="Catalog product ID (required when is_custom=False)")
+    item_name: str = Field(..., min_length=1, max_length=255, description="Item display name")
+    quantity: int = Field(..., ge=1, le=10000, description="Item quantity (1..10000)")
+    unit_sale_price: MoneyAmount = Field(..., description="Agreed unit selling price (>= 0.00)")
+    unit_cost_price: Optional[MoneyAmount] = Field(default=None, description="Unit cost price (for custom items)")
+    cost_unknown: bool = Field(default=False, description="Flag indicating cost is unknown (custom items)")
+    is_custom: bool = Field(default=False, description="True for uncataloged items / services")
+
+    @field_validator("item_name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        trimmed = v.strip()
+        if not trimmed:
+            raise ValueError("item_name cannot be empty or whitespace")
+        return trimmed
+
+    @model_validator(mode="after")
+    def validate_item_integrity(self) -> "CartItemRequest":
+        if not self.is_custom:
+            if self.product_id is None:
+                raise ValueError("Catalog items (is_custom=False) must specify product_id")
+        else:
+            if self.product_id is not None:
+                raise ValueError("Custom items (is_custom=True) must have product_id=None")
+            if self.cost_unknown:
+                self.unit_cost_price = None
+        return self
+
+
+class CheckoutRequest(BaseModel):
+    """Itemized checkout payload (Section 3.2)."""
+
+    idempotency_key: str = Field(..., description="Client-generated UUIDv4 for idempotency")
+    payment_method: str = Field(default="cash", description="Payment method ('cash')")
+    total_amount: Optional[MoneyAmount] = Field(default=None, description="Optional client-calculated total assertion")
+    items_count: Optional[int] = Field(default=None, ge=1, description="Optional client-calculated item count assertion")
+    items: List[CartItemRequest] = Field(..., min_length=1, max_length=500, description="Itemized cart lines")
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def validate_idempotency_key(cls, v: str) -> str:
+        trimmed = v.strip()
+        try:
+            val = uuid.UUID(trimmed, version=4)
+            return str(val)
+        except ValueError:
+            raise ValueError(f"idempotency_key must be a valid UUIDv4 string (got '{trimmed}')")
+
+    @field_validator("payment_method")
+    @classmethod
+    def validate_payment_method(cls, v: str) -> str:
+        trimmed = v.strip().lower()
+        if trimmed != "cash":
+            raise ValueError(f"Payment method '{trimmed}' not supported in Phase 1 (must be 'cash')")
+        return trimmed
+
+
+class SaleItemResponse(BaseModel):
+    """Historical snapshot of a sold line item."""
+
+    id: int
+    sale_id: int
+    product_id: Optional[int] = None
+    item_name: str
+    sku_snapshot: Optional[str] = None
+    category_name_snapshot: Optional[str] = None
+    quantity: int
+    unit_sale_price_snapshot: Decimal
+    unit_cost_price_snapshot: Optional[Decimal] = None
+    cost_unknown: bool
+    line_total: Decimal
+    line_cost: Optional[Decimal] = None
+    line_gross_profit: Optional[Decimal] = None
+    is_custom: bool
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SaleResponse(BaseModel):
+    """Summary of a finalized sale."""
+
+    id: int
+    sale_number: str
+    total_amount: Decimal
+    items_count: int
+    status: str
+    payment_method: str
+    cashier_reference: Optional[str] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SaleDetailResponse(SaleResponse):
+    """Detailed sale transaction with itemized lines."""
+
+    total_cost: Optional[Decimal] = None
+    gross_profit: Optional[Decimal] = None
+    has_unknown_costs: bool
+    idempotency_key: str
+    items: List[SaleItemResponse] = []
+
+    model_config = ConfigDict(from_attributes=True)

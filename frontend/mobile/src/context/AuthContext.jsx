@@ -8,6 +8,7 @@ const AuthContext = createContext({
   isAuthenticated: false,
   isLoading: true,
   login: async () => {},
+  register: async () => {},
   registerFirst: async () => {},
   logout: async () => {},
 });
@@ -54,6 +55,10 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
+  const register = async (payload) => {
+    return await authService.register(payload);
+  };
+
   const registerFirst = async (username, password) => {
     const data = await authService.registerFirst(username, password);
     setCashier(data.cashier);
@@ -73,6 +78,7 @@ export const AuthProvider = ({ children }) => {
     isAuthenticated: !!cashier,
     isLoading,
     login,
+    register,
     registerFirst,
     logout,
   }), [cashier, isLoading]);

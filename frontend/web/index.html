@@ -1,0 +1,1495 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Raftar Flow POS — Point of Sale</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              navy: '#0F2942',
+              'navy-dark': '#09131E',
+              emerald: '#10A37F',
+              'emerald-hover': '#0D8A6A',
+              'emerald-light': '#14B890',
+              'emerald-soft': '#ECFDF5',
+              'emerald-dark-soft': '#064E3B',
+            },
+            surface: {
+              light: '#F4F7F9',
+              dark: '#09131E',
+              'card-light': '#FFFFFF',
+              'card-dark': '#112031',
+              'input-dark': '#172A40',
+              'border-light': '#E2E8F0',
+              'border-dark': '#1E354F',
+            }
+          },
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          boxShadow: {
+            'dock': '0 -8px 24px -4px rgba(15, 41, 66, 0.08)',
+            'sheet': '0 -16px 36px -2px rgba(15, 41, 66, 0.16)',
+            'card': '0 2px 10px rgba(15, 41, 66, 0.04)',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.4); border-radius: 4px; }
+    
+    /* Hardware acceleration and smooth transitions */
+    * { -webkit-tap-highlight-color: transparent; }
+    .smooth-transition { transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
+    
+    /* Animations */
+    @keyframes pulseFast {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .animate-pulse-fast { animation: pulseFast 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+    
+    @keyframes printFeed {
+      0% { transform: translateY(-20px); opacity: 0; }
+      100% { transform: translateY(0); opacity: 1; }
+    }
+    .animate-print-feed { animation: printFeed 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    
+    @keyframes scanLine {
+      0% { top: 0%; }
+      50% { top: 95%; }
+      100% { top: 0%; }
+    }
+    .animate-scan-line { animation: scanLine 2s ease-in-out infinite; }
+    
+    @keyframes shimmer {
+      100% { transform: translateX(100%); }
+    }
+    .shimmer-bg {
+      position: relative;
+      overflow: hidden;
+    }
+    .shimmer-bg::after {
+      position: absolute;
+      top: 0; right: 0; bottom: 0; left: 0;
+      transform: translateX(-100%);
+      background-image: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0,
+        rgba(255, 255, 255, 0.15) 20%,
+        rgba(255, 255, 255, 0.3) 60%,
+        rgba(255, 255, 255, 0)
+      );
+      animation: shimmer 1.5s infinite;
+      content: '';
+    }
+    .dark .shimmer-bg::after {
+      background-image: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0,
+        rgba(255, 255, 255, 0.05) 20%,
+        rgba(255, 255, 255, 0.1) 60%,
+        rgba(255, 255, 255, 0)
+      );
+    }
+  </style>
+</head>
+<body class="bg-slate-100 dark:bg-[#060D15] text-[#0F2942] dark:text-[#F8FAFC] antialiased min-h-screen flex items-center justify-center p-0 sm:p-4 select-none font-sans transition-colors duration-200">
+
+  <!-- ==================== SPLASH SCREEN ==================== -->
+  <div id="splashScreen" class="fixed inset-0 z-50 bg-[#0F2942] flex flex-col items-center justify-center transition-all duration-700 ease-in-out">
+    <div class="relative flex flex-col items-center max-w-xs text-center px-6">
+      <!-- Animated Monogram Logo -->
+      <div class="w-24 h-24 mb-6 relative transform transition-transform duration-700 hover:scale-105">
+        <svg viewBox="0 0 100 100" class="w-full h-full drop-shadow-[0_10px_25px_rgba(16,163,127,0.35)]" fill="none">
+          <!-- Deep Navy R Body with Soft Outer Shadow -->
+          <path d="M22 24C22 20.6863 24.6863 18 28 18H54C64.4934 18 73 26.5066 73 37C73 45.9622 66.7824 53.4727 58.4103 55.4346L40 55.4346V82C40 85.3137 37.3137 88 34 88C30.6863 88 28 85.3137 28 82V24H22Z" fill="#FFFFFF"/>
+          <path d="M37 27H53C58.5228 27 63 31.4772 63 37C63 42.5228 58.5228 47 53 47H37V27Z" fill="#0F2942"/>
+          <path d="M22 55H36L24.8 77.4C23.6 79.8 25.4 82.5 28 82.5C29.8 82.5 31.5 81.4 32.2 79.8L44 55" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/>
+          <!-- Emerald Arrow / Swoosh -->
+          <path d="M46 60L59 78C60.6 80.2 63.8 80.5 65.8 78.6L91 52" stroke="#10A37F" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+
+      <!-- Wordmark -->
+      <div class="flex items-center gap-2 mb-1">
+        <h1 class="text-3xl font-extrabold tracking-tight text-white">Raftar Flow</h1>
+        <span class="text-sm font-bold text-brand-emerald bg-brand-emerald/20 px-2 py-0.5 rounded-full border border-brand-emerald/30">POS</span>
+      </div>
+      <p class="text-xs uppercase tracking-[0.25em] text-slate-300 font-semibold mb-2">POINT OF SALE</p>
+      <p class="text-base font-semibold text-emerald-400 mb-8 font-sans">تیز رفتار اور محفوظ کاروبار</p>
+
+      <!-- Progress bar -->
+      <div class="w-48 h-1.5 bg-slate-800 rounded-full overflow-hidden p-0.5 border border-slate-700">
+        <div id="splashProgress" class="h-full bg-gradient-to-r from-brand-emerald to-emerald-300 rounded-full transition-all duration-1000 w-0"></div>
+      </div>
+      <span class="text-[10px] text-slate-400 mt-2 font-mono tracking-wider">INITIALIZING TERMINAL...</span>
+    </div>
+  </div>
+
+  <!-- ==================== MAIN MOBILE FRAME WRAPPER ==================== -->
+  <div class="w-full sm:max-w-[430px] h-[100dvh] sm:h-[890px] bg-[#F4F7F9] dark:bg-[#09131E] sm:rounded-[44px] shadow-2xl flex flex-col overflow-hidden relative border-0 sm:border-8 border-slate-900/90 dark:border-slate-800 transition-colors duration-200">
+    
+    <!-- iPhone Notch / Dynamic Island Simulator on desktop -->
+    <div class="hidden sm:flex justify-center pt-2.5 pb-1 w-full bg-transparent z-40">
+      <div class="w-28 h-6 bg-black rounded-full flex items-center justify-between px-3">
+        <div class="w-2.5 h-2.5 rounded-full bg-slate-900 border border-slate-800"></div>
+        <div class="w-2.5 h-2.5 rounded-full bg-slate-900 flex items-center justify-center">
+          <div class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== TOP APP BAR ==================== -->
+    <header class="flex-none px-4 py-3 bg-white dark:bg-[#112031] border-b border-[#E2E8F0] dark:border-[#1E354F] flex items-center justify-between z-30 transition-colors duration-200">
+      <!-- Left: Logo & Register Title -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-[#0F2942] flex items-center justify-center shadow-sm relative overflow-hidden group">
+          <svg viewBox="0 0 100 100" class="w-6 h-6" fill="none">
+            <path d="M22 24C22 20.6863 24.6863 18 28 18H54C64.4934 18 73 26.5066 73 37C73 45.9622 66.7824 53.4727 58.4103 55.4346L40 55.4346V82C40 85.3137 37.3137 88 34 88C30.6863 88 28 85.3137 28 82V24H22Z" fill="#FFFFFF"/>
+            <path d="M37 27H53C58.5228 27 63 31.4772 63 37C63 42.5228 58.5228 47 53 47H37V27Z" fill="#0F2942"/>
+            <path d="M46 60L59 78C60.6 80.2 63.8 80.5 65.8 78.6L91 52" stroke="#10A37F" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <span class="font-extrabold text-[17px] tracking-tight text-[#0F2942] dark:text-white leading-tight">Raftar Flow</span>
+            <span class="w-1.5 h-1.5 rounded-full bg-brand-emerald"></span>
+          </div>
+          <span class="text-[10px] font-bold tracking-wider text-slate-400 dark:text-slate-400 uppercase">REGISTER 01</span>
+        </div>
+      </div>
+
+      <!-- Right: Actions (Theme Toggle + User Avatar) -->
+      <div class="flex items-center gap-2">
+        <!-- Sun/Moon Theme Switcher -->
+        <button id="themeToggleBtn" onclick="toggleTheme()" class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-[#172A40] text-slate-600 dark:text-slate-300 flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 transition-all" title="Toggle Theme">
+          <svg id="themeIconSun" class="w-4 h-4 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="5" stroke-width="2"/>
+            <path stroke-width="2" stroke-linecap="round" d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+          </svg>
+          <svg id="themeIconMoon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+
+        <!-- Profile Avatar Button -->
+        <button onclick="switchTab('profile')" class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-[#172A40] text-slate-700 dark:text-slate-200 flex items-center justify-center border border-slate-200 dark:border-slate-700 active:scale-95 transition-all relative">
+          <span class="text-sm">👤</span>
+          <span class="absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full bg-brand-emerald border-2 border-white dark:border-[#112031]"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== SCROLLABLE TAB CONTENT ==================== -->
+    <main class="flex-1 overflow-y-auto overflow-x-hidden relative pb-36">
+
+      <!-- ==================== TAB 1: REGISTER ==================== -->
+      <section id="tabRegister" class="tab-page p-4 block">
+        <!-- Title & Eyebrow -->
+        <div class="mb-4">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-brand-emerald">NEW TRANSACTION</span>
+          <h2 class="text-2xl font-black text-[#0F2942] dark:text-white tracking-tight">Select products</h2>
+        </div>
+
+        <!-- Search Bar with Barcode Scanner Button -->
+        <div class="relative flex items-center gap-2 mb-4">
+          <div class="relative flex-1">
+            <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <circle cx="11" cy="11" r="8" stroke-width="2"/>
+                <path stroke-linecap="round" stroke-width="2" d="m21 21-4.3-4.3"/>
+              </svg>
+            </span>
+            <input 
+              id="searchInput"
+              type="text" 
+              placeholder="Search products by name or SKU" 
+              oninput="handleSearch(this.value)"
+              class="w-full pl-10 pr-9 py-3 bg-white dark:bg-[#112031] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl text-sm font-medium text-[#0F2942] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-emerald shadow-sm transition-all"
+            >
+            <button id="clearSearchBtn" onclick="clearSearch()" class="hidden absolute right-3 inset-y-0 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-white">
+              <span class="text-xs">✕</span>
+            </button>
+          </div>
+          
+          <!-- Barcode Scanner Trigger Button -->
+          <button 
+            onclick="openBarcodeScanner()" 
+            class="h-11 px-3.5 bg-white dark:bg-[#112031] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:border-brand-emerald hover:text-brand-emerald active:scale-95 shadow-sm transition-all"
+            title="Scan Barcode"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5v14M7 5v14M11 5v14M15 5v14M19 5v14"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Horizontal Scrollable Category Pills -->
+        <div class="flex items-center gap-2 overflow-x-auto pb-2 mb-4 scrollbar-none">
+          <button onclick="setCategory('All')" class="cat-pill active px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap bg-brand-emerald text-white shadow-sm transition-all">All</button>
+          <button onclick="setCategory('Mobile')" class="cat-pill px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap bg-white dark:bg-[#112031] text-slate-600 dark:text-slate-300 border border-[#E2E8F0] dark:border-[#1E354F] hover:border-brand-emerald transition-all">Mobile</button>
+          <button onclick="setCategory('Pharmacy')" class="cat-pill px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap bg-white dark:bg-[#112031] text-slate-600 dark:text-slate-300 border border-[#E2E8F0] dark:border-[#1E354F] hover:border-brand-emerald transition-all">Pharmacy</button>
+          <button onclick="setCategory('General')" class="cat-pill px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap bg-white dark:bg-[#112031] text-slate-600 dark:text-slate-300 border border-[#E2E8F0] dark:border-[#1E354F] hover:border-brand-emerald transition-all">General</button>
+        </div>
+
+        <!-- 2-Column Product Grid -->
+        <div id="productGrid" class="grid grid-cols-2 gap-3">
+          <!-- Dynamic Products populated by JS -->
+        </div>
+
+        <!-- Empty state when no search matches -->
+        <div id="emptySearchNotice" class="hidden py-12 text-center">
+          <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-slate-100 dark:bg-[#172A40] flex items-center justify-center text-2xl">📦</div>
+          <h3 class="font-bold text-[#0F2942] dark:text-white mb-1">No products found</h3>
+          <p class="text-xs text-slate-400">Try adjusting your keyword or category filter.</p>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: INVENTORY ==================== -->
+      <section id="tabInventory" class="tab-page p-4 hidden">
+        <div class="mb-4">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-brand-emerald">STOCK CONTROL</span>
+          <h2 class="text-2xl font-black text-[#0F2942] dark:text-white tracking-tight">Inventory</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Track stock levels and add new products to your register.</p>
+        </div>
+
+        <!-- + Add Inventory Full Width Button -->
+        <button 
+          onclick="openAddInventoryModal()" 
+          class="w-full py-3.5 px-4 mb-4 bg-brand-emerald hover:bg-brand-emerald-hover text-white font-bold rounded-2xl flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all"
+        >
+          <span class="text-lg leading-none">+</span>
+          <span class="text-sm">Add Inventory</span>
+        </button>
+
+        <!-- Stacked KPI Cards -->
+        <div class="space-y-3 mb-6">
+          <!-- KPI 1: Total Units -->
+          <div class="p-4 bg-white dark:bg-[#112031] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl shadow-card flex items-start gap-3.5">
+            <div class="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-brand-emerald flex items-center justify-center text-lg">
+              📦
+            </div>
+            <div>
+              <span class="text-xs font-semibold text-slate-400 block mb-0.5">Total stock units</span>
+              <span id="kpiTotalUnits" class="text-2xl font-black text-[#0F2942] dark:text-white tracking-tight leading-tight block">130</span>
+              <span id="kpiActiveProducts" class="text-[11px] font-medium text-slate-400 mt-0.5 block">8 active products</span>
+            </div>
+          </div>
+
+          <!-- KPI 2: Inventory Value -->
+          <div class="p-4 bg-white dark:bg-[#112031] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl shadow-card flex items-start gap-3.5">
+            <div class="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/40 text-teal-600 flex items-center justify-center text-lg">
+              🏷️
+            </div>
+            <div>
+              <span class="text-xs font-semibold text-slate-400 block mb-0.5">Inventory value</span>
+              <span id="kpiInventoryValue" class="text-2xl font-black font-mono text-[#0F2942] dark:text-white tracking-tight leading-tight block">Rs. 190,320</span>
+              <span class="text-[11px] font-medium text-slate-400 mt-0.5 block">At purchase cost</span>
+            </div>
+          </div>
+
+          <!-- KPI 3: Low Stock Items -->
+          <div class="p-4 bg-white dark:bg-[#112031] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl shadow-card flex items-start gap-3.5">
+            <div class="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-500 flex items-center justify-center text-lg">
+              ⚠️
+            </div>
+            <div>
+              <span class="text-xs font-semibold text-slate-400 block mb-0.5">Low stock items</span>
+              <span id="kpiLowStockCount" class="text-2xl font-black text-[#0F2942] dark:text-white tracking-tight leading-tight block">2</span>
+              <span class="text-[11px] font-bold text-rose-500 mt-0.5 block">Needs attention</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- All Products Heading & List -->
+        <div class="mb-3">
+          <h3 class="text-lg font-extrabold text-[#0F2942] dark:text-white">All products</h3>
+          <p class="text-xs text-slate-400">Adjust quantities as new stock arrives.</p>
+        </div>
+
+        <div id="inventoryProductsList" class="space-y-2.5">
+          <!-- Populated by JS -->
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: ANALYSIS ==================== -->
+      <section id="tabAnalysis" class="tab-page p-4 hidden">
+        <div class="mb-4">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-brand-emerald">BUSINESS PERFORMANCE</span>
+          <h2 class="text-2xl font-black text-[#0F2942] dark:text-white tracking-tight">Monthly Analysis</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Sales and product performance for May 2025.</p>
+        </div>
+
+        <!-- Metric Cards -->
+        <div class="space-y-3 mb-4">
+          <!-- Card 1: Net Sales -->
+          <div class="p-4 bg-white dark:bg-[#112031] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl shadow-card">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-xs font-semibold text-slate-400">Net sales</span>
+              <span class="text-brand-emerald text-sm font-bold">↗</span>
+            </div>
+            <div class="text-2xl font-black font-mono text-[#0F2942] dark:text-white tracking-tight">Rs. 2,145,500</div>
+            <div class="mt-1 flex items-center gap-1.5">
+              <span class="text-xs font-bold text-brand-emerald">+18.4% vs April</span>
+            </div>
+          </div>
+
+          <!-- Card 2: Transactions -->
+          <div class="p-4 bg-white dark:bg-[#112031] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl shadow-card">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-xs font-semibold text-slate-400">Transactions</span>
+              <span class="text-brand-emerald text-sm font-bold">↗</span>
+            </div>
+            <div class="text-2xl font-black text-[#0F2942] dark:text-white tracking-tight">1,284</div>
+            <div class="mt-1">
+              <span class="text-xs font-bold text-brand-emerald">+142 this month</span>
+            </div>
+          </div>
+
+          <!-- Card 3: Average bill -->
+          <div class="p-4 bg-white dark:bg-[#112031] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl shadow-card">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-xs font-semibold text-slate-400">Average bill</span>
+              <span class="text-brand-emerald text-sm font-bold">↗</span>
+            </div>
+            <div class="text-2xl font-black font-mono text-[#0F2942] dark:text-white tracking-tight">Rs. 1,671</div>
+            <div class="mt-1">
+              <span class="text-xs font-bold text-brand-emerald">+7.2% vs April</span>
+            </div>
+          </div>
+
+          <!-- Card 4: Gross Profit -->
+          <div class="p-4 bg-white dark:bg-[#112031] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl shadow-card">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-xs font-semibold text-slate-400">Gross profit</span>
+              <span class="text-brand-emerald text-sm font-bold">↗</span>
+            </div>
+            <div class="text-2xl font-black font-mono text-[#0F2942] dark:text-white tracking-tight">Rs. 643,650</div>
+            <div class="mt-1">
+              <span class="text-xs font-bold text-slate-500 dark:text-slate-400">30.0% margin</span>
+            </div>
+          </div>
+
+          <!-- Card 5: Weekly Sales Chart -->
+          <div class="p-4 bg-white dark:bg-[#112031] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl shadow-card">
+            <div class="flex items-center justify-between mb-2">
+              <div>
+                <h4 class="font-bold text-sm text-[#0F2942] dark:text-white">Weekly sales</h4>
+                <p class="text-[11px] text-slate-400">Revenue collected in PKR</p>
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#ECFDF5] dark:bg-[#064E3B] text-brand-emerald">+18.4%</span>
+            </div>
+
+            <!-- CSS Bar Chart -->
+            <div class="flex items-end justify-between h-36 pt-6 pb-2 px-3 gap-3">
+              <div class="flex-1 flex flex-col items-center h-full justify-end group">
+                <span class="text-[9px] font-mono text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity mb-1">350k</span>
+                <div class="w-full bg-slate-100 dark:bg-slate-800 rounded-t-lg h-full max-h-[100px] flex items-end">
+                  <div class="w-full bg-brand-emerald rounded-t-lg transition-all duration-700 h-[45%] group-hover:brightness-110"></div>
+                </div>
+                <span class="text-[10px] font-bold text-slate-400 mt-2">Week 1</span>
+              </div>
+              <div class="flex-1 flex flex-col items-center h-full justify-end group">
+                <span class="text-[9px] font-mono text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity mb-1">550k</span>
+                <div class="w-full bg-slate-100 dark:bg-slate-800 rounded-t-lg h-full max-h-[100px] flex items-end">
+                  <div class="w-full bg-brand-emerald rounded-t-lg transition-all duration-700 h-[70%] group-hover:brightness-110"></div>
+                </div>
+                <span class="text-[10px] font-bold text-slate-400 mt-2">Week 2</span>
+              </div>
+              <div class="flex-1 flex flex-col items-center h-full justify-end group">
+                <span class="text-[9px] font-mono text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity mb-1">480k</span>
+                <div class="w-full bg-slate-100 dark:bg-slate-800 rounded-t-lg h-full max-h-[100px] flex items-end">
+                  <div class="w-full bg-brand-emerald rounded-t-lg transition-all duration-700 h-[60%] group-hover:brightness-110"></div>
+                </div>
+                <span class="text-[10px] font-bold text-slate-400 mt-2">Week 3</span>
+              </div>
+              <div class="flex-1 flex flex-col items-center h-full justify-end group">
+                <span class="text-[9px] font-mono text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity mb-1">765k</span>
+                <div class="w-full bg-slate-100 dark:bg-slate-800 rounded-t-lg h-full max-h-[100px] flex items-end">
+                  <div class="w-full bg-brand-emerald rounded-t-lg transition-all duration-700 h-[95%] group-hover:brightness-110 shadow-[0_0_12px_rgba(16,163,127,0.3)]"></div>
+                </div>
+                <span class="text-[10px] font-bold text-brand-emerald mt-2">Week 4</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 6: Sales by Category -->
+          <div class="p-4 bg-white dark:bg-[#112031] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl shadow-card">
+            <h4 class="font-bold text-sm text-[#0F2942] dark:text-white mb-3">Sales by category</h4>
+            <div class="space-y-3">
+              <div>
+                <div class="flex justify-between text-xs font-bold mb-1">
+                  <span>Mobile</span>
+                  <span class="font-mono">Rs. 1,361,936 (63%)</span>
+                </div>
+                <div class="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
+                  <div class="bg-brand-emerald h-full rounded-full" style="width: 63%"></div>
+                </div>
+              </div>
+              <div>
+                <div class="flex justify-between text-xs font-bold mb-1">
+                  <span>Pharmacy</span>
+                  <span class="font-mono">Rs. 428,163 (20%)</span>
+                </div>
+                <div class="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
+                  <div class="bg-teal-500 h-full rounded-full" style="width: 20%"></div>
+                </div>
+              </div>
+              <div>
+                <div class="flex justify-between text-xs font-bold mb-1">
+                  <span>General</span>
+                  <span class="font-mono">Rs. 355,401 (17%)</span>
+                </div>
+                <div class="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
+                  <div class="bg-slate-500 h-full rounded-full" style="width: 17%"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: PROFILE / RECEIPT SETTINGS ==================== -->
+      <section id="tabProfile" class="tab-page p-4 hidden">
+        <div class="mb-4">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-brand-emerald">BUSINESS IDENTITY</span>
+          <h2 class="text-2xl font-black text-[#0F2942] dark:text-white tracking-tight">Receipt Settings</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">These details will appear at the top of every printed bill.</p>
+        </div>
+
+        <!-- Cashier Card -->
+        <div class="p-4 mb-4 bg-white dark:bg-[#112031] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl shadow-card flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-brand-emerald flex items-center justify-center text-xl font-bold">
+              👤
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-black text-sm text-[#0F2942] dark:text-white">Muhammad Ali</span>
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-[#ECFDF5] dark:bg-[#064E3B] text-brand-emerald">ON SHIFT</span>
+              </div>
+              <span class="text-xs text-slate-400 font-mono">@cashier01 · Register 01</span>
+            </div>
+          </div>
+          <button onclick="alert('Session remains active for current shift.')" class="text-xs font-bold text-slate-500 hover:text-rose-500 p-2">
+            End Shift
+          </button>
+        </div>
+
+        <!-- Form Card -->
+        <div class="p-4 bg-white dark:bg-[#112031] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl shadow-card mb-4">
+          <h3 class="font-bold text-sm text-[#0F2942] dark:text-white mb-3">Shop information</h3>
+          
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Shop Name</label>
+              <input 
+                id="cfgShopName" 
+                type="text" 
+                value="Northstar Retail" 
+                oninput="updateReceiptSettings()"
+                class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#172A40] border border-[#E2E8F0] dark:border-[#1E354F] rounded-xl text-sm font-semibold text-[#0F2942] dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-emerald"
+              >
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Phone Number</label>
+              <input 
+                id="cfgPhone" 
+                type="text" 
+                value="+92 300 123 4567" 
+                oninput="updateReceiptSettings()"
+                class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#172A40] border border-[#E2E8F0] dark:border-[#1E354F] rounded-xl text-sm font-semibold text-[#0F2942] dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-emerald"
+              >
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Shop Address</label>
+              <input 
+                id="cfgAddress" 
+                type="text" 
+                value="85 Main Boulevard, Lahore" 
+                oninput="updateReceiptSettings()"
+                class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#172A40] border border-[#E2E8F0] dark:border-[#1E354F] rounded-xl text-sm font-semibold text-[#0F2942] dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-emerald"
+              >
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Tax / VAT Info</label>
+              <input 
+                id="cfgTax" 
+                type="text" 
+                value="NTN 2048849-1" 
+                oninput="updateReceiptSettings()"
+                class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#172A40] border border-[#E2E8F0] dark:border-[#1E354F] rounded-xl text-sm font-semibold text-[#0F2942] dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-emerald"
+              >
+            </div>
+
+            <!-- Upload Logo Box -->
+            <div>
+              <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Company Logo</label>
+              <div onclick="simulateLogoUpload()" class="border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl p-6 text-center cursor-pointer hover:border-brand-emerald hover:bg-emerald-50/20 transition-all">
+                <div class="w-10 h-10 mx-auto mb-2 rounded-full bg-slate-100 dark:bg-slate-800 text-brand-emerald flex items-center justify-center text-lg">
+                  ⬆️
+                </div>
+                <span class="block text-xs font-bold text-[#0F2942] dark:text-white">Upload Company Logo</span>
+                <span class="text-[10px] text-slate-400">Prints on every bill · PNG or JPG</span>
+              </div>
+            </div>
+
+            <button onclick="saveSettingsNotification()" class="w-full mt-2 py-3 bg-brand-emerald hover:bg-brand-emerald-hover text-white font-bold rounded-xl text-xs active:scale-[0.98] transition-all">
+              Save Settings
+            </button>
+          </div>
+        </div>
+
+        <!-- Live Bill Preview Section -->
+        <div class="mb-4">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="font-bold text-sm text-[#0F2942] dark:text-white">Live bill preview</h3>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#ECFDF5] text-brand-emerald tracking-wide flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-brand-emerald animate-ping"></span>
+              LIVE
+            </span>
+          </div>
+
+          <!-- White Thermal Receipt Paper -->
+          <div class="bg-white text-slate-900 p-5 rounded-2xl shadow-md font-mono text-[11px] leading-relaxed border border-slate-200">
+            <!-- Receipt Header Logo Badge -->
+            <div class="w-10 h-10 mx-auto mb-2 rounded-xl bg-[#0F2942] text-white flex items-center justify-center">
+              <svg viewBox="0 0 100 100" class="w-5 h-5" fill="none">
+                <path d="M22 24H54C64.5 18 73 26.5 73 37C73 46 66.8 53.5 58.4 55.4L40 55.4V82H28V24H22Z" fill="#FFFFFF"/>
+                <path d="M46 60L59 78L91 52" stroke="#10A37F" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <div id="prevShopName" class="text-center font-bold text-xs uppercase tracking-wider">NORTHSTAR RETAIL</div>
+            <div id="prevAddress" class="text-center text-[10px] text-slate-600">85 Main Boulevard, Lahore</div>
+            <div id="prevPhone" class="text-center text-[10px] text-slate-600">+92 300 123 4567</div>
+            <div id="prevTax" class="text-center text-[10px] text-slate-600 mb-2">NTN 2048849-1</div>
+
+            <div class="border-b border-dashed border-slate-400 my-2"></div>
+            <div class="flex justify-between text-[10px] text-slate-500">
+              <span>Bill No: #10045</span>
+              <span>24 May · 09:41</span>
+            </div>
+            <div class="border-b border-dashed border-slate-400 my-2"></div>
+
+            <div class="space-y-1">
+              <div class="flex justify-between">
+                <span>Sample item × 1</span>
+                <span>Rs. 1,200</span>
+              </div>
+              <div class="flex justify-between">
+                <span>Another item × 2</span>
+                <span>Rs. 1,800</span>
+              </div>
+            </div>
+
+            <div class="border-b border-dashed border-slate-400 my-2"></div>
+            <div class="flex justify-between font-bold text-xs">
+              <span>TOTAL</span>
+              <span>Rs. 3,000</span>
+            </div>
+            <div class="border-b border-dashed border-slate-400 my-2"></div>
+
+            <div class="text-center text-[9px] text-slate-500 uppercase tracking-widest mt-2">
+              WWW.BITNEKA.COM
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 5: CHECKOUT & PRINT PREVIEW ==================== -->
+      <section id="tabPrintPreview" class="tab-page p-4 hidden">
+        <!-- Top Print Preview Header -->
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-black uppercase tracking-wider text-slate-400">PRINT PREVIEW</span>
+          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">58MM</span>
+        </div>
+
+        <!-- Realistic Monospaced Thermal Paper -->
+        <div id="thermalReceiptPaper" class="bg-white text-slate-900 p-6 rounded-2xl shadow-xl font-mono text-xs leading-relaxed border border-slate-300 mx-auto max-w-sm mb-4 transform transition-all duration-500">
+          <div class="w-12 h-12 mx-auto mb-2 rounded-2xl bg-[#0F2942] text-white flex items-center justify-center shadow-sm">
+            <svg viewBox="0 0 100 100" class="w-7 h-7" fill="none">
+              <path d="M22 24H54C64.5 18 73 26.5 73 37C73 46 66.8 53.5 58.4 55.4L40 55.4V82H28V24H22Z" fill="#FFFFFF"/>
+              <path d="M46 60L59 78L91 52" stroke="#10A37F" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div id="receiptShopName" class="text-center font-bold text-sm uppercase tracking-wider">NORTHSTAR RETAIL</div>
+          <div id="receiptAddress" class="text-center text-[11px] text-slate-600">85 Main Boulevard, Lahore</div>
+          <div id="receiptPhone" class="text-center text-[11px] text-slate-600">+92 300 123 4567</div>
+          <div id="receiptTax" class="text-center text-[11px] text-slate-600 mb-3">NTN 2048849-1</div>
+
+          <div class="border-b border-dashed border-slate-400 my-2"></div>
+          <div class="flex justify-between text-[11px] text-slate-600">
+            <span id="receiptBillNo">Bill No: #10045</span>
+            <span id="receiptDateTime">24 May · 09:41</span>
+          </div>
+          <div class="border-b border-dashed border-slate-400 my-2"></div>
+
+          <!-- Itemized list on receipt -->
+          <div id="receiptItemsList" class="space-y-1.5 py-1">
+            <!-- Dynamic Items -->
+          </div>
+
+          <div class="border-b border-dashed border-slate-400 my-2"></div>
+          <div class="flex justify-between text-xs">
+            <span>SUBTOTAL</span>
+            <span id="receiptSubtotal" class="font-bold">Rs. 0</span>
+          </div>
+          <div class="flex justify-between text-xs text-slate-500">
+            <span>DISCOUNT / TAX</span>
+            <span>Rs. 0</span>
+          </div>
+          <div class="border-b border-dashed border-slate-400 my-2"></div>
+          <div class="flex justify-between font-black text-sm">
+            <span>TOTAL</span>
+            <span id="receiptTotal">Rs. 0</span>
+          </div>
+          <div class="border-b border-dashed border-slate-400 my-2"></div>
+
+          <div class="text-center text-[10px] text-slate-500 uppercase tracking-widest mt-3">
+            THANK YOU FOR YOUR VISIT!
+          </div>
+        </div>
+
+        <!-- Lower Section: Ready to Complete & Print Action -->
+        <div class="p-4 bg-white dark:bg-[#112031] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl shadow-card space-y-3">
+          <button onclick="switchTab('register')" class="text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-brand-emerald flex items-center gap-1.5">
+            <span>←</span> Back to cart
+          </button>
+
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-brand-emerald flex items-center justify-center font-bold text-sm">
+              ✓
+            </div>
+            <div>
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-brand-emerald block">READY TO COMPLETE</span>
+              <h3 class="text-base font-black text-[#0F2942] dark:text-white leading-tight">Confirm & print bill</h3>
+            </div>
+          </div>
+          <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+            Verify the receipt details, then send it directly to your connected thermal printer.
+          </p>
+
+          <!-- Summary Box -->
+          <div class="p-3.5 bg-slate-50 dark:bg-[#172A40] border border-[#E2E8F0] dark:border-[#1E354F] rounded-xl space-y-2">
+            <div class="flex justify-between items-baseline">
+              <span class="text-xs font-medium text-slate-500">Total amount</span>
+              <span id="summaryCartCount" class="text-xs font-bold text-slate-500">0 items</span>
+            </div>
+            <div id="summaryCartTotal" class="text-2xl font-black font-mono text-[#0F2942] dark:text-white">
+              Rs. 0
+            </div>
+            <div class="border-t border-[#E2E8F0] dark:border-[#1E354F] pt-2 flex justify-between items-center text-xs">
+              <span class="text-slate-500">Sale profit / loss</span>
+              <span id="summaryProfit" class="font-bold text-brand-emerald">Rs. 0</span>
+            </div>
+          </div>
+
+          <!-- Print Bill Primary Button -->
+          <button 
+            id="printBillBtn"
+            onclick="triggerPrintBill()" 
+            class="w-full py-3.5 px-4 bg-brand-emerald hover:bg-brand-emerald-hover text-white font-extrabold text-sm rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-brand-emerald/20 active:scale-[0.98] transition-all"
+          >
+            <span>🖨️</span>
+            <span>Print Bill</span>
+          </button>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- ==================== STICKY BOTTOM ACTION DOCK (Above Tabs) ==================== -->
+    <div id="stickyCartDock" class="absolute bottom-[68px] left-0 right-0 p-3 bg-white/95 dark:bg-[#112031]/95 backdrop-blur-md border-t border-[#E2E8F0] dark:border-[#1E354F] shadow-dock z-20 space-y-2 transition-all duration-300">
+      <!-- Secondary Actions Row -->
+      <div class="flex items-center gap-2">
+        <!-- + Custom Item -->
+        <button 
+          onclick="openCustomItemModal()" 
+          class="flex-1 py-2 px-3 border border-dashed border-slate-300 dark:border-slate-600 hover:border-brand-emerald rounded-xl text-xs font-bold text-[#0F2942] dark:text-white flex items-center justify-center gap-1.5 active:scale-[0.98] bg-slate-50/50 dark:bg-slate-800/30 transition-all"
+        >
+          <span class="text-brand-emerald font-extrabold text-sm">+</span>
+          <span>Custom Item</span>
+        </button>
+
+        <!-- Edit Cart Prices -->
+        <button 
+          onclick="openEditPricesModal()" 
+          class="flex-1 py-2 px-3 border border-slate-200 dark:border-slate-700 hover:border-brand-emerald rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 active:scale-[0.98] bg-white dark:bg-[#172A40] transition-all"
+        >
+          <span>🧾</span>
+          <span>Edit Cart Prices</span>
+        </button>
+      </div>
+
+      <!-- Main Emerald Checkout CTA Bar -->
+      <button 
+        id="proceedToCheckoutBtn"
+        onclick="goToCheckout()" 
+        class="w-full py-3 px-4 bg-brand-emerald hover:bg-brand-emerald-hover text-white font-extrabold rounded-2xl flex items-center justify-between shadow-md active:scale-[0.98] transition-all"
+      >
+        <span id="dockCartLabel" class="text-xs tracking-tight">0 Items • Proceed to Checkout</span>
+        <span id="dockCartTotal" class="text-sm font-black font-mono">Rs. 0 ></span>
+      </button>
+    </div>
+
+    <!-- ==================== BOTTOM NAVIGATION BAR (4 TABS) ==================== -->
+    <nav class="flex-none h-[68px] bg-white dark:bg-[#112031] border-t border-[#E2E8F0] dark:border-[#1E354F] px-4 flex items-center justify-between z-30 transition-colors duration-200">
+      <!-- 1. Register Tab -->
+      <button onclick="switchTab('register')" id="navBtnRegister" class="nav-btn flex-1 flex flex-col items-center justify-center text-brand-emerald">
+        <span class="text-lg mb-0.5">⊞</span>
+        <span class="text-[10px] font-extrabold">Register</span>
+      </button>
+
+      <!-- 2. Inventory Tab -->
+      <button onclick="switchTab('inventory')" id="navBtnInventory" class="nav-btn flex-1 flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+        <span class="text-lg mb-0.5">⬡</span>
+        <span class="text-[10px] font-bold">Inventory</span>
+      </button>
+
+      <!-- 3. Analysis Tab -->
+      <button onclick="switchTab('analysis')" id="navBtnAnalysis" class="nav-btn flex-1 flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+        <span class="text-lg mb-0.5">📊</span>
+        <span class="text-[10px] font-bold">Analysis</span>
+      </button>
+
+      <!-- 4. Profile Tab -->
+      <button onclick="switchTab('profile')" id="navBtnProfile" class="nav-btn flex-1 flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+        <span class="text-lg mb-0.5">⚙️</span>
+        <span class="text-[10px] font-bold">Profile</span>
+      </button>
+    </nav>
+
+    <!-- ==================== MODAL 1: ADD CUSTOM ITEM ==================== -->
+    <div id="modalCustomItem" class="fixed inset-0 z-50 bg-[#0F2942]/60 backdrop-blur-sm flex items-end justify-center hidden opacity-0 transition-opacity duration-300">
+      <div class="w-full sm:max-w-[430px] bg-white dark:bg-[#112031] rounded-t-[32px] p-5 shadow-sheet transform translate-y-full transition-transform duration-300 space-y-4">
+        <!-- Header -->
+        <div class="flex items-center justify-between">
+          <div class="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-brand-emerald flex items-center justify-center text-lg font-bold">
+            +
+          </div>
+          <button onclick="closeModal('modalCustomItem')" class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center font-bold">✕</button>
+        </div>
+
+        <div>
+          <h3 class="text-lg font-black text-[#0F2942] dark:text-white">Add custom item</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400">For products not saved in your inventory.</p>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Item name</label>
+            <input id="customItemName" type="text" placeholder="e.g. Repair service" class="w-full px-4 py-3 bg-slate-50 dark:bg-[#172A40] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl text-sm font-semibold text-[#0F2942] dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-emerald">
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Price</label>
+            <div class="relative">
+              <span class="absolute left-4 inset-y-0 flex items-center text-xs font-bold text-slate-400">Rs.</span>
+              <input id="customItemPrice" type="number" placeholder="0.00" class="w-full pl-11 pr-4 py-3 bg-slate-50 dark:bg-[#172A40] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl text-sm font-bold font-mono text-[#0F2942] dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-emerald">
+            </div>
+          </div>
+        </div>
+
+        <button onclick="submitCustomItem()" class="w-full py-3.5 bg-brand-emerald hover:bg-brand-emerald-hover text-white font-extrabold rounded-2xl text-sm shadow-md active:scale-[0.98] transition-all">
+          + Add to Cart
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL 2: EDIT CART PRICES ==================== -->
+    <div id="modalEditPrices" class="fixed inset-0 z-50 bg-[#0F2942]/60 backdrop-blur-sm flex items-end justify-center hidden opacity-0 transition-opacity duration-300">
+      <div class="w-full sm:max-w-[430px] bg-white dark:bg-[#112031] rounded-t-[32px] p-5 shadow-sheet max-h-[85vh] flex flex-col transform translate-y-full transition-transform duration-300">
+        <!-- Header -->
+        <div class="flex items-center justify-between pb-3 border-b border-[#E2E8F0] dark:border-[#1E354F]">
+          <div>
+            <h3 class="text-lg font-black text-[#0F2942] dark:text-white">Edit Cart Prices</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Adjust sale prices for this transaction.</p>
+          </div>
+          <button onclick="closeModal('modalEditPrices')" class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center font-bold">✕</button>
+        </div>
+
+        <!-- Scrollable items -->
+        <div id="editPricesList" class="flex-1 overflow-y-auto py-3 space-y-3">
+          <!-- Populated by JS -->
+        </div>
+
+        <button onclick="saveEditedPrices()" class="w-full mt-3 py-3.5 bg-brand-emerald hover:bg-brand-emerald-hover text-white font-extrabold rounded-2xl text-sm shadow-md active:scale-[0.98] transition-all">
+          Save Cart Prices
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL 3: ADD INVENTORY ITEM ==================== -->
+    <div id="modalAddInventory" class="fixed inset-0 z-50 bg-[#0F2942]/60 backdrop-blur-sm flex items-end justify-center hidden opacity-0 transition-opacity duration-300">
+      <div class="w-full sm:max-w-[430px] bg-white dark:bg-[#112031] rounded-t-[32px] p-5 shadow-sheet transform translate-y-full transition-transform duration-300 space-y-3.5 max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between">
+          <div class="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-brand-emerald flex items-center justify-center text-lg font-bold">
+            📦
+          </div>
+          <button onclick="closeModal('modalAddInventory')" class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center font-bold">✕</button>
+        </div>
+
+        <div>
+          <h3 class="text-lg font-black text-[#0F2942] dark:text-white">Add inventory item</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Enter details to add stock to catalog.</p>
+        </div>
+
+        <div class="space-y-2.5">
+          <div>
+            <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Product name</label>
+            <input id="invName" type="text" placeholder="e.g. Type-C Otg Adapter" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#172A40] border border-[#E2E8F0] dark:border-[#1E354F] rounded-xl text-sm font-semibold text-[#0F2942] dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-emerald">
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Category</label>
+              <select id="invCategory" class="w-full px-3 py-2.5 bg-slate-50 dark:bg-[#172A40] border border-[#E2E8F0] dark:border-[#1E354F] rounded-xl text-xs font-semibold text-[#0F2942] dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-emerald">
+                <option value="Mobile">Mobile</option>
+                <option value="Pharmacy">Pharmacy</option>
+                <option value="General">General</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Opening stock</label>
+              <input id="invStock" type="number" placeholder="25" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#172A40] border border-[#E2E8F0] dark:border-[#1E354F] rounded-xl text-sm font-mono font-bold text-[#0F2942] dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-emerald">
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Cost Price (Rs.)</label>
+              <input id="invCost" type="number" placeholder="400" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#172A40] border border-[#E2E8F0] dark:border-[#1E354F] rounded-xl text-sm font-mono font-bold text-[#0F2942] dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-emerald">
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Sale Price (Rs.)</label>
+              <input id="invPrice" type="number" placeholder="650" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-[#172A40] border border-[#E2E8F0] dark:border-[#1E354F] rounded-xl text-sm font-mono font-bold text-[#0F2942] dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-emerald">
+            </div>
+          </div>
+        </div>
+
+        <button onclick="submitNewInventory()" class="w-full mt-2 py-3.5 bg-brand-emerald hover:bg-brand-emerald-hover text-white font-extrabold rounded-2xl text-sm shadow-md active:scale-[0.98] transition-all">
+          + Add to Inventory
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL 4: BARCODE SCANNER SIMULATOR ==================== -->
+    <div id="modalBarcodeScanner" class="fixed inset-0 z-50 bg-[#0F2942]/80 backdrop-blur-md flex items-center justify-center p-4 hidden opacity-0 transition-opacity duration-300">
+      <div class="w-full max-w-xs bg-slate-900 border border-slate-700 rounded-3xl p-6 text-center text-white relative overflow-hidden shadow-2xl">
+        <button onclick="closeModal('modalBarcodeScanner')" class="absolute top-4 right-4 text-slate-400 hover:text-white">✕</button>
+        <h4 class="font-bold text-base mb-1">Scan Barcode / SKU</h4>
+        <p class="text-xs text-slate-400 mb-6">Point camera at product barcode</p>
+        
+        <!-- Viewfinder -->
+        <div class="w-48 h-48 mx-auto relative border-2 border-dashed border-brand-emerald rounded-2xl flex items-center justify-center bg-black/40 overflow-hidden mb-6">
+          <div class="w-full h-0.5 bg-brand-emerald shadow-[0_0_8px_#10A37F] absolute animate-scan-line"></div>
+          <span class="text-4xl">📸</span>
+        </div>
+
+        <div class="space-y-2">
+          <button onclick="simulateScan('USB-C Charger')" class="w-full py-2.5 bg-brand-emerald hover:bg-brand-emerald-hover text-white text-xs font-bold rounded-xl active:scale-95 transition-all">
+            Simulate Scan (USB-C Charger)
+          </button>
+          <button onclick="simulateScan('Vitamin C')" class="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl active:scale-95 transition-all">
+            Simulate Scan (Vitamin C)
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toastNotification" class="fixed top-6 left-1/2 transform -translate-x-1/2 z-50 bg-[#0F2942] text-white px-4 py-2.5 rounded-full shadow-lg text-xs font-bold flex items-center gap-2 pointer-events-none opacity-0 transition-all duration-300">
+      <span class="w-2 h-2 rounded-full bg-brand-emerald"></span>
+      <span id="toastMessage">Success</span>
+    </div>
+
+  </div>
+
+  <!-- ==================== LOGIC SCRIPT ==================== -->
+  <script>
+    // --- Application State ---
+    const STATE = {
+      theme: localStorage.getItem('raftar_theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
+      currentTab: 'register',
+      activeCategory: 'All',
+      searchQuery: '',
+      cart: [
+        { id: '1', name: 'USB-C Charger', price: 3499, originalPrice: 3499, costPrice: 2200, quantity: 1, category: 'Mobile', icon: '⚡', isCustom: false },
+        { id: '4', name: 'Vitamin C', price: 1250, originalPrice: 1250, costPrice: 800, quantity: 1, category: 'Pharmacy', icon: '💊', isCustom: false },
+      ],
+      products: [
+        { id: '1', name: 'USB-C Charger', price: 3499, costPrice: 2200, stock: 24, category: 'Mobile', icon: '⚡', iconBg: 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-500' },
+        { id: '2', name: 'Wireless Earbuds', price: 5850, costPrice: 4100, stock: 12, category: 'Mobile', icon: '🎧', iconBg: 'bg-purple-50 dark:bg-purple-950/40 text-purple-500' },
+        { id: '3', name: 'Screen Guard', price: 650, costPrice: 280, stock: 7, category: 'Mobile', icon: '📱', iconBg: 'bg-sky-50 dark:bg-sky-950/40 text-sky-500' },
+        { id: '4', name: 'Vitamin C', price: 1250, costPrice: 800, stock: 38, category: 'Pharmacy', icon: '💊', iconBg: 'bg-emerald-50 dark:bg-emerald-950/40 text-brand-emerald' },
+        { id: '5', name: 'Panadol Extra', price: 450, costPrice: 320, stock: 50, category: 'Pharmacy', icon: '💊', iconBg: 'bg-rose-50 dark:bg-rose-950/40 text-rose-500' },
+        { id: '6', name: 'Fast Car Charger', price: 1800, costPrice: 1100, stock: 15, category: 'Mobile', icon: '⚡', iconBg: 'bg-amber-50 dark:bg-amber-950/40 text-amber-500' },
+        { id: '7', name: 'HDMI Cable 2M', price: 850, costPrice: 450, stock: 20, category: 'General', icon: '🔌', iconBg: 'bg-slate-100 dark:bg-slate-800 text-slate-500' },
+        { id: '8', name: 'Hand Sanitizer 500ml', price: 620, costPrice: 380, stock: 18, category: 'Pharmacy', icon: '🧴', iconBg: 'bg-teal-50 dark:bg-teal-950/40 text-teal-500' },
+      ],
+      receiptSettings: {
+        shopName: 'Northstar Retail',
+        phone: '+92 300 123 4567',
+        address: '85 Main Boulevard, Lahore',
+        taxInfo: 'NTN 2048849-1'
+      }
+    };
+
+    // --- Currency Formatter ---
+    function formatMoney(amount) {
+      return 'Rs. ' + Number(amount || 0).toLocaleString('en-IN', {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0
+      });
+    }
+
+    // --- Theme Switcher ---
+    function initTheme() {
+      if (STATE.theme === 'dark') {
+        document.documentElement.classList.add('dark');
+        document.documentElement.classList.remove('light');
+        document.getElementById('themeIconSun').classList.remove('hidden');
+        document.getElementById('themeIconMoon').classList.add('hidden');
+      } else {
+        document.documentElement.classList.add('light');
+        document.documentElement.classList.remove('dark');
+        document.getElementById('themeIconSun').classList.add('hidden');
+        document.getElementById('themeIconMoon').classList.remove('hidden');
+      }
+    }
+
+    function toggleTheme() {
+      STATE.theme = STATE.theme === 'dark' ? 'light' : 'dark';
+      localStorage.setItem('raftar_theme', STATE.theme);
+      initTheme();
+      showToast(STATE.theme === 'dark' ? 'Dark theme enabled' : 'Light theme enabled');
+    }
+
+    // --- Tab Switching ---
+    function switchTab(tabId) {
+      STATE.currentTab = tabId;
+      document.querySelectorAll('.tab-page').forEach(page => page.classList.add('hidden'));
+      
+      const target = document.getElementById('tab' + tabId.charAt(0).toUpperCase() + tabId.slice(1));
+      if (target) {
+        target.classList.remove('hidden');
+      }
+
+      // Update Nav Button Colors
+      const tabs = ['register', 'inventory', 'analysis', 'profile'];
+      tabs.forEach(t => {
+        const btn = document.getElementById('navBtn' + t.charAt(0).toUpperCase() + t.slice(1));
+        if (btn) {
+          if (t === tabId) {
+            btn.className = 'nav-btn flex-1 flex flex-col items-center justify-center text-brand-emerald';
+            btn.querySelector('span:last-child').className = 'text-[10px] font-extrabold';
+          } else {
+            btn.className = 'nav-btn flex-1 flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200';
+            btn.querySelector('span:last-child').className = 'text-[10px] font-bold';
+          }
+        }
+      });
+
+      // Show/hide sticky bottom dock: show on register only
+      const dock = document.getElementById('stickyCartDock');
+      if (tabId === 'register') {
+        dock.classList.remove('translate-y-24', 'opacity-0', 'pointer-events-none');
+      } else {
+        dock.classList.add('translate-y-24', 'opacity-0', 'pointer-events-none');
+      }
+
+      if (tabId === 'inventory') renderInventoryList();
+      if (tabId === 'printPreview') renderPrintPreview();
+    }
+
+    // --- Search & Category Filtering ---
+    function setCategory(cat) {
+      STATE.activeCategory = cat;
+      document.querySelectorAll('.cat-pill').forEach(btn => {
+        if (btn.innerText === cat) {
+          btn.className = 'cat-pill active px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap bg-brand-emerald text-white shadow-sm transition-all';
+        } else {
+          btn.className = 'cat-pill px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap bg-white dark:bg-[#112031] text-slate-600 dark:text-slate-300 border border-[#E2E8F0] dark:border-[#1E354F] hover:border-brand-emerald transition-all';
+        }
+      });
+      renderProductGrid();
+    }
+
+    function handleSearch(val) {
+      STATE.searchQuery = val.trim().toLowerCase();
+      const clearBtn = document.getElementById('clearSearchBtn');
+      if (STATE.searchQuery.length > 0) {
+        clearBtn.classList.remove('hidden');
+      } else {
+        clearBtn.classList.add('hidden');
+      }
+      renderProductGrid();
+    }
+
+    function clearSearch() {
+      document.getElementById('searchInput').value = '';
+      handleSearch('');
+    }
+
+    // --- Render Products Grid ---
+    function renderProductGrid() {
+      const grid = document.getElementById('productGrid');
+      const emptyNotice = document.getElementById('emptySearchNotice');
+      
+      const filtered = STATE.products.filter(p => {
+        const matchesCategory = STATE.activeCategory === 'All' || p.category === STATE.activeCategory;
+        const matchesSearch = p.name.toLowerCase().includes(STATE.searchQuery);
+        return matchesCategory && matchesSearch;
+      });
+
+      if (filtered.length === 0) {
+        grid.innerHTML = '';
+        emptyNotice.classList.remove('hidden');
+        return;
+      }
+      emptyNotice.classList.add('hidden');
+
+      grid.innerHTML = filtered.map(product => {
+        const cartItem = STATE.cart.find(c => c.id === product.id);
+        const qty = cartItem ? cartItem.quantity : 0;
+        const isLowStock = product.stock < 10;
+
+        return `
+          <div class="p-3.5 bg-white dark:bg-[#112031] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl shadow-card flex flex-col justify-between hover:border-brand-emerald/40 transition-all">
+            <div>
+              <div class="flex items-start justify-between mb-3">
+                <div class="w-10 h-10 rounded-xl ${product.iconBg} flex items-center justify-center text-lg">
+                  ${product.icon}
+                </div>
+                <span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold ${isLowStock ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-500' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'}">
+                  ${product.stock} IN STOCK
+                </span>
+              </div>
+              <h4 class="font-bold text-xs text-[#0F2942] dark:text-white line-clamp-1 mb-1">${product.name}</h4>
+              <div class="text-sm font-black font-mono text-[#0F2942] dark:text-white mb-3">
+                ${formatMoney(product.price)}
+              </div>
+            </div>
+
+            <!-- Action: Stepper if in cart, or circular '+' -->
+            <div>
+              ${qty > 0 ? `
+                <div class="flex items-center justify-between bg-emerald-50 dark:bg-[#172A40] rounded-xl p-1 border border-brand-emerald/30">
+                  <button onclick="decrementCart('${product.id}')" class="w-7 h-7 rounded-lg bg-white dark:bg-slate-800 text-[#0F2942] dark:text-white flex items-center justify-center font-bold text-xs shadow-sm active:scale-90">
+                    -
+                  </button>
+                  <span class="text-xs font-black font-mono text-brand-emerald px-1.5">${qty}</span>
+                  <button onclick="incrementCart('${product.id}')" class="w-7 h-7 rounded-lg bg-white dark:bg-slate-800 text-[#0F2942] dark:text-white flex items-center justify-center font-bold text-xs shadow-sm active:scale-90">
+                    +
+                  </button>
+                </div>
+              ` : `
+                <button onclick="addToCart('${product.id}')" class="w-full py-2 bg-slate-100 dark:bg-[#172A40] hover:bg-brand-emerald hover:text-white text-[#0F2942] dark:text-white rounded-xl flex items-center justify-center font-black text-xs active:scale-95 transition-all">
+                  +
+                </button>
+              `}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      updateCartDock();
+    }
+
+    // --- Cart Actions ---
+    function addToCart(productId) {
+      const product = STATE.products.find(p => p.id === productId);
+      if (!product) return;
+      STATE.cart.push({
+        id: product.id,
+        name: product.name,
+        price: product.price,
+        originalPrice: product.price,
+        costPrice: product.costPrice,
+        quantity: 1,
+        category: product.category,
+        icon: product.icon,
+        isCustom: false
+      });
+      renderProductGrid();
+      showToast(`Added ${product.name}`);
+    }
+
+    function incrementCart(id) {
+      const item = STATE.cart.find(c => c.id === id);
+      if (item) {
+        item.quantity += 1;
+        renderProductGrid();
+      }
+    }
+
+    function decrementCart(id) {
+      const idx = STATE.cart.findIndex(c => c.id === id);
+      if (idx !== -1) {
+        if (STATE.cart[idx].quantity > 1) {
+          STATE.cart[idx].quantity -= 1;
+        } else {
+          STATE.cart.splice(idx, 1);
+        }
+        renderProductGrid();
+      }
+    }
+
+    function updateCartDock() {
+      const totalCount = STATE.cart.reduce((sum, item) => sum + item.quantity, 0);
+      const totalAmount = STATE.cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+      
+      const label = document.getElementById('dockCartLabel');
+      const total = document.getElementById('dockCartTotal');
+      const btn = document.getElementById('proceedToCheckoutBtn');
+
+      label.innerText = `${totalCount} ${totalCount === 1 ? 'Item' : 'Items'} • Proceed to Checkout`;
+      total.innerText = `${formatMoney(totalAmount)} >`;
+
+      if (totalCount === 0) {
+        btn.classList.add('opacity-50', 'pointer-events-none');
+      } else {
+        btn.classList.remove('opacity-50', 'pointer-events-none');
+      }
+    }
+
+    function goToCheckout() {
+      if (STATE.cart.length === 0) return;
+      switchTab('printPreview');
+    }
+
+    // --- Print Preview Screen Render ---
+    function renderPrintPreview() {
+      const subtotal = STATE.cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+      const totalCost = STATE.cart.reduce((sum, item) => sum + (item.costPrice * item.quantity), 0);
+      const profit = Math.max(0, subtotal - totalCost);
+      const count = STATE.cart.reduce((sum, item) => sum + item.quantity, 0);
+
+      document.getElementById('summaryCartCount').innerText = `${count} ${count === 1 ? 'item' : 'items'}`;
+      document.getElementById('summaryCartTotal').innerText = formatMoney(subtotal);
+      document.getElementById('summaryProfit').innerText = formatMoney(profit);
+
+      document.getElementById('receiptShopName').innerText = STATE.receiptSettings.shopName.toUpperCase();
+      document.getElementById('receiptAddress').innerText = STATE.receiptSettings.address;
+      document.getElementById('receiptPhone').innerText = STATE.receiptSettings.phone;
+      document.getElementById('receiptTax').innerText = STATE.receiptSettings.taxInfo;
+
+      const dateStr = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+      const timeStr = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+      document.getElementById('receiptDateTime').innerText = `${dateStr} · ${timeStr}`;
+
+      const listContainer = document.getElementById('receiptItemsList');
+      listContainer.innerHTML = STATE.cart.map(item => `
+        <div class="flex justify-between">
+          <span>${item.quantity}× ${item.name}</span>
+          <span>${formatMoney(item.price * item.quantity)}</span>
+        </div>
+      `).join('');
+
+      document.getElementById('receiptSubtotal').innerText = formatMoney(subtotal);
+      document.getElementById('receiptTotal').innerText = formatMoney(subtotal);
+    }
+
+    function triggerPrintBill() {
+      const receipt = document.getElementById('thermalReceiptPaper');
+      const btn = document.getElementById('printBillBtn');
+
+      btn.disabled = true;
+      btn.innerHTML = `<span class="animate-spin">⏳</span> Printing Receipt...`;
+
+      // Visual receipt slide animation
+      receipt.classList.add('animate-print-feed', 'scale-[1.02]');
+
+      setTimeout(() => {
+        showToast('Receipt sent to thermal printer!');
+        btn.disabled = false;
+        btn.innerHTML = `<span>🖨️</span><span>Print Bill</span>`;
+        receipt.classList.remove('scale-[1.02]');
+
+        // Reset cart and return to Register
+        setTimeout(() => {
+          STATE.cart = [];
+          renderProductGrid();
+          switchTab('register');
+        }, 1200);
+      }, 1500);
+    }
+
+    // --- Inventory Tab Functions ---
+    function renderInventoryList() {
+      const container = document.getElementById('inventoryProductsList');
+      container.innerHTML = STATE.products.map(p => {
+        const isLowStock = p.stock < 10;
+        return `
+          <div class="p-3.5 bg-white dark:bg-[#112031] border border-[#E2E8F0] dark:border-[#1E354F] rounded-2xl shadow-card flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl ${p.iconBg} flex items-center justify-center text-lg">
+                ${p.icon}
+              </div>
+              <div>
+                <h4 class="font-bold text-xs text-[#0F2942] dark:text-white mb-0.5">${p.name}</h4>
+                <div class="flex items-center gap-2 text-[11px] text-slate-400">
+                  <span class="font-mono font-semibold text-[#0F2942] dark:text-slate-200">${formatMoney(p.price)}</span>
+                  <span>•</span>
+                  <span>Cost: ${formatMoney(p.costPrice)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-1 rounded-full text-[10px] font-bold ${isLowStock ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-500' : 'bg-emerald-50 dark:bg-emerald-950/40 text-brand-emerald'}">
+                ${p.stock} units
+              </span>
+              <button onclick="quickAddStock('${p.id}')" class="w-7 h-7 rounded-lg bg-slate-100 dark:bg-[#172A40] text-slate-700 dark:text-slate-200 hover:bg-brand-emerald hover:text-white flex items-center justify-center font-bold text-xs" title="Add 5 Units">
+                +5
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function quickAddStock(productId) {
+      const product = STATE.products.find(p => p.id === productId);
+      if (product) {
+        product.stock += 5;
+        // recalculate KPIs
+        STATE.inventoryKPIs = {
+          totalUnits: STATE.products.reduce((s, p) => s + p.stock, 0),
+          activeCount: STATE.products.length,
+          inventoryValue: STATE.products.reduce((s, p) => s + (p.stock * p.costPrice), 0),
+          lowStockCount: STATE.products.filter(p => p.stock < 10).length
+        };
+        document.getElementById('kpiTotalUnits').innerText = STATE.inventoryKPIs.totalUnits;
+        document.getElementById('kpiInventoryValue').innerText = formatMoney(STATE.inventoryKPIs.inventoryValue);
+        document.getElementById('kpiLowStockCount').innerText = STATE.inventoryKPIs.lowStockCount;
+        renderInventoryList();
+        showToast(`Added 5 units to ${product.name}`);
+      }
+    }
+
+    // --- Modal Handlers ---
+    function openModal(id) {
+      const modal = document.getElementById(id);
+      modal.classList.remove('hidden');
+      setTimeout(() => {
+        modal.classList.remove('opacity-0');
+        const sheet = modal.firstElementChild;
+        sheet.classList.remove('translate-y-full');
+      }, 10);
+    }
+
+    function closeModal(id) {
+      const modal = document.getElementById(id);
+      const sheet = modal.firstElementChild;
+      sheet.classList.add('translate-y-full');
+      modal.classList.add('opacity-0');
+      setTimeout(() => {
+        modal.classList.add('hidden');
+      }, 300);
+    }
+
+    // Custom Item
+    function openCustomItemModal() {
+      document.getElementById('customItemName').value = '';
+      document.getElementById('customItemPrice').value = '';
+      openModal('modalCustomItem');
+    }
+
+    function submitCustomItem() {
+      const name = document.getElementById('customItemName').value.trim();
+      const price = parseFloat(document.getElementById('customItemPrice').value);
+
+      if (!name || isNaN(price) || price <= 0) {
+        alert('Please enter a valid item name and price.');
+        return;
+      }
+
+      STATE.cart.push({
+        id: 'custom_' + Date.now(),
+        name: name,
+        price: price,
+        originalPrice: price,
+        costPrice: Math.round(price * 0.7),
+        quantity: 1,
+        category: 'Custom',
+        icon: '🏷️',
+        isCustom: true
+      });
+
+      closeModal('modalCustomItem');
+      updateCartDock();
+      showToast(`Added custom item: ${name}`);
+    }
+
+    // Edit Prices
+    function openEditPricesModal() {
+      if (STATE.cart.length === 0) {
+        showToast('Cart is empty');
+        return;
+      }
+      const list = document.getElementById('editPricesList');
+      list.innerHTML = STATE.cart.map((item, index) => {
+        const itemProfit = Math.max(0, item.price - item.costPrice);
+        return `
+          <div class="p-3 bg-slate-50 dark:bg-[#172A40] rounded-2xl border border-[#E2E8F0] dark:border-[#1E354F]">
+            <div class="flex items-center justify-between mb-2">
+              <span class="font-bold text-xs text-[#0F2942] dark:text-white">${item.name} (${item.quantity}×)</span>
+              <span id="editProfit_${index}" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#ECFDF5] text-brand-emerald">
+                Profit ${formatMoney(itemProfit * item.quantity)}
+              </span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-bold text-slate-400">Sale Price:</span>
+              <div class="relative flex-1">
+                <span class="absolute left-3 inset-y-0 flex items-center text-xs font-bold text-slate-400">Rs.</span>
+                <input 
+                  type="number" 
+                  value="${item.price}" 
+                  oninput="handleEditPriceChange(${index}, this.value)"
+                  class="w-full pl-9 pr-3 py-2 bg-white dark:bg-[#112031] border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold font-mono text-[#0F2942] dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-emerald"
+                >
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+      openModal('modalEditPrices');
+    }
+
+    function handleEditPriceChange(index, newPriceVal) {
+      const val = parseFloat(newPriceVal);
+      if (isNaN(val)) return;
+      STATE.cart[index].price = val;
+      const profitEl = document.getElementById(`editProfit_${index}`);
+      if (profitEl) {
+        const item = STATE.cart[index];
+        const profit = Math.max(0, val - item.costPrice);
+        profitEl.innerText = `Profit ${formatMoney(profit * item.quantity)}`;
+      }
+    }
+
+    function saveEditedPrices() {
+      closeModal('modalEditPrices');
+      updateCartDock();
+      showToast('Cart prices updated successfully');
+    }
+
+    // Add Inventory Modal
+    function openAddInventoryModal() {
+      openModal('modalAddInventory');
+    }
+
+    function submitNewInventory() {
+      const name = document.getElementById('invName').value.trim();
+      const cat = document.getElementById('invCategory').value;
+      const stock = parseInt(document.getElementById('invStock').value);
+      const cost = parseFloat(document.getElementById('invCost').value);
+      const price = parseFloat(document.getElementById('invPrice').value);
+
+      if (!name || isNaN(stock) || isNaN(cost) || isNaN(price)) {
+        alert('Please fill out all fields with valid numbers.');
+        return;
+      }
+
+      const newProd = {
+        id: String(STATE.products.length + 1),
+        name: name,
+        category: cat,
+        stock: stock,
+        costPrice: cost,
+        price: price,
+        icon: cat === 'Mobile' ? '📱' : cat === 'Pharmacy' ? '💊' : '📦',
+        iconBg: 'bg-emerald-50 dark:bg-emerald-950/40 text-brand-emerald'
+      };
+
+      STATE.products.unshift(newProd);
+      closeModal('modalAddInventory');
+      renderProductGrid();
+      renderInventoryList();
+      showToast(`Added ${name} to Inventory`);
+    }
+
+    // Barcode Scanner Simulator
+    function openBarcodeScanner() {
+      openModal('modalBarcodeScanner');
+    }
+
+    function simulateScan(productName) {
+      closeModal('modalBarcodeScanner');
+      const prod = STATE.products.find(p => p.name === productName);
+      if (prod) {
+        addToCart(prod.id);
+        showToast(`Scanned Barcode: ${productName}`);
+      }
+    }
+
+    // Receipt Settings Real-Time Update
+    function updateReceiptSettings() {
+      STATE.receiptSettings.shopName = document.getElementById('cfgShopName').value;
+      STATE.receiptSettings.phone = document.getElementById('cfgPhone').value;
+      STATE.receiptSettings.address = document.getElementById('cfgAddress').value;
+      STATE.receiptSettings.taxInfo = document.getElementById('cfgTax').value;
+
+      document.getElementById('prevShopName').innerText = STATE.receiptSettings.shopName.toUpperCase() || 'SHOP NAME';
+      document.getElementById('prevPhone').innerText = STATE.receiptSettings.phone || 'Phone Number';
+      document.getElementById('prevAddress').innerText = STATE.receiptSettings.address || 'Address';
+      document.getElementById('prevTax').innerText = STATE.receiptSettings.taxInfo || 'Tax Info';
+    }
+
+    function saveSettingsNotification() {
+      showToast('Receipt settings saved successfully');
+    }
+
+    function simulateLogoUpload() {
+      showToast('Logo uploaded: prints on 58mm thermal paper');
+    }
+
+    // Toast
+    function showToast(msg) {
+      const toast = document.getElementById('toastNotification');
+      document.getElementById('toastMessage').innerText = msg;
+      toast.classList.remove('opacity-0', '-translate-y-2');
+      setTimeout(() => {
+        toast.classList.add('opacity-0', '-translate-y-2');
+      }, 2200);
+    }
+
+    // --- Startup Initialization ---
+    window.addEventListener('DOMContentLoaded', () => {
+      initTheme();
+      renderProductGrid();
+
+      // Animate Splash Screen
+      const progress = document.getElementById('splashProgress');
+      setTimeout(() => {
+        progress.style.width = '100%';
+      }, 200);
+
+      setTimeout(() => {
+        const splash = document.getElementById('splashScreen');
+        splash.classList.add('opacity-0', '-translate-y-full');
+        setTimeout(() => splash.remove(), 700);
+      }, 1500);
+    });
+  </script>
+</body>
+</html>

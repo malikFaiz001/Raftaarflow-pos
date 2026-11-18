@@ -1,4 +1,8 @@
 {
   "name": "lumapos",
-  "displayName": "lumapos"
+  "displayName": "Raftaar Flow",
+  "splash": {
+    "backgroundColor": "#FFFFFF",
+    "resizeMode": "contain"
+  }
 }

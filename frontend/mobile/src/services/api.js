@@ -128,6 +128,19 @@ export const authService = {
     return data;
   },
 
+  /** Open cashier self-registration. */
+  register: async ({ name, username, password, confirmPassword, shopName, logoUrl }) => {
+    const { data } = await api.post('/auth/register', {
+      name,
+      username,
+      password,
+      confirm_password: confirmPassword,
+      shop_name: shopName || null,
+      logo_url: logoUrl || null,
+    });
+    return data;
+  },
+
   /** Register the first cashier account on a fresh installation. */
   registerFirst: async (username, password) => {
     const { data } = await api.post('/auth/register-first', {

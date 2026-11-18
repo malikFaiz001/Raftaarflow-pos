@@ -1,0 +1,120 @@
+"""Cashier authentication endpoints."""
+
+from fastapi import APIRouter, status
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.api.deps import AuthenticatedCashier, CurrentToken, DBSession
+from app.models.cashier import Cashier
+from app.schemas.auth import (
+    CashierLoginRequest,
+    CashierRegisterRequest,
+    CashierResponse,
+    LogoutResponse,
+    TokenResponse,
+)
+from app.services.auth_service import AuthService
+
+router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+@router.post(
+    "/register",
+    response_model=CashierResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Cashier Open Self-Registration",
+    description="Register a new cashier account with open self-registration.",
+)
+async def register(
+    register_in: CashierRegisterRequest,
+    session: DBSession,
+) -> CashierResponse:
+    service = AuthService(session)
+    return await service.register_cashier(
+        name=register_in.name,
+        username=register_in.username,
+        password=register_in.password,
+        shop_name=register_in.shop_name,
+        logo_url=register_in.logo_url,
+    )
+
+
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Cashier Login",
+    description="Authenticate with cashier username and password to receive a signed JWT bearer token.",
+)
+async def login(
+    login_in: CashierLoginRequest,
+    session: DBSession,
+) -> TokenResponse:
+    service = AuthService(session)
+    return await service.login(username=login_in.username, password=login_in.password)
+
+
+@router.get(
+    "/me",
+    response_model=CashierResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Current Cashier",
+    description="Retrieve the profile of the currently authenticated cashier.",
+)
+async def get_me(
+    current_cashier: AuthenticatedCashier,
+) -> CashierResponse:
+    return CashierResponse.model_validate(current_cashier)
+
+
+@router.post(
+    "/logout",
+    response_model=LogoutResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Cashier Logout",
+    description="Revoke the current bearer token in the database to invalidate the session.",
+)
+async def logout(
+    token: CurrentToken,
+    session: DBSession,
+) -> LogoutResponse:
+    service = AuthService(session)
+    return await service.logout(token)
+
+
+class CashierRegistrationRequest(BaseModel):
+    """Payload for first-run cashier registration (fresh installation only)."""
+
+    username: str = Field(..., min_length=1, max_length=50, description="Cashier username")
+    password: str = Field(..., min_length=8, description="Cashier password (min 8 characters)")
+
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        trimmed = v.strip()
+        if not trimmed:
+            raise ValueError("Username cannot be blank")
+        return trimmed
+
+
+@router.post(
+    "/register-first",
+    response_model=TokenResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="First-Run Cashier Registration",
+    description=(
+        "Register the first cashier account in a fresh installation. "
+        "ONLY available when no cashier account exists. "
+        "Once the first account is created, this endpoint permanently refuses further requests."
+    ),
+)
+async def register_first(
+    registration_in: CashierRegistrationRequest,
+    session: DBSession,
+) -> TokenResponse:
+    service = AuthService(session)
+    return await service.register_first_cashier(
+        username=registration_in.username,
+        password=registration_in.password,
+    )

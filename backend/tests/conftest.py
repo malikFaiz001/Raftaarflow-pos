@@ -1,0 +1,116 @@
+"""Shared pytest fixtures and configuration."""
+
+import asyncio
+import os
+from pathlib import Path
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from alembic.config import Config
+from alembic import command
+
+from app.core.config import settings
+from app.core.database import close_database_engine
+from app.api.deps import get_current_cashier
+from app.models.cashier import Cashier
+from app.main import app
+
+TEST_DB_NAME = "lumapos_test_db"
+backend_dir = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture(scope="session", autouse=True)
+def setup_disposable_test_database():
+    """Session fixture creating a disposable database for all tests and dropping it at the end."""
+    # Always connect to the server administrative DB 'postgres' for DDL database operations
+    postgres_admin_url = settings.database_admin_url.rsplit("/", 1)[0] + "/postgres"
+
+    admin_original_url = settings.database_admin_url
+    app_original_url = settings.database_url
+
+    test_admin_url = admin_original_url.rsplit("/", 1)[0] + f"/{TEST_DB_NAME}"
+    test_app_url = app_original_url.rsplit("/", 1)[0] + f"/{TEST_DB_NAME}"
+
+    # Connect to PostgreSQL to create disposable DB
+    async def create_db():
+        engine = create_async_engine(postgres_admin_url, isolation_level="AUTOCOMMIT")
+        async with engine.connect() as conn:
+            await conn.execute(text(f"DROP DATABASE IF EXISTS {TEST_DB_NAME} WITH (FORCE)"))
+            await conn.execute(text(f"CREATE DATABASE {TEST_DB_NAME} OWNER lumapos_admin"))
+            await conn.execute(text(f"GRANT CONNECT ON DATABASE {TEST_DB_NAME} TO lumapos_app"))
+        await engine.dispose()
+
+    asyncio.run(create_db())
+
+    # Point application settings to the disposable test DB BEFORE running migrations
+    settings.database_url = test_app_url
+    settings.database_admin_url = test_admin_url
+
+    # Set environment variables for Alembic
+    os.environ["DATABASE_ADMIN_URL"] = test_admin_url
+    os.environ["DATABASE_URL"] = test_app_url
+
+    # Run migrations on disposable DB
+    alembic_cfg = Config(str(backend_dir / "alembic.ini"))
+    alembic_cfg.set_main_option("script_location", str(backend_dir / "alembic"))
+    command.upgrade(alembic_cfg, "head")
+
+    # Grant schema and sequence permissions to lumapos_app in the disposable test DB
+    async def grant_permissions():
+        test_engine = create_async_engine(test_admin_url, isolation_level="AUTOCOMMIT")
+        async with test_engine.connect() as conn:
+            await conn.execute(text("GRANT USAGE ON SCHEMA public TO lumapos_app"))
+            await conn.execute(text("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO lumapos_app"))
+            await conn.execute(
+                text("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO lumapos_app")
+            )
+        await test_engine.dispose()
+
+    asyncio.run(grant_permissions())
+
+    yield
+
+    # Teardown: close engine and drop disposable DB
+    async def drop_db():
+        await close_database_engine()
+        engine = create_async_engine(postgres_admin_url, isolation_level="AUTOCOMMIT")
+        async with engine.connect() as conn:
+            await conn.execute(text(f"DROP DATABASE IF EXISTS {TEST_DB_NAME} WITH (FORCE)"))
+        await engine.dispose()
+
+    asyncio.run(drop_db())
+
+    # Restore settings
+    settings.database_url = app_original_url
+    settings.database_admin_url = admin_original_url
+
+
+@pytest.fixture(autouse=True)
+async def cleanup_per_test():
+    """Ensure engine pool connections are cleanly disposed between tests and tables cleaned."""
+    admin_engine = create_async_engine(settings.database_admin_url, isolation_level="AUTOCOMMIT")
+    async with admin_engine.connect() as conn:
+        await conn.execute(text("TRUNCATE TABLE sale_items, sales, revoked_tokens, cashiers, stock_movements, products, categories RESTART IDENTITY CASCADE;"))
+    await admin_engine.dispose()
+
+    yield
+
+    await close_database_engine()
+
+
+@pytest.fixture(autouse=True)
+def override_auth_for_legacy_tests(request):
+    """Provide a default authenticated cashier for legacy M1-M4 tests.
+
+    Excludes test_auth.py, test_checkout.py, test_registration.py, test_idempotency.py, and test_deadlock_retry.py to allow full real-world authentication and cashier attribution verification.
+    """
+    excluded = ("test_auth", "test_checkout", "test_registration", "test_idempotency", "test_deadlock_retry")
+    if any(k in request.node.nodeid for k in excluded):
+        app.dependency_overrides.pop(get_current_cashier, None)
+        yield
+        app.dependency_overrides.pop(get_current_cashier, None)
+    else:
+        dummy_cashier = Cashier(id=1, username="legacy_test_cashier", is_active=True)
+        app.dependency_overrides[get_current_cashier] = lambda: dummy_cashier
+        yield
+        app.dependency_overrides.pop(get_current_cashier, None)

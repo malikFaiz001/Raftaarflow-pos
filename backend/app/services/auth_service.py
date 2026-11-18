@@ -1,0 +1,275 @@
+"""Service layer for cashier authentication and session management."""
+
+from datetime import datetime, timezone
+from typing import Optional
+import jwt
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import (
+    AuthenticationException,
+    ConflictException,
+    FirstRunRegistrationException,
+    ValidationException,
+)
+from app.core.security import (
+    create_access_token,
+    decode_access_token,
+    hash_password,
+    verify_password,
+)
+from app.models.cashier import Cashier
+from app.repositories.cashier_repo import CashierRepository
+from app.schemas.auth import CashierResponse, LogoutResponse, TokenResponse
+
+
+class AuthService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+        self.repo = CashierRepository(session)
+
+    async def login(self, username: str, password: str) -> TokenResponse:
+        """Authenticate cashier credentials and issue signed JWT access token."""
+        cashier = await self.repo.get_by_username(username)
+        if cashier is None:
+            raise AuthenticationException("Invalid username or password")
+
+        if not cashier.is_active:
+            raise AuthenticationException("Cashier account is inactive")
+
+        if not verify_password(password, cashier.password_hash):
+            raise AuthenticationException("Invalid username or password")
+
+        # Update last login timestamp
+        await self.repo.update_last_login(cashier.id)
+
+        # Issue JWT
+        token_str, jti = create_access_token(
+            data={
+                "sub": str(cashier.id),
+                "username": cashier.username,
+            }
+        )
+
+        return TokenResponse(
+            access_token=token_str,
+            token_type="bearer",
+            cashier=CashierResponse.model_validate(cashier),
+        )
+
+    async def register_cashier(
+        self,
+        name: str,
+        username: str,
+        password: str,
+        shop_name: Optional[str] = None,
+        logo_url: Optional[str] = None,
+    ) -> CashierResponse:
+        """Register a new cashier account with open self-registration."""
+        normalized_username = username.strip().lower()
+        trimmed_name = name.strip()
+
+        if not trimmed_name:
+            raise ValidationException(message="Name cannot be blank")
+        if len(trimmed_name) > 100:
+            raise ValidationException(message="Name must be 100 characters or fewer")
+        if not normalized_username:
+            raise ValidationException(message="Username cannot be blank")
+        if len(normalized_username) > 50:
+            raise ValidationException(message="Username must be 50 characters or fewer")
+        if " " in normalized_username:
+            raise ValidationException(message="Username cannot contain spaces")
+        if not password or len(password) < 8:
+            raise ValidationException(message="Password must be at least 8 characters")
+
+        # Check for existing username (case-insensitive)
+        existing = await self.repo.get_by_username(normalized_username)
+        if existing is not None:
+            raise ConflictException(f"Username '{normalized_username}' is already taken")
+
+        # Hash password using existing Argon2id implementation
+        pwd_hash = hash_password(password)
+
+        new_cashier = Cashier(
+            name=trimmed_name,
+            username=normalized_username,
+            password_hash=pwd_hash,
+            is_active=True,
+        )
+
+        try:
+            await self.repo.create(new_cashier)
+
+            # Update shop metadata atomically if provided
+            if shop_name or logo_url:
+                updates = []
+                params = {}
+                if shop_name and shop_name.strip():
+                    updates.append("shop_name = :shop_name")
+                    params["shop_name"] = shop_name.strip()
+                if logo_url and logo_url.strip():
+                    updates.append("logo_url = :logo_url")
+                    params["logo_url"] = logo_url.strip()
+                if updates:
+                    updates.append("updated_at = NOW()")
+                    sql = f"UPDATE shop_settings SET {', '.join(updates)} WHERE id = 1"
+                    await self.session.execute(text(sql), params)
+
+            await self.session.commit()
+        except IntegrityError:
+            await self.session.rollback()
+            raise ConflictException(f"Username '{normalized_username}' is already taken")
+
+        return CashierResponse.model_validate(new_cashier)
+
+    async def register_first_cashier(self, username: str, password: str) -> TokenResponse:
+        """Register the first cashier account in a fresh installation.
+
+        This endpoint:
+        1. Is only available when NO cashier account exists in the database.
+        2. Is fully atomic: it acquires an advisory lock on the
+           first_run_markers row, checks the cashier count, and conditionally
+           creates the first cashier account.
+        3. Once a first account is created, marks first-run as complete.
+        4. Issues an access token immediately for convenience.
+
+        Raises:
+            FirstRunRegistrationException: If any cashier account already exists.
+            ValidationException: If username or password is invalid.
+        """
+        # Normalize username
+        normalized_username = username.strip().lower()
+
+        # Validation
+        if not normalized_username:
+            raise ValidationException(message="Username cannot be blank")
+        if len(normalized_username) > 50:
+            raise ValidationException(message="Username must be 50 characters or fewer")
+        if not password or len(password) < 8:
+            raise ValidationException(message="Password must be at least 8 characters")
+
+        # Acquire database-level lock on the first_run_markers row.
+        # This SERIALIZES concurrent registration requests, guaranteeing exactly
+        # one request succeeds per installation.
+        stmt = text("SELECT is_complete FROM first_run_markers WHERE id = 1 FOR UPDATE")
+        result = await self.session.execute(stmt)
+        marker = result.scalar_one_or_none()
+
+        if marker is None:
+            # The marker table exists (migrated) but is empty (e.g. after TRUNCATE
+            # in test setup, or if this is a fresh install before the marker was seeded).
+            # We need to create a new marker row.
+            stmt_check_table = text(
+                "SELECT EXISTS ("
+                "  SELECT 1 FROM information_schema.tables "
+                "  WHERE table_schema = 'public' AND table_name = 'first_run_markers'"
+                ")"
+            )
+            result_check = await self.session.execute(stmt_check_table)
+            table_exists = result_check.scalar()
+
+            if not table_exists:
+                raise FirstRunRegistrationException(
+                    "First-run state not found. Database may be out of sync. Contact support."
+                )
+
+            # Marker table exists but row is missing - create a fresh marker row
+            await self.session.execute(
+                text("INSERT INTO first_run_markers (id, is_complete) VALUES (1, FALSE) ON CONFLICT (id) DO NOTHING")
+            )
+            await self.session.flush()
+            # Re-read the marker (another concurrent request may have inserted it)
+            stmt = text("SELECT is_complete FROM first_run_markers WHERE id = 1 FOR UPDATE")
+            result = await self.session.execute(stmt)
+            marker = result.scalar_one_or_none()
+
+        # Second guard: if any cashier exists, refuse registration
+        if marker is True:
+            raise FirstRunRegistrationException(
+                "First-run registration is not available. An account already exists."
+            )
+
+        # Re-check cashier count under lock (the authoritative check)
+        cashier_count = await self.repo.get_count()
+        if cashier_count > 0:
+            # Mark first-run as complete so no further attempts succeed
+            await self.repo.mark_first_run_complete()
+            raise FirstRunRegistrationException(
+                "First-run registration is not available. An account already exists."
+            )
+
+        # Atomic creation of the first cashier account
+        pwd_hash = hash_password(password)
+        first_cashier = Cashier(username=normalized_username, name=normalized_username, password_hash=pwd_hash)
+        await self.repo.create(first_cashier)
+
+        # Mark first-run as complete
+        await self.repo.mark_first_run_complete()
+
+        # Issue access token for immediate use
+        token_str, jti = create_access_token(
+            data={"sub": str(first_cashier.id), "username": first_cashier.username}
+        )
+
+        return TokenResponse(
+            access_token=token_str,
+            token_type="bearer",
+            cashier=CashierResponse.model_validate(first_cashier),
+        )
+
+
+    async def logout(self, token: str) -> LogoutResponse:
+        """Revoke active JWT token in the database to prevent replay."""
+        try:
+            payload = decode_access_token(token)
+        except jwt.PyJWTError:
+            # If token is already expired or invalid, logout succeeds as a no-op
+            return LogoutResponse(message="Successfully logged out")
+
+        jti = payload.get("jti")
+        sub = payload.get("sub")
+        exp = payload.get("exp")
+
+        if jti and sub:
+            if exp:
+                expires_at = datetime.fromtimestamp(exp, tz=timezone.utc)
+            else:
+                from datetime import timedelta
+                expires_at = datetime.now(timezone.utc) + timedelta(days=1)
+            cashier_id = int(sub)
+            await self.repo.revoke_token(jti=jti, cashier_id=cashier_id, expires_at=expires_at)
+
+        return LogoutResponse(message="Successfully logged out")
+
+    async def get_current_cashier(self, token: str) -> Cashier:
+        """Validate bearer token, ensure token is not revoked, and return authenticated cashier."""
+        try:
+            payload = decode_access_token(token)
+        except jwt.ExpiredSignatureError:
+            raise AuthenticationException("Token has expired")
+        except jwt.PyJWTError:
+            raise AuthenticationException("Could not validate credentials")
+
+        jti = payload.get("jti")
+        sub = payload.get("sub")
+        if not jti or not sub:
+            raise AuthenticationException("Could not validate credentials")
+
+        # Check token revocation
+        if await self.repo.is_token_revoked(jti):
+            raise AuthenticationException("Token has been revoked")
+
+        try:
+            cashier_id = int(sub)
+        except ValueError:
+            raise AuthenticationException("Could not validate credentials")
+
+        cashier = await self.repo.get_by_id(cashier_id)
+        if cashier is None:
+            raise AuthenticationException("Cashier not found")
+
+        if not cashier.is_active:
+            raise AuthenticationException("Cashier account is inactive")
+
+        return cashier

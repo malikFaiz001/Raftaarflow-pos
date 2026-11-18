@@ -1,0 +1,428 @@
+// src/screens/SalesHistoryScreen.jsx
+import React, { useState, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  FlatList,
+  TouchableOpacity,
+  ActivityIndicator,
+  RefreshControl,
+  Modal,
+  ScrollView,
+} from 'react-native';
+import Toast from 'react-native-toast-message';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
+import { salesService, formatMoney } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../theme/ThemeContext';
+import AppHeader from '../components/AppHeader';
+
+export default function SalesHistoryScreen() {
+  const { cashier } = useAuth();
+  const { colors } = useTheme();
+  const [sales, setSales] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const [offset, setOffset] = useState(0);
+  const LIMIT = 20;
+
+  // Selected sale for detail modal
+  const [saleDetail, setSaleDetail] = useState(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailModalVisible, setDetailModalVisible] = useState(false);
+
+  const fetchSales = useCallback(async (reset = false) => {
+    try {
+      const currentOffset = reset ? 0 : offset;
+      const data = await salesService.getSales({ limit: LIMIT, offset: currentOffset });
+      if (reset) {
+        setSales(data);
+        setOffset(data.length);
+      } else {
+        setSales((prev) => [...prev, ...data]);
+        setOffset((prev) => prev + data.length);
+      }
+      setHasMore(data.length === LIMIT);
+    } catch (err) {
+      Toast.show({ type: 'error', text1: 'Sales History Error', text2: err.message || 'Failed to load sales' });
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+      setLoadingMore(false);
+    }
+  }, [offset]);
+
+  useFocusEffect(
+    useCallback(() => {
+      setLoading(true);
+      fetchSales(true);
+    }, [fetchSales])
+  );
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    fetchSales(true);
+  };
+
+  const onLoadMore = () => {
+    if (!loading && !loadingMore && hasMore) {
+      setLoadingMore(true);
+      fetchSales(false);
+    }
+  };
+
+  const handleOpenDetail = async (saleId) => {
+    setDetailModalVisible(true);
+    setLoadingDetail(true);
+    try {
+      const detail = await salesService.getSaleDetail(saleId);
+      setSaleDetail(detail);
+    } catch (err) {
+      Toast.show({ type: 'error', text1: 'Error', text2: err.message || 'Could not load sale details' });
+      setDetailModalVisible(false);
+    } finally {
+      setLoadingDetail(false);
+    }
+  };
+
+  const formatDate = (dateStr) => {
+    if (!dateStr) return 'N/A';
+    try {
+      const d = new Date(dateStr);
+      return (
+        d.toLocaleDateString('en-GB', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        }) +
+        ' ' +
+        d.toLocaleTimeString('en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      );
+    } catch (_) {
+      return dateStr;
+    }
+  };
+
+  const renderSaleItem = ({ item }) => (
+    <TouchableOpacity
+      style={[
+        styles.saleCard,
+        {
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+        },
+      ]}
+      onPress={() => handleOpenDetail(item.id)}
+      activeOpacity={0.7}
+    >
+      <View style={styles.cardHeaderRow}>
+        <View style={styles.saleNumberContainer}>
+          <Text style={[styles.saleNumberText, { color: colors.text }]}>{item.sale_number}</Text>
+          <Text style={[styles.saleDateText, { color: colors.textSecondary }]}>
+            {formatDate(item.created_at)}
+          </Text>
+        </View>
+        <View style={[styles.statusBadge, { backgroundColor: colors.accentMuted }]}>
+          <Text style={[styles.statusText, { color: colors.accent }]}>
+            {item.status.toUpperCase()}
+          </Text>
+        </View>
+      </View>
+
+      <View style={[styles.cardDivider, { backgroundColor: colors.border }]} />
+
+      <View style={styles.cardFooterRow}>
+        <View>
+          <Text style={[styles.cashierMeta, { color: colors.text }]}>
+            👤 {item.cashier_reference || (cashier ? cashier.name : 'Cashier')}
+          </Text>
+          <Text style={[styles.itemsMeta, { color: colors.textSecondary }]}>
+            {item.items_count} items • {item.payment_method.toUpperCase()}
+          </Text>
+        </View>
+        <Text style={[styles.saleAmount, { color: colors.primary }]}>
+          {formatMoney(item.total_amount)}
+        </Text>
+      </View>
+    </TouchableOpacity>
+  );
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
+      {/* Official Top App Header */}
+      <AppHeader subtitle="SALES HISTORY" />
+
+      {/* Main List */}
+      <View style={styles.content}>
+        {loading && !refreshing ? (
+          <View style={styles.centerContainer}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={[styles.loadingText, { color: colors.textSecondary }]}>
+              Loading sales history...
+            </Text>
+          </View>
+        ) : sales.length === 0 ? (
+          <View style={styles.centerContainer}>
+            <Text style={styles.emptyIcon}>🧾</Text>
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>No Sales Yet</Text>
+            <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
+              Completed cashier checkouts will appear here.
+            </Text>
+          </View>
+        ) : (
+          <FlatList
+            data={sales}
+            keyExtractor={(item) => String(item.id)}
+            renderItem={renderSaleItem}
+            contentContainerStyle={styles.listContainer}
+            refreshControl={
+              <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
+            }
+            onEndReached={onLoadMore}
+            onEndReachedThreshold={0.3}
+            ListFooterComponent={
+              loadingMore ? <ActivityIndicator style={{ marginVertical: 16 }} color={colors.primary} /> : null
+            }
+          />
+        )}
+      </View>
+
+      {/* Sale Detail Modal */}
+      <Modal
+        visible={detailModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setDetailModalVisible(false)}
+      >
+        <View style={[styles.modalOverlay, { backgroundColor: colors.overlay }]}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+            {loadingDetail || !saleDetail ? (
+              <View style={{ padding: 40, alignItems: 'center' }}>
+                <ActivityIndicator size="large" color={colors.primary} />
+                <Text style={{ marginTop: 12, color: colors.textSecondary }}>Fetching sale details...</Text>
+              </View>
+            ) : (
+              <ScrollView showsVerticalScrollIndicator={false}>
+                {/* Modal Header */}
+                <View style={styles.modalHeader}>
+                  <View>
+                    <Text style={[styles.modalSaleNumber, { color: colors.text }]}>
+                      {saleDetail.sale_number}
+                    </Text>
+                    <Text style={[styles.modalDate, { color: colors.textSecondary }]}>
+                      {formatDate(saleDetail.created_at)}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={[styles.closeBtn, { backgroundColor: colors.surfaceMuted }]}
+                    onPress={() => setDetailModalVisible(false)}
+                  >
+                    <Text style={[styles.closeBtnText, { color: colors.textSecondary }]}>✕</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Metadata Row */}
+                <View style={[styles.metaBox, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}>
+                  <View style={styles.metaRow}>
+                    <Text style={[styles.metaLabel, { color: colors.textSecondary }]}>Cashier</Text>
+                    <Text style={[styles.metaVal, { color: colors.text }]}>
+                      {saleDetail.cashier_reference || 'N/A'}
+                    </Text>
+                  </View>
+                  <View style={styles.metaRow}>
+                    <Text style={[styles.metaLabel, { color: colors.textSecondary }]}>Payment Method</Text>
+                    <Text style={[styles.metaVal, { color: colors.text }]}>
+                      {saleDetail.payment_method.toUpperCase()}
+                    </Text>
+                  </View>
+                  <View style={styles.metaRow}>
+                    <Text style={[styles.metaLabel, { color: colors.textSecondary }]}>Status</Text>
+                    <Text style={[styles.metaVal, { color: colors.accent, fontWeight: '700' }]}>
+                      {saleDetail.status.toUpperCase()}
+                    </Text>
+                  </View>
+                </View>
+
+                <Text style={[styles.itemsSectionTitle, { color: colors.text }]}>
+                  Purchased Items ({saleDetail.items_count})
+                </Text>
+
+                {/* Itemized Line Items */}
+                {saleDetail.items?.map((it, idx) => (
+                  <View
+                    key={it.id || idx}
+                    style={[styles.lineItemRow, { borderBottomColor: colors.border }]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.lineItemName, { color: colors.text }]}>{it.item_name}</Text>
+                      <Text style={[styles.lineItemSub, { color: colors.textSecondary }]}>
+                        {it.quantity} × {formatMoney(it.unit_sale_price_snapshot)}
+                        {it.category_name_snapshot ? ` • ${it.category_name_snapshot}` : ''}
+                        {it.is_custom ? ' (Custom)' : ''}
+                      </Text>
+                    </View>
+                    <Text style={[styles.lineItemTotal, { color: colors.text }]}>
+                      {formatMoney(it.line_total)}
+                    </Text>
+                  </View>
+                ))}
+
+                <View style={[styles.summaryBox, { borderTopColor: colors.border }]}>
+                  <View style={styles.summaryRow}>
+                    <Text style={[styles.summaryTotalLabel, { color: colors.text }]}>Total Paid (Cash)</Text>
+                    <Text style={[styles.summaryTotalVal, { color: colors.primary }]}>
+                      {formatMoney(saleDetail.total_amount)}
+                    </Text>
+                  </View>
+                </View>
+
+                <TouchableOpacity
+                  style={[styles.doneBtn, { backgroundColor: colors.primary }]}
+                  onPress={() => setDetailModalVisible(false)}
+                >
+                  <Text style={[styles.doneBtnText, { color: colors.onPrimary }]}>Close Receipt</Text>
+                </TouchableOpacity>
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+  },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  logoBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: { fontSize: 18, fontWeight: '800' },
+  headerSubtitle: { fontSize: 11, fontWeight: '700', letterSpacing: 1 },
+  cashierBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  cashierBadgeText: { fontSize: 12, fontWeight: '700' },
+  content: { flex: 1 },
+  centerContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  loadingText: { marginTop: 12, fontSize: 14 },
+  emptyIcon: { fontSize: 48, marginBottom: 12 },
+  emptyTitle: { fontSize: 20, fontWeight: '800', marginBottom: 6 },
+  emptySubtitle: { fontSize: 14, textAlign: 'center' },
+  listContainer: { padding: 16, gap: 12 },
+  saleCard: {
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
+  },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
+  saleNumberContainer: { flex: 1 },
+  saleNumberText: { fontSize: 15, fontWeight: '800', marginBottom: 2 },
+  saleDateText: { fontSize: 12 },
+  statusBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
+  statusText: { fontSize: 10, fontWeight: '800' },
+  cardDivider: { height: 1, marginVertical: 12 },
+  cardFooterRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+  },
+  cashierMeta: { fontSize: 12, fontWeight: '600', marginBottom: 2 },
+  itemsMeta: { fontSize: 11 },
+  saleAmount: { fontSize: 18, fontWeight: '800' },
+  modalOverlay: { flex: 1, justifyContent: 'flex-end' },
+  modalContent: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 24,
+    maxHeight: '85%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 16,
+  },
+  modalSaleNumber: { fontSize: 20, fontWeight: '800' },
+  modalDate: { fontSize: 12, marginTop: 2 },
+  closeBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeBtnText: { fontSize: 16, fontWeight: '700' },
+  metaBox: {
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 20,
+    borderWidth: 1,
+  },
+  metaRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
+  metaLabel: { fontSize: 13 },
+  metaVal: { fontSize: 13, fontWeight: '600' },
+  itemsSectionTitle: { fontSize: 15, fontWeight: '700', marginBottom: 12 },
+  lineItemRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+  },
+  lineItemName: { fontSize: 14, fontWeight: '700' },
+  lineItemSub: { fontSize: 12, marginTop: 2 },
+  lineItemTotal: { fontSize: 14, fontWeight: '700' },
+  summaryBox: {
+    marginTop: 20,
+    paddingTop: 16,
+    borderTopWidth: 2,
+    marginBottom: 20,
+  },
+  summaryRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  summaryTotalLabel: { fontSize: 16, fontWeight: '700' },
+  summaryTotalVal: { fontSize: 20, fontWeight: '800' },
+  doneBtn: {
+    borderRadius: 12,
+    paddingVertical: 16,
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  doneBtnText: { fontSize: 16, fontWeight: '700' },
+});

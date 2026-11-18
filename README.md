@@ -1,6 +1,6 @@
-# LumaPOS
+# Raftaar Flow
 
-LumaPOS is a point-of-sale application workspace. The current mobile client is a React Native application; backend implementation is future work.
+Raftaar Flow is a point-of-sale application workspace. The current mobile client is a React Native application; backend implementation is future work.
 
 ## Workspace layout
 
