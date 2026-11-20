@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
+import { mapApiError } from '../services/apiError';
 import RaftarFlowLogo from '../components/RaftarFlowLogo';
 
 export default function RegistrationScreen() {
@@ -107,8 +108,8 @@ export default function RegistrationScreen() {
         });
       }, 1000);
     } catch (err) {
-      const msg = err.message || 'Registration failed. Please try again.';
-      setErrorMessage(msg);
+      const { userMessage } = mapApiError(err);
+      setErrorMessage(userMessage);
     } finally {
       setSubmitting(false);
     }

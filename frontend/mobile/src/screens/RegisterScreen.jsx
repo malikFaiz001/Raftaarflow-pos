@@ -15,6 +15,7 @@ import Toast from 'react-native-toast-message';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { productService, checkoutService, categoryService, formatMoney, api } from '../services/api';
+import { mapApiError } from '../services/apiError';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import { generateUUIDv4 } from '../utils/uuid';
@@ -23,6 +24,9 @@ import SkeletonCard from '../components/SkeletonCard';
 import RaftarFlowLogo from '../components/RaftarFlowLogo';
 import CustomItemModal from '../components/CustomItemModal';
 import EditPricesModal from '../components/EditPricesModal';
+import { SyncStatusBar } from '../components/SyncStatusBar';
+import { CashDrawerModal } from '../components/CashDrawerModal';
+import { offlineDb } from '../services/offlineDb';
 
 export default function RegisterScreen({ navigation }) {
   const { cashier } = useAuth();
@@ -50,25 +54,56 @@ export default function RegisterScreen({ navigation }) {
     tax_info: 'NTN 2048849-1',
   });
 
-  // Modals
+  // Modals & Cash Drawer
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [showCashDrawerModal, setShowCashDrawerModal] = useState(false);
+  const [cashReceived, setCashReceived] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Completed sale confirmation modal
   const [completedSale, setCompletedSale] = useState(null);
 
+  // Restore persistent cart on mount
+  useEffect(() => {
+    (async () => {
+      await offlineDb.initialize();
+      const saved = offlineDb.getSavedCart();
+      if (saved && Array.isArray(saved) && saved.length > 0) {
+        const restored = {};
+        saved.forEach((c) => {
+          if (c && c.item && c.item.id) {
+            restored[c.item.id] = c;
+          }
+        });
+        setCart(restored);
+      }
+    })();
+  }, []);
+
+  // Persist cart whenever it changes
+  useEffect(() => {
+    offlineDb.saveCart(Object.values(cart));
+  }, [cart]);
+
   const loadProducts = useCallback(async () => {
     try {
       const data = await productService.getProducts();
       setProducts(data);
+      offlineDb.cacheCatalog(data, categories);
     } catch (e) {
-      Toast.show({ type: 'error', text1: 'Error', text2: e.message });
+      const cached = offlineDb.getCachedProducts();
+      if (cached && cached.length > 0) {
+        setProducts(cached);
+        Toast.show({ type: 'info', text1: 'Offline Mode', text2: 'Loaded cached product catalog.' });
+      } else {
+        Toast.show({ type: 'error', text1: 'Error', text2: mapApiError(e).userMessage });
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [categories]);
 
   const loadCategories = useCallback(async () => {
     try {
@@ -90,8 +125,14 @@ export default function RegisterScreen({ navigation }) {
           tax_info: data.tax_info || 'NTN 2048849-1',
         });
       }
-    } catch (_) {
-      // Fallback default Northstar settings already present
+    } catch (e) {
+      // Fallback default Northstar settings already present; surface failure in dev diagnostics
+      if (typeof __DEV__ !== 'undefined' && __DEV__ && typeof console !== 'undefined') {
+        console.warn(
+          '[Raftaar Flow] Register: failed to load settings, using defaults: ' +
+            mapApiError(e).userMessage,
+        );
+      }
     }
   }, []);
 
@@ -229,15 +270,51 @@ export default function RegisterScreen({ navigation }) {
         };
       });
 
+      const receivedNum = cashReceived ? parseFloat(cashReceived) : totalPrice;
+      const changeDue = Math.max(0, receivedNum - totalPrice);
+
       const payload = {
         idempotency_key: activeKey,
         items: itemsPayload,
         payment_method: 'cash',
         total_amount: Number(totalPrice).toFixed(2),
         items_count: totalItems,
+        cash_received: Number(receivedNum).toFixed(2),
+        change_due: Number(changeDue).toFixed(2),
       };
 
-      const result = await checkoutService.processCheckout(payload);
+      let result;
+      try {
+        result = await checkoutService.processCheckout(payload);
+      } catch (networkErr) {
+        // Offline resilience (OFF-03): queue transaction in durable local outbox
+        const isOffline =
+          !networkErr?.status ||
+          networkErr?.status === 0 ||
+          networkErr?.code === 'ECONNABORTED' ||
+          networkErr?.message === 'Network Error';
+
+        if (isOffline) {
+          await offlineDb.enqueueOutbox('CHECKOUT', payload);
+          result = {
+            id: `offline_${Date.now()}`,
+            sale_number: `OFFLINE-${activeKey.slice(0, 8).toUpperCase()}`,
+            total_amount: payload.total_amount,
+            status: 'queued_offline',
+            cash_received: payload.cash_received,
+            change_due: payload.change_due,
+            items_count: totalItems,
+            created_at: new Date().toISOString(),
+          };
+          Toast.show({
+            type: 'info',
+            text1: 'Saved Offline',
+            text2: 'Receipt recorded offline. Will sync when reconnected.',
+          });
+        } else {
+          throw networkErr;
+        }
+      }
 
       // On successful completion
       setShowConfirmModal(false);
@@ -247,14 +324,16 @@ export default function RegisterScreen({ navigation }) {
       });
 
       // Clear cart ONLY on confirmed success
+      await offlineDb.clearCart();
       setCart({});
+      setCashReceived('');
       // Reset key so next sale generates a fresh one
       setIdempotencyKey(null);
       // Refresh inventory stock levels
       loadProducts();
     } catch (e) {
       // Preserve key on error so retry uses identical idempotency key
-      Toast.show({ type: 'error', text1: 'Checkout Failed', text2: e.message || 'Transaction could not be completed.' });
+      Toast.show({ type: 'error', text1: 'Checkout Failed', text2: mapApiError(e).userMessage });
     } finally {
       setIsSubmitting(false);
     }
@@ -387,10 +466,19 @@ export default function RegisterScreen({ navigation }) {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       {/* Official Top App Header */}
       <AppHeader subtitle="REGISTER 01" />
+      <SyncStatusBar />
 
       {/* Screen Title & Search Section */}
       <View style={[styles.topSection, { backgroundColor: colors.background }]}>
-        <Text style={[styles.newTransEyebrow, { color: colors.primary }]}>NEW TRANSACTION</Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={[styles.newTransEyebrow, { color: colors.primary }]}>NEW TRANSACTION</Text>
+          <TouchableOpacity
+            style={styles.cashDrawerHeaderBtn}
+            onPress={() => setShowCashDrawerModal(true)}
+          >
+            <Text style={styles.cashDrawerHeaderBtnText}>💵 Cash Drawer</Text>
+          </TouchableOpacity>
+        </View>
         <Text style={[styles.selectProdTitle, { color: colors.text }]}>Select products</Text>
 
         {/* Search Bar with integrated barcode scanner button */}
@@ -707,6 +795,49 @@ export default function RegisterScreen({ navigation }) {
                 </View>
               </View>
 
+              {/* Cash Tendered & Change (PKR) */}
+              <View style={[styles.cashCalcBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+                <Text style={[styles.cashCalcTitle, { color: colors.text }]}>Cash Tendered & Change (PKR)</Text>
+                <View style={styles.cashInputRow}>
+                  <Text style={[styles.cashInputCurrency, { color: colors.textSecondary }]}>Rs. </Text>
+                  <TextInput
+                    style={[styles.cashReceivedInput, { borderColor: colors.border, color: colors.text }]}
+                    placeholder={String(totalPrice)}
+                    placeholderTextColor={colors.textMuted}
+                    keyboardType="numeric"
+                    value={cashReceived}
+                    onChangeText={setCashReceived}
+                  />
+                </View>
+
+                {/* Quick denomination chips */}
+                <View style={styles.quickChipsRow}>
+                  {[
+                    { label: 'Exact', val: totalPrice },
+                    { label: '+50', val: totalPrice + 50 },
+                    { label: '+100', val: totalPrice + 100 },
+                    { label: '+500', val: Math.ceil(totalPrice / 500) * 500 },
+                    { label: '+1000', val: Math.ceil(totalPrice / 1000) * 1000 },
+                  ].map((chip, idx) => (
+                    <TouchableOpacity
+                      key={idx}
+                      style={[styles.quickChip, { borderColor: colors.border }]}
+                      onPress={() => setCashReceived(String(chip.val))}
+                    >
+                      <Text style={[styles.quickChipText, { color: colors.primary }]}>{chip.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                {/* Change Due Row */}
+                <View style={styles.changeDueRow}>
+                  <Text style={[styles.changeDueLabel, { color: colors.textSecondary }]}>Change Due:</Text>
+                  <Text style={[styles.changeDueValue, { color: '#059669' }]}>
+                    PKR {Math.max(0, (parseFloat(cashReceived) || totalPrice) - totalPrice).toFixed(2)}
+                  </Text>
+                </View>
+              </View>
+
               {/* Primary Emerald Print Bill CTA */}
               <TouchableOpacity
                 style={[
@@ -794,6 +925,12 @@ export default function RegisterScreen({ navigation }) {
           </View>
         </View>
       </Modal>
+
+      {/* Cash Drawer Management Modal */}
+      <CashDrawerModal
+        visible={showCashDrawerModal}
+        onClose={() => setShowCashDrawerModal(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -1072,4 +1209,79 @@ const styles = StyleSheet.create({
   },
   printBtnContent: { flexDirection: 'row', alignItems: 'center' },
   printBtnText: { fontSize: 16, fontWeight: '800' },
+  cashDrawerHeaderBtn: {
+    backgroundColor: '#EEF2FF',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+  },
+  cashDrawerHeaderBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#4338CA',
+  },
+  cashCalcBox: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 14,
+    marginBottom: 12,
+  },
+  cashCalcTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 8,
+  },
+  cashInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  cashInputCurrency: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  cashReceivedInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  quickChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 10,
+  },
+  quickChip: {
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.4)',
+  },
+  quickChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  changeDueRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    paddingTop: 8,
+  },
+  changeDueLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  changeDueValue: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
 });

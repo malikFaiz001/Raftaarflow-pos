@@ -92,10 +92,11 @@ function MainTabs() {
 function LaunchSplashScreen() {
   const scaleAnim = useRef(new Animated.Value(0.88)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
+  const { colors, resolvedMode } = useTheme();
 
   useEffect(() => {
     if (Platform.OS === 'android') {
-      (StatusBar as any).setBackgroundColor?.('#FFFFFF', true);
+      (StatusBar as any).setBackgroundColor?.(colors.background, true);
     }
     Animated.parallel([
       Animated.spring(scaleAnim, {
@@ -110,11 +111,11 @@ function LaunchSplashScreen() {
         useNativeDriver: true,
       }),
     ]).start();
-  }, [scaleAnim, opacityAnim]);
+  }, [scaleAnim, opacityAnim, colors.background]);
 
   return (
-    <View style={[styles.splashContainer, { backgroundColor: '#FFFFFF' }]}>
-      <StatusBar barStyle="dark-content" />
+    <View style={[styles.splashContainer, { backgroundColor: colors.background }]}>
+      <StatusBar barStyle={resolvedMode === 'dark' ? 'light-content' : 'dark-content'} />
       <Animated.View style={{ opacity: opacityAnim, transform: [{ scale: scaleAnim }], alignItems: 'center', zIndex: 1 }}>
         <Image
           source={RAFTAR_LOGO}
@@ -122,7 +123,7 @@ function LaunchSplashScreen() {
           resizeMode="contain"
           accessibilityLabel="Raftar Flow"
         />
-        <ActivityIndicator style={{ marginTop: 28 }} size="large" color="#10A37F" />
+        <ActivityIndicator style={{ marginTop: 28 }} size="large" color={colors.primary} />
       </Animated.View>
     </View>
   );
@@ -201,32 +202,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
-  },
-  splashLogo: {
-    width: 72,
-    height: 72,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 4,
-  },
-  splashTitle: {
-    fontSize: 28,
-    fontWeight: '800',
-  },
-  splashTagline: {
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 2,
-    marginTop: 4,
-    marginBottom: 4,
-  },
-  splashSubtitle: {
-    fontSize: 13,
-    marginTop: 2,
   },
 });

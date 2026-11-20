@@ -42,7 +42,9 @@
 **/key.properties
 **/secrets.*
 backend/backups/
+backups/
 *.dump
+*.dump.sha256
 
 # Python bytecode, environments, and test artifacts
 **/__pycache__/

@@ -73,3 +73,9 @@ yarn-error.log
 !.yarn/releases
 !.yarn/sdks
 !.yarn/versions
+
+
+
+
+# Local developer API configuration (developer workstation-specific; not committed)
+src/config/localConfig.js

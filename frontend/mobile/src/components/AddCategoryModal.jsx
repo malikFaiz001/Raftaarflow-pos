@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { categoryService } from '../services/api';
+import { mapApiError } from '../services/apiError';
 
 /**
  * AddCategoryModal: Reusable category creation modal with real-time
@@ -113,11 +114,8 @@ export default function AddCategoryModal({
       }
       onClose();
     } catch (err) {
-      const message =
-        err?.response?.data?.detail ||
-        err?.message ||
-        'Failed to create category.';
-      setErrorMsg(message);
+      const { userMessage } = mapApiError(err);
+      setErrorMsg(userMessage);
     } finally {
       setIsSaving(false);
     }

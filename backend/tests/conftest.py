@@ -95,7 +95,7 @@ def cleanup_per_test():
         admin_engine = create_async_engine(settings.database_admin_url, isolation_level="AUTOCOMMIT")
         async with admin_engine.connect() as conn:
             await conn.execute(
-                text("TRUNCATE TABLE sale_items, sales, revoked_tokens, cashiers, stock_movements, products, categories, shops RESTART IDENTITY CASCADE;")
+                text("TRUNCATE TABLE audit_logs, sale_return_items, sale_returns, cash_movements, cash_sessions, receiving_records, sale_items, sales, revoked_tokens, cashiers, stock_movements, products, categories, shops RESTART IDENTITY CASCADE;")
             )
             await conn.execute(
                 text("INSERT INTO shops (id, name, timezone, is_active) OVERRIDING SYSTEM VALUE VALUES (1, 'Test Shop', 'Asia/Karachi', TRUE) ON CONFLICT (id) DO NOTHING;")

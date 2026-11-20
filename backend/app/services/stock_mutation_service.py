@@ -1,6 +1,7 @@
 """Service layer for inventory stock adjustments and audit ledger tracking."""
 
-from typing import List, Optional
+from decimal import Decimal
+from typing import List, Optional, Union
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ResourceNotFoundException, ValidationException
@@ -21,8 +22,9 @@ class StockMutationService:
         self,
         shop_id: int,
         product_id: int,
-        new_stock: int,
+        new_stock: Union[Decimal, int],
         reason: Optional[str] = None,
+        movement_type: Optional[str] = None,
         actor_reference: Optional[str] = None,
     ) -> StockAdjustmentResponse:
         """Adjust a product's stock level via inventory stepper (AUD-07, STEP-01).
@@ -56,12 +58,18 @@ class StockMutationService:
             else "Manual adjustment via inventory stepper"
         )
 
+        effective_movement_type = "COUNT_CORRECTION"
+        if movement_type:
+            effective_movement_type = movement_type
+        elif quantity_delta < 0 and any(k in effective_reason.lower() for k in ("damage", "loss", "theft", "expired", "waste")):
+            effective_movement_type = "DAMAGE_OR_LOSS"
+
         # Channel mutation through trusted database function (ADR-0004 Option B)
         updated_stock = await self.stock_repo.mutate_stock(
             product_id=product.id,
             shop_id=shop_id,
             new_stock=new_stock,
-            movement_type="COUNT_CORRECTION",
+            movement_type=effective_movement_type,
             reason=effective_reason,
             reference_id=None,
             actor_reference=actor_reference,
@@ -91,5 +99,6 @@ class StockMutationService:
             product_id=product_id,
             limit=limit,
             offset=offset,
+            shop_id=shop_id,
         )
         return [StockMovementResponse.model_validate(m) for m in movements]

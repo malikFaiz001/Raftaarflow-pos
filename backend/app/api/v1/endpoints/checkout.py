@@ -46,6 +46,7 @@ async def list_sales(
     offset: int = Query(default=0, ge=0, description="Pagination offset"),
     start_date: Optional[datetime] = Query(default=None, description="Filter sales on or after this timestamp"),
     end_date: Optional[datetime] = Query(default=None, description="Filter sales on or before this timestamp"),
+    sale_number: Optional[str] = Query(default=None, description="Filter sales by receipt / sale number"),
 ) -> List[SaleResponse]:
     if start_date and end_date and start_date > end_date:
         raise HTTPException(
@@ -59,6 +60,7 @@ async def list_sales(
         offset=offset,
         start_date=start_date,
         end_date=end_date,
+        sale_number=sale_number,
     )
 
 

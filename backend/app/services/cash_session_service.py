@@ -1,0 +1,114 @@
+"""Service managing cash drawer sessions, daily closing, and cash movements."""
+
+from datetime import datetime, timezone
+from decimal import Decimal
+from typing import List, Optional
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import ConflictException, ResourceNotFoundException, ValidationException
+from app.models.cash_session import CashMovement, CashSession
+from app.repositories.cash_session_repo import CashSessionRepository
+from app.schemas.cash_session import (
+    CashMovementRequest,
+    CashMovementResponse,
+    CashSessionCloseRequest,
+    CashSessionDetailResponse,
+    CashSessionOpenRequest,
+    CashSessionResponse,
+)
+
+
+class CashSessionService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+        self.repo = CashSessionRepository(session)
+
+    async def get_current_session(self, shop_id: int) -> Optional[CashSessionResponse]:
+        active = await self.repo.get_open_session(shop_id=shop_id)
+        if not active:
+            return None
+        return CashSessionResponse.model_validate(active)
+
+    async def open_session(
+        self,
+        shop_id: int,
+        cashier_id: int,
+        data: CashSessionOpenRequest,
+    ) -> CashSessionResponse:
+        active = await self.repo.get_open_session(shop_id=shop_id)
+        if active:
+            raise ConflictException(f"Cash session {active.session_number} is already open for this shop")
+
+        session_number = await self.repo.next_session_number()
+        new_session = CashSession(
+            shop_id=shop_id,
+            cashier_id=cashier_id,
+            session_number=session_number,
+            status="open",
+            opening_float=data.opening_float,
+            notes=data.notes,
+        )
+        created = await self.repo.create_session(new_session)
+        return CashSessionResponse.model_validate(created)
+
+    async def close_session(
+        self,
+        shop_id: int,
+        session_id: int,
+        data: CashSessionCloseRequest,
+    ) -> CashSessionResponse:
+        session_obj = await self.repo.get_by_id(shop_id=shop_id, session_id=session_id)
+        if not session_obj:
+            raise ResourceNotFoundException(f"Cash session {session_id} not found in this shop")
+
+        if session_obj.status == "closed":
+            raise ConflictException(f"Cash session {session_obj.session_number} is already closed")
+
+        expected_cash = await self.repo.calculate_expected_cash(shop_id=shop_id, session_id=session_id)
+        difference = data.closing_counted_cash - expected_cash
+
+        session_obj.status = "closed"
+        session_obj.closed_at = datetime.now(timezone.utc)
+        session_obj.closing_counted_cash = data.closing_counted_cash
+        session_obj.expected_closing_cash = expected_cash
+        session_obj.closing_difference = difference
+        if data.notes:
+            session_obj.notes = f"{session_obj.notes or ''} | Close notes: {data.notes}".strip(" | ")
+
+        return CashSessionResponse.model_validate(session_obj)
+
+    async def record_movement(
+        self,
+        shop_id: int,
+        session_id: int,
+        cashier_id: int,
+        data: CashMovementRequest,
+    ) -> CashMovementResponse:
+        session_obj = await self.repo.get_by_id(shop_id=shop_id, session_id=session_id)
+        if not session_obj:
+            raise ResourceNotFoundException(f"Cash session {session_id} not found in this shop")
+
+        if session_obj.status != "open":
+            raise ConflictException(f"Cannot record cash movement against a closed session ({session_obj.session_number})")
+
+        movement = CashMovement(
+            shop_id=shop_id,
+            session_id=session_id,
+            cashier_id=cashier_id,
+            movement_type=data.movement_type,
+            amount=data.amount,
+            reason=data.reason,
+            reference_id=data.reference_id,
+        )
+        created = await self.repo.create_movement(movement)
+        return CashMovementResponse.model_validate(created)
+
+    async def get_session_detail(self, shop_id: int, session_id: int) -> CashSessionDetailResponse:
+        session_obj = await self.repo.get_by_id(shop_id=shop_id, session_id=session_id)
+        if not session_obj:
+            raise ResourceNotFoundException(f"Cash session {session_id} not found in this shop")
+        return CashSessionDetailResponse.model_validate(session_obj)
+
+    async def list_sessions(self, shop_id: int, limit: int = 100, offset: int = 0) -> List[CashSessionResponse]:
+        sessions = await self.repo.list_sessions(shop_id=shop_id, limit=limit, offset=offset)
+        return [CashSessionResponse.model_validate(s) for s in sessions]

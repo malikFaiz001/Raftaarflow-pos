@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
+import { mapApiError } from '../services/apiError';
 import RaftarFlowLogo from '../components/RaftarFlowLogo';
 
 export default function LoginScreen() {
@@ -55,8 +56,8 @@ export default function LoginScreen() {
     try {
       await login(trimmedUsername, password, rememberMe);
     } catch (err) {
-      const msg = err.message || 'Unable to sign in. Please check your credentials.';
-      setErrorMessage(msg);
+      const { userMessage } = mapApiError(err);
+      setErrorMessage(userMessage);
     } finally {
       setSubmitting(false);
     }

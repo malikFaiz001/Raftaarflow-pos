@@ -3,6 +3,7 @@ import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
+  TextInput,
   StyleSheet,
   FlatList,
   TouchableOpacity,
@@ -15,9 +16,12 @@ import Toast from 'react-native-toast-message';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { salesService, formatMoney } from '../services/api';
+import { mapApiError } from '../services/apiError';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import AppHeader from '../components/AppHeader';
+import { SyncStatusBar } from '../components/SyncStatusBar';
+import { ReturnModal } from '../components/ReturnModal';
 
 export default function SalesHistoryScreen() {
   const { cashier } = useAuth();
@@ -34,11 +38,17 @@ export default function SalesHistoryScreen() {
   const [saleDetail, setSaleDetail] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailModalVisible, setDetailModalVisible] = useState(false);
+  const [returnModalVisible, setReturnModalVisible] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const fetchSales = useCallback(async (reset = false) => {
     try {
       const currentOffset = reset ? 0 : offset;
-      const data = await salesService.getSales({ limit: LIMIT, offset: currentOffset });
+      const params = { limit: LIMIT, offset: currentOffset };
+      if (searchQuery.trim()) {
+        params.sale_number = searchQuery.trim();
+      }
+      const data = await salesService.getSales(params);
       if (reset) {
         setSales(data);
         setOffset(data.length);
@@ -48,13 +58,13 @@ export default function SalesHistoryScreen() {
       }
       setHasMore(data.length === LIMIT);
     } catch (err) {
-      Toast.show({ type: 'error', text1: 'Sales History Error', text2: err.message || 'Failed to load sales' });
+      Toast.show({ type: 'error', text1: 'Sales History Error', text2: mapApiError(err).userMessage });
     } finally {
       setLoading(false);
       setRefreshing(false);
       setLoadingMore(false);
     }
-  }, [offset]);
+  }, [offset, searchQuery]);
 
   useFocusEffect(
     useCallback(() => {
@@ -82,7 +92,7 @@ export default function SalesHistoryScreen() {
       const detail = await salesService.getSaleDetail(saleId);
       setSaleDetail(detail);
     } catch (err) {
-      Toast.show({ type: 'error', text1: 'Error', text2: err.message || 'Could not load sale details' });
+      Toast.show({ type: 'error', text1: 'Error', text2: mapApiError(err).userMessage });
       setDetailModalVisible(false);
     } finally {
       setLoadingDetail(false);
@@ -158,6 +168,37 @@ export default function SalesHistoryScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       {/* Official Top App Header */}
       <AppHeader subtitle="SALES HISTORY" />
+      <SyncStatusBar />
+
+      {/* Receipt Search Filter */}
+      <View style={[styles.searchContainer, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <TextInput
+          style={[styles.searchInput, { color: colors.text }]}
+          placeholder="Search receipt # (e.g. SALE-20261120-001)"
+          placeholderTextColor="#94A3B8"
+          value={searchQuery}
+          onChangeText={(text) => {
+            setSearchQuery(text);
+          }}
+          onSubmitEditing={() => {
+            setLoading(true);
+            fetchSales(true);
+          }}
+          returnKeyType="search"
+        />
+        {searchQuery.trim() ? (
+          <TouchableOpacity
+            style={styles.clearSearchBtn}
+            onPress={() => {
+              setSearchQuery('');
+              setLoading(true);
+              fetchSales(true);
+            }}
+          >
+            <Text style={{ color: colors.textSecondary, fontWeight: '700' }}>✕</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
 
       {/* Main List */}
       <View style={styles.content}>
@@ -283,6 +324,17 @@ export default function SalesHistoryScreen() {
                   </View>
                 </View>
 
+                {/* Return Action */}
+                <TouchableOpacity
+                  style={[styles.returnActionBtn, { backgroundColor: '#DC2626' }]}
+                  onPress={() => {
+                    setDetailModalVisible(false);
+                    setReturnModalVisible(true);
+                  }}
+                >
+                  <Text style={styles.returnActionBtnText}>Process Return / Refund</Text>
+                </TouchableOpacity>
+
                 <TouchableOpacity
                   style={[styles.doneBtn, { backgroundColor: colors.primary }]}
                   onPress={() => setDetailModalVisible(false)}
@@ -294,6 +346,17 @@ export default function SalesHistoryScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Return & Refund Modal */}
+      <ReturnModal
+        visible={returnModalVisible}
+        sale={saleDetail}
+        onClose={() => setReturnModalVisible(false)}
+        onSuccess={() => {
+          setReturnModalVisible(false);
+          fetchSales(true);
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -425,4 +488,33 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   doneBtnText: { fontSize: 16, fontWeight: '700' },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    marginTop: 12,
+    marginBottom: 4,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+  },
+  searchInput: {
+    flex: 1,
+    paddingVertical: 10,
+    fontSize: 14,
+  },
+  clearSearchBtn: {
+    padding: 6,
+  },
+  returnActionBtn: {
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  returnActionBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
 });

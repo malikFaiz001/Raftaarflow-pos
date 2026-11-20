@@ -93,6 +93,19 @@ class Sale(Base):
         String(100),
         nullable=True,
     )
+    cash_received: Mapped[Optional[Decimal]] = mapped_column(
+        Numeric(12, 2),
+        nullable=True,
+    )
+    change_due: Mapped[Optional[Decimal]] = mapped_column(
+        Numeric(12, 2),
+        nullable=True,
+    )
+    cash_session_id: Mapped[Optional[int]] = mapped_column(
+        BigInteger,
+        ForeignKey("cash_sessions.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -161,8 +174,8 @@ class SaleItem(Base):
         String(100),
         nullable=True,
     )
-    quantity: Mapped[int] = mapped_column(
-        Integer,
+    quantity: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3),
         nullable=False,
     )
     unit_sale_price_snapshot: Mapped[Decimal] = mapped_column(
@@ -218,6 +231,7 @@ class SaleItem(Base):
     )
 
     __table_args__ = (
+        UniqueConstraint("shop_id", "id", name="uq_sale_items_shop_id_id"),
         CheckConstraint("quantity > 0", name="ck_sale_items_quantity_positive"),
         CheckConstraint("unit_sale_price_snapshot >= 0", name="ck_sale_items_unit_sale_price_positive"),
         CheckConstraint("line_total >= 0", name="ck_sale_items_line_total_positive"),

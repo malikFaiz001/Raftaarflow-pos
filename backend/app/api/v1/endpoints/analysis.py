@@ -27,6 +27,7 @@ async def get_analysis(
     current_cashier: AuthenticatedCashier,
     start_date: Optional[datetime] = Query(default=None, description="Start boundary for reporting period"),
     end_date: Optional[datetime] = Query(default=None, description="End boundary for reporting period"),
+    period: Optional[str] = Query(default=None, description="Preset period: 'today', 'yesterday', 'week', 'month'"),
 ) -> AnalysisResponse:
     if start_date and end_date and start_date > end_date:
         raise HTTPException(
@@ -38,4 +39,5 @@ async def get_analysis(
         shop_id=current_cashier.shop_id,
         start_date=start_date,
         end_date=end_date,
+        period=period,
     )

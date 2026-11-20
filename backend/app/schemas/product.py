@@ -2,8 +2,8 @@
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Optional
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from typing import Optional, Union, Any
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, field_serializer
 
 from app.schemas.common import MoneyAmount
 
@@ -15,8 +15,8 @@ class ProductCreate(BaseModel):
     category_id: Optional[int] = Field(default=None, description="Foreign key to categories.id")
     cost_price: MoneyAmount = Field(default=Decimal("0.00"), description="Cost price (>= 0.00)")
     sale_price: MoneyAmount = Field(default=Decimal("0.00"), description="Sale price (>= 0.00)")
-    stock: int = Field(default=0, ge=0, description="Initial stock level (>= 0)")
-    min_stock: int = Field(default=5, ge=0, description="Low stock threshold alert (>= 0)")
+    stock: Decimal = Field(default=Decimal("0.000"), ge=0, description="Initial stock level (>= 0)")
+    min_stock: Decimal = Field(default=Decimal("5.000"), ge=0, description="Low stock threshold alert (>= 0)")
     unit: str = Field(default="Piece", max_length=50, description="Unit of measurement")
     is_active: bool = Field(default=True, description="Whether the product is active")
 
@@ -58,7 +58,7 @@ class ProductUpdate(BaseModel):
     category_id: Optional[int] = Field(default=None, description="Updated category ID")
     cost_price: Optional[MoneyAmount] = Field(default=None, description="Updated cost price")
     sale_price: Optional[MoneyAmount] = Field(default=None, description="Updated sale price")
-    min_stock: Optional[int] = Field(default=None, ge=0, description="Updated low stock threshold")
+    min_stock: Optional[Decimal] = Field(default=None, ge=0, description="Updated low stock threshold")
     unit: Optional[str] = Field(default=None, max_length=50, description="Updated unit of measurement")
     is_active: Optional[bool] = Field(default=None, description="Updated active/archival status")
     version: Optional[int] = Field(default=None, ge=1, description="Expected product version for optimistic concurrency control")
@@ -109,8 +109,8 @@ class ProductResponse(BaseModel):
     sub_category: Optional[str] = None
     cost_price: Decimal
     sale_price: Decimal
-    stock: int
-    min_stock: int
+    stock: Decimal
+    min_stock: Decimal
     unit: str = "Piece"
     is_active: bool
     version: int
@@ -118,6 +118,18 @@ class ProductResponse(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_serializer("stock", "min_stock", mode="plain")
+    def serialize_stock_quantity(self, v: Any) -> Union[int, float]:
+        if v is None:
+            return 0
+        try:
+            d = Decimal(str(v))
+            if d % 1 == 0:
+                return int(d)
+            return float(d)
+        except Exception:
+            return v
 
     @model_validator(mode="after")
     def populate_hierarchy_and_barcode(self) -> "ProductResponse":

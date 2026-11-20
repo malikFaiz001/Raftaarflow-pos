@@ -23,6 +23,8 @@ class WeeklySales(BaseModel):
 
 
 class AnalysisResponse(BaseModel):
+    gross_sales: Decimal = Field(default=Decimal("0.00"), max_digits=12, decimal_places=2)
+    returns_total: Decimal = Field(default=Decimal("0.00"), max_digits=12, decimal_places=2)
     net_sales: Decimal = Field(..., max_digits=12, decimal_places=2)
     transactions: int
     avg_bill: Decimal = Field(..., max_digits=12, decimal_places=2)
@@ -30,6 +32,8 @@ class AnalysisResponse(BaseModel):
     profit_margin: float
     gross_profit_is_complete: bool
     low_stock_count: int
+    out_of_stock_count: int = 0
+    inventory_valuation: Decimal = Field(default=Decimal("0.00"), max_digits=12, decimal_places=2)
     current_cart_profit: Decimal = Field(default=Decimal("0.00"), max_digits=12, decimal_places=2)
     by_category: List[CategoryShare]
     weekly_sales: List[WeeklySales]

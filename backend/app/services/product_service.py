@@ -1,6 +1,7 @@
 """Service layer for Product catalog operations."""
 
 from datetime import datetime, timezone
+from decimal import Decimal
 import secrets
 import string
 from typing import List, Optional
@@ -93,7 +94,7 @@ class ProductService:
             category_id=data.category_id,
             cost_price=data.cost_price,
             sale_price=data.sale_price,
-            stock=0,
+            stock=Decimal("0.000"),
             min_stock=data.min_stock,
             unit=data.unit,
             is_active=data.is_active,

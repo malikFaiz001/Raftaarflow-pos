@@ -72,3 +72,5 @@ export const generateUUIDv4 = () => {
     'Cryptographically secure random source unavailable: globalThis.crypto.getRandomValues or randomUUID required.'
   );
 };
+
+export const generateUUID = generateUUIDv4;

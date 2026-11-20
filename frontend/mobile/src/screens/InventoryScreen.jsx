@@ -14,16 +14,20 @@ import {
   ScrollView,
   RefreshControl,
   TouchableOpacity,
+  Alert,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { productService, categoryService, formatMoney } from '../services/api';
+import { mapApiError } from '../services/apiError';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import AppHeader from '../components/AppHeader';
 import SkeletonCard from '../components/SkeletonCard';
 import AddCategoryModal from '../components/AddCategoryModal';
+import { SyncStatusBar } from '../components/SyncStatusBar';
+import { ReceiveStockModal } from '../components/ReceiveStockModal';
 
 const getIcon = (category) => {
   switch (category?.toLowerCase()) {
@@ -76,8 +80,14 @@ export default function InventoryScreen() {
       try {
         const data = await categoryService.getCategories();
         setCategories(data);
-      } catch (_) {
-        // Fallback default categories
+      } catch (e) {
+        // Fallback default categories; failure is surfaced in development diagnostics
+        if (typeof __DEV__ !== 'undefined' && __DEV__ && typeof console !== 'undefined') {
+          console.warn(
+            '[Raftaar Flow] Inventory: failed to load categories, using defaults: ' +
+              mapApiError(e).userMessage,
+          );
+        }
         setCategories(['Mobile', 'Pharmacy', 'General']);
       }
     };
@@ -110,6 +120,13 @@ export default function InventoryScreen() {
     }));
   };
 
+  // Receiving Stock Modal state (REC-01..05)
+  const [isReceivingModalOpen, setIsReceivingModalOpen] = useState(false);
+  const [receivingProduct, setReceivingProduct] = useState(null);
+
+  // Active vs Archived Catalog Tab (INV-04)
+  const [catalogTab, setCatalogTab] = useState('active'); // 'active' | 'archived'
+
   // Stock adjustment in-flight tracker
   const [isAdjustingProductId, setIsAdjustingProductId] = useState(null);
 
@@ -124,15 +141,23 @@ export default function InventoryScreen() {
 
   const fetchProducts = useCallback(async () => {
     try {
-      const data = await productService.getProducts({ low_stock: lowStockFilter });
-      setProducts(data);
+      const activeOnly = catalogTab === 'active';
+      const data = await productService.getProducts({
+        low_stock: lowStockFilter,
+        active_only: activeOnly,
+      });
+      // Filter client-side if needed for tab
+      const tabFiltered = activeOnly
+        ? data.filter((p) => p.is_active !== false)
+        : data.filter((p) => p.is_active === false);
+      setProducts(tabFiltered);
     } catch (e) {
-      Toast.show({ type: 'error', text1: 'Connection Error', text2: e.message });
+      Toast.show({ type: 'error', text1: 'Connection Error', text2: mapApiError(e).userMessage });
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [lowStockFilter]);
+  }, [lowStockFilter, catalogTab]);
 
   const fetchCategories = useCallback(async () => {
     try {
@@ -193,7 +218,7 @@ export default function InventoryScreen() {
         prev.map((p) => (p.id === product.id ? { ...p, stock: newStock } : p))
       );
     } catch (e) {
-      Toast.show({ type: 'error', text1: 'Stock Adjustment Failed', text2: e.message });
+      Toast.show({ type: 'error', text1: 'Stock Adjustment Failed', text2: mapApiError(e).userMessage });
     } finally {
       setIsAdjustingProductId(null);
     }
@@ -216,7 +241,7 @@ export default function InventoryScreen() {
       }
       setHasMoreMovements(data.length === MOVEMENTS_LIMIT);
     } catch (e) {
-      Toast.show({ type: 'error', text1: 'Movement History Error', text2: e.message || 'Could not load stock movements' });
+      Toast.show({ type: 'error', text1: 'Movement History Error', text2: mapApiError(e).userMessage });
     } finally {
       setMovementsLoading(false);
     }
@@ -269,7 +294,7 @@ export default function InventoryScreen() {
       fetchCategories();
       Toast.show({ type: 'success', text1: 'Success', text2: 'Product added to inventory!' });
     } catch (e) {
-      Toast.show({ type: 'error', text1: 'Could not add product', text2: e.message });
+      Toast.show({ type: 'error', text1: 'Could not add product', text2: mapApiError(e).userMessage });
     } finally {
       setIsSaving(false);
     }
@@ -317,10 +342,52 @@ export default function InventoryScreen() {
       fetchProducts();
       Toast.show({ type: 'success', text1: 'Success', text2: 'Product updated successfully!' });
     } catch (e) {
-      Toast.show({ type: 'error', text1: 'Update Failed', text2: e.message });
+      Toast.show({ type: 'error', text1: 'Update Failed', text2: mapApiError(e).userMessage });
     } finally {
       setIsUpdating(false);
     }
+  };
+
+  const handleArchiveProduct = (product) => {
+    Alert.alert(
+      'Archive Product',
+      `Are you sure you want to archive "${product.name}"? It will be removed from register checkout.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Archive',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await productService.archiveProduct(product.id);
+              setIsEditModalOpen(false);
+              setEditingProduct(null);
+              fetchProducts();
+              Toast.show({ type: 'success', text1: 'Archived', text2: `${product.name} archived.` });
+            } catch (err) {
+              Toast.show({ type: 'error', text1: 'Error', text2: mapApiError(err).userMessage });
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleRestoreProduct = async (product) => {
+    try {
+      await productService.restoreProduct(product.id);
+      setIsEditModalOpen(false);
+      setEditingProduct(null);
+      fetchProducts();
+      Toast.show({ type: 'success', text1: 'Restored', text2: `${product.name} restored to catalog!` });
+    } catch (err) {
+      Toast.show({ type: 'error', text1: 'Error', text2: mapApiError(err).userMessage });
+    }
+  };
+
+  const openReceiveModal = (product) => {
+    setReceivingProduct(product);
+    setIsReceivingModalOpen(true);
   };
 
   const formatTimestamp = (ts) => {
@@ -402,11 +469,35 @@ export default function InventoryScreen() {
         </TouchableOpacity>
       </View>
 
+      {/* Catalog Tab Selector (Active vs Archived - INV-04) */}
+      <View style={styles.catalogTabRow}>
+        <TouchableOpacity
+          style={[styles.catalogTab, catalogTab === 'active' && styles.catalogTabActive]}
+          onPress={() => setCatalogTab('active')}
+        >
+          <Text style={[styles.catalogTabText, catalogTab === 'active' && styles.catalogTabTextActive]}>
+            Active Catalog ({stats.active})
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.catalogTab, catalogTab === 'archived' && styles.catalogTabActive]}
+          onPress={() => setCatalogTab('archived')}
+        >
+          <Text style={[styles.catalogTabText, catalogTab === 'archived' && styles.catalogTabTextActive]}>
+            Archived Products
+          </Text>
+        </TouchableOpacity>
+      </View>
+
       {/* Section Header & Search */}
       <View style={styles.allProductsHeader}>
-        <Text style={[styles.allProductsTitle, { color: colors.text }]}>All products</Text>
+        <Text style={[styles.allProductsTitle, { color: colors.text }]}>
+          {catalogTab === 'active' ? 'Active products' : 'Archived products'}
+        </Text>
         <Text style={[styles.allProductsSub, { color: colors.textMuted }]}>
-          Adjust quantities as new stock arrives.
+          {catalogTab === 'active'
+            ? 'Adjust quantities as new stock arrives.'
+            : 'Archived products are hidden from the register.'}
         </Text>
       </View>
 
@@ -493,6 +584,18 @@ export default function InventoryScreen() {
             <Text style={{ fontSize: 13 }}>📜</Text>
           </TouchableOpacity>
 
+          {/* Quick Receive Stock Button (REC-01..05) */}
+          <TouchableOpacity
+            style={[
+              styles.historyBtn,
+              { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
+            ]}
+            onPress={() => openReceiveModal(item)}
+            accessibilityLabel={`Receive stock for ${item.name}`}
+          >
+            <Text style={{ fontSize: 13 }}>📥</Text>
+          </TouchableOpacity>
+
           {/* Stepper Stock Adjustment */}
           <View style={[styles.stepper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Pressable
@@ -519,7 +622,8 @@ export default function InventoryScreen() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       {/* Official Top App Header */}
-      <AppHeader subtitle="REGISTER 01" />
+      <AppHeader subtitle="INVENTORY MANAGEMENT" />
+      <SyncStatusBar />
 
       {/* Main List with Skeleton Loading */}
       {loading ? (
@@ -1078,6 +1182,34 @@ export default function InventoryScreen() {
                 <Text style={[styles.submitBtnText, { color: colors.onPrimary }]}>Save Changes</Text>
               )}
             </TouchableOpacity>
+
+            {/* Quick Receive Stock from Edit Modal */}
+            <TouchableOpacity
+              style={[styles.submitBtn, { backgroundColor: '#10B981', marginTop: 10 }]}
+              onPress={() => {
+                setIsEditModalOpen(false);
+                openReceiveModal(editingProduct);
+              }}
+            >
+              <Text style={[styles.submitBtnText, { color: '#FFFFFF' }]}>📥 Receive Stock Batch</Text>
+            </TouchableOpacity>
+
+            {/* Archive or Restore Product (INV-04) */}
+            {editingProduct?.is_active !== false ? (
+              <TouchableOpacity
+                style={[styles.submitBtn, { backgroundColor: '#EF4444', marginTop: 10 }]}
+                onPress={() => handleArchiveProduct(editingProduct)}
+              >
+                <Text style={[styles.submitBtnText, { color: '#FFFFFF' }]}>Archive Product</Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                style={[styles.submitBtn, { backgroundColor: '#059669', marginTop: 10 }]}
+                onPress={() => handleRestoreProduct(editingProduct)}
+              >
+                <Text style={[styles.submitBtnText, { color: '#FFFFFF' }]}>Restore to Catalog</Text>
+              </TouchableOpacity>
+            )}
           </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
@@ -1204,12 +1336,50 @@ export default function InventoryScreen() {
         onSuccess={handleCategoryCreated}
         existingCategories={categories}
       />
+
+      {/* Receive Stock Modal (REC-01..05) */}
+      <ReceiveStockModal
+        visible={isReceivingModalOpen}
+        product={receivingProduct}
+        onClose={() => {
+          setIsReceivingModalOpen(false);
+          setReceivingProduct(null);
+        }}
+        onSuccess={() => fetchProducts()}
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
+  catalogTabRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 14,
+    marginBottom: 6,
+  },
+  catalogTab: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#F8FAFC',
+  },
+  catalogTabActive: {
+    backgroundColor: '#0F172A',
+    borderColor: '#0F172A',
+  },
+  catalogTabText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  catalogTabTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
   appHeader: {
     flexDirection: 'row',
     alignItems: 'center',

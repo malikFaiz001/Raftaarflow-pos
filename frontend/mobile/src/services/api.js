@@ -1,13 +1,19 @@
-// src/services/api.js
+﻿// src/services/api.js
 import axios from 'axios';
 import { storage } from './storage';
 import { API_V1_URL } from '../config/apiConfig';
+import { mapApiError } from './apiError';
 
 export const api = axios.create({
   baseURL: API_V1_URL,
   headers: { 'Content-Type': 'application/json' },
   timeout: 10000,
 });
+
+// No automatic retry plugin is installed. Axios never replays requests after a
+// network failure: GET calls are safe to repeat manually by the user, while
+// POST / PUT / PATCH / DELETE calls are never automatically re-sent (protects
+// idempotency-sensitive operations such as checkout and stock adjustments).
 
 let onUnauthorizedHandler = null;
 let isInvalidatingSession = false;
@@ -39,14 +45,35 @@ export const handleSessionInvalidation = async () => {
   }
 };
 
+// Determine whether a request targets the same host as the configured API base
+// URL. Bearer tokens are only attached to same-host requests so credentials can
+// never leak to an unrelated host (e.g. a misconfigured or mutated base URL).
+const baseUrlString = String(api.defaults.baseURL || '');
+let baseHost = null;
+try {
+  baseHost = baseUrlString ? new URL(baseUrlString).hostname : null;
+} catch (_) {
+  baseHost = null;
+}
+
+const resolveRequestHost = (config) => {
+  try {
+    const target = config.url ? new URL(String(config.url), baseUrlString) : null;
+    return target ? target.hostname : baseHost;
+  } catch (_) {
+    return null;
+  }
+};
+
 // Centralized request interceptor: inject Bearer token for protected routes
 api.interceptors.request.use(
   async (config) => {
     const url = config.url || '';
     // Explicitly exclude public authentication endpoints from Bearer token injection
     const isPublicEndpoint = url.includes('/auth/login');
+    const isSameHost = baseHost && resolveRequestHost(config) === baseHost;
 
-    if (!isPublicEndpoint && !config.headers.Authorization) {
+    if (!isPublicEndpoint && isSameHost && !config.headers.Authorization) {
       const token = await storage.getToken();
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
@@ -61,43 +88,24 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    let message = 'Something went wrong';
     const status = error.response?.status;
-    const reqUrl = error.config?.url || '';
-
-    // Handle network failure without response (offline, timeout, connection refused)
-    if (!error.response) {
-      const targetHost = error.config?.baseURL || api.defaults.baseURL || 'backend server';
-      message = `Cannot connect to server at ${targetHost}. Please ensure the backend is running and verify network/USB configuration.`;
-    }
 
     // Handle 401 Unauthorized session invalidation (strictly exempting /auth/login)
     if (status === 401) {
+      const reqUrl = error.config?.url || '';
       const isLoginRequest = reqUrl.includes('/auth/login');
       if (!isLoginRequest) {
         await handleSessionInvalidation();
       }
     }
 
-    // Parse FastAPI validation errors properly
-    if (error.response?.data?.detail) {
-      if (typeof error.response.data.detail === 'string') {
-        message = error.response.data.detail;
-      } else if (Array.isArray(error.response.data.detail)) {
-        message = error.response.data.detail
-          .map((err) => {
-            const loc = Array.isArray(err.loc) ? err.loc.join('.') : '';
-            return (loc ? loc + ': ' : '') + err.msg;
-          })
-          .join('\n');
-      }
-    } else if (error.message && error.response) {
-      message = error.message;
-    }
+    const mapped = mapApiError(error);
 
-    console.error('API Error:', message);
-    const err = new Error(message);
-    err.status = status;
+    const err = new Error(mapped.userMessage);
+    err.status = mapped.status;
+    err.isNetwork = mapped.isNetwork;
+    err.isTimeout = mapped.isTimeout;
+    err.validationErrors = mapped.validationErrors;
     err.data = error.response?.data;
     return Promise.reject(err);
   }
@@ -205,6 +213,16 @@ export const productService = {
     const { data } = await api.get('/products/' + id + '/movements', { params });
     return data;
   },
+  /** Archive a product (soft-delete / hide from active register). */
+  archiveProduct: async (id) => {
+    const { data } = await api.put('/products/' + id, { is_active: false });
+    return data;
+  },
+  /** Restore an archived product back to active status. */
+  restoreProduct: async (id) => {
+    const { data } = await api.put('/products/' + id, { is_active: true });
+    return data;
+  },
 };
 
 export const checkoutService = {
@@ -224,9 +242,89 @@ export const salesService = {
     const { data } = await api.get('/sales', { params });
     return data;
   },
+  /** Search sales by receipt number (SALES-01, F34). */
+  searchSales: async (saleNumber) => {
+    const { data } = await api.get('/sales', { params: { sale_number: saleNumber } });
+    return data;
+  },
   /** Retrieve itemized sale transaction details. */
   getSaleDetail: async (saleId) => {
     const { data } = await api.get('/sales/' + saleId);
+    return data;
+  },
+};
+
+export const receivingService = {
+  /**
+   * Receive stock batch into inventory with supplier and invoice metadata (REC-01..05).
+   * @param {object} payload - { product_id, quantity, unit_cost_price, supplier_name, invoice_number, notes }
+   */
+  receiveStock: async (payload) => {
+    const { data } = await api.post('/receiving', payload);
+    return data;
+  },
+  /** List receiving records for a product or shop. */
+  listReceiving: async (params = {}) => {
+    const { data } = await api.get('/receiving', { params });
+    return data;
+  },
+};
+
+export const returnService = {
+  /**
+   * Process full or partial return for an existing sale transaction (RET-01..07).
+   * @param {object} payload - { sale_id, idempotency_key, reason, items: [{ sale_item_id, quantity, restock }] }
+   */
+  createReturn: async (payload) => {
+    const { data } = await api.post('/returns', payload);
+    return data;
+  },
+  /** List return records for a sale or shop. */
+  listReturns: async (params = {}) => {
+    const { data } = await api.get('/returns', { params });
+    return data;
+  },
+};
+
+export const cashSessionService = {
+  /** Retrieve current open cash drawer session for the cashier/shop. */
+  getCurrentSession: async () => {
+    const { data } = await api.get('/cash-sessions/current');
+    return data;
+  },
+  /** Open a new cash drawer session with opening float in PKR (CASH-01). */
+  openSession: async (openingFloat, notes = null) => {
+    const { data } = await api.post('/cash-sessions/open', {
+      opening_float: openingFloat,
+      notes,
+    });
+    return data;
+  },
+  /** Record a manual cash movement (PAY_IN or PAY_OUT) with reason (CASH-03). */
+  recordMovement: async (sessionId, movementType, amount, reason) => {
+    const { data } = await api.post(`/cash-sessions/${sessionId}/movements`, {
+      movement_type: movementType,
+      amount,
+      reason,
+    });
+    return data;
+  },
+  /** Close cash session with actual cash count and reconcile discrepancy (CASH-04). */
+  closeSession: async (sessionId, closingCount, notes = null) => {
+    const { data } = await api.post(`/cash-sessions/${sessionId}/close`, {
+      closing_count: closingCount,
+      notes,
+    });
+    return data;
+  },
+  /** Get specific cash session details including movements and totals. */
+  getSessionDetail: async (sessionId) => {
+    const { data } = await api.get(`/cash-sessions/${sessionId}`);
+    return data;
+  },
+  /** List historical cash sessions. */
+  listSessions: async (params = {}) => {
+    const { data } = await api.get('/cash-sessions', { params });
     return data;
   },
 };

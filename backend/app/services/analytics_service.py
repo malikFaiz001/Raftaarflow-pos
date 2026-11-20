@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.product import Product
 from app.models.sale import Sale, SaleItem
+from app.models.sale_return import SaleReturn
 from app.schemas.analysis import AnalysisResponse, CategoryShare, WeeklySales
 from app.services.settings_service import SettingsService
 
@@ -25,6 +26,7 @@ class AnalyticsService:
         shop_id: int,
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
+        period: Optional[str] = None,
     ) -> AnalysisResponse:
         """Calculate real-time business performance analytics for the authenticated shop."""
         # 1. Resolve store timezone
@@ -39,16 +41,28 @@ class AnalyticsService:
 
         # 2. Establish period boundaries
         now_tz = datetime.now(tz)
-        if start_date is None:
-            period_start = datetime(now_tz.year, now_tz.month, 1, 0, 0, 0, tzinfo=tz)
+        if period == "today":
+            period_start = datetime(now_tz.year, now_tz.month, now_tz.day, 0, 0, 0, tzinfo=tz)
+            period_end = datetime(now_tz.year, now_tz.month, now_tz.day, 23, 59, 59, 999999, tzinfo=tz)
+        elif period == "yesterday":
+            yest = now_tz - timedelta(days=1)
+            period_start = datetime(yest.year, yest.month, yest.day, 0, 0, 0, tzinfo=tz)
+            period_end = datetime(yest.year, yest.month, yest.day, 23, 59, 59, 999999, tzinfo=tz)
+        elif period == "week":
+            start_week = now_tz - timedelta(days=now_tz.weekday())
+            period_start = datetime(start_week.year, start_week.month, start_week.day, 0, 0, 0, tzinfo=tz)
+            period_end = datetime(now_tz.year, now_tz.month, now_tz.day, 23, 59, 59, 999999, tzinfo=tz)
         else:
-            period_start = start_date if start_date.tzinfo else start_date.replace(tzinfo=tz)
+            if start_date is None:
+                period_start = datetime(now_tz.year, now_tz.month, 1, 0, 0, 0, tzinfo=tz)
+            else:
+                period_start = start_date if start_date.tzinfo else start_date.replace(tzinfo=tz)
 
-        if end_date is None:
-            last_day = calendar.monthrange(now_tz.year, now_tz.month)[1]
-            period_end = datetime(now_tz.year, now_tz.month, last_day, 23, 59, 59, 999999, tzinfo=tz)
-        else:
-            period_end = end_date if end_date.tzinfo else end_date.replace(tzinfo=tz)
+            if end_date is None:
+                last_day = calendar.monthrange(now_tz.year, now_tz.month)[1]
+                period_end = datetime(now_tz.year, now_tz.month, last_day, 23, 59, 59, 999999, tzinfo=tz)
+            else:
+                period_end = end_date if end_date.tzinfo else end_date.replace(tzinfo=tz)
 
         # 3. Aggregate sales performance metrics in range
         sales_stmt = select(
@@ -63,22 +77,48 @@ class AnalyticsService:
             Sale.status == "completed",
         )
         sales_res = (await self.session.execute(sales_stmt)).one()
-        net_sales = Decimal(str(sales_res[0] or 0))
+        gross_sales = Decimal(str(sales_res[0] or 0))
         transactions = int(sales_res[1] or 0)
         gross_profit = Decimal(str(sales_res[2] or 0))
         has_unknown = bool(sales_res[3])
 
-        avg_bill = (net_sales / transactions).quantize(Decimal("0.01")) if transactions > 0 else Decimal("0.00")
-        profit_margin = float((gross_profit / net_sales) * 100) if net_sales > 0 else 0.0
+        # Returns in range
+        returns_stmt = select(func.coalesce(func.sum(SaleReturn.refund_total), Decimal("0.00"))).where(
+            SaleReturn.shop_id == shop_id,
+            SaleReturn.created_at >= period_start,
+            SaleReturn.created_at <= period_end,
+        )
+        returns_total = Decimal(str((await self.session.execute(returns_stmt)).scalar() or "0.00"))
+
+        net_sales = max(Decimal("0.00"), gross_sales - returns_total)
+        avg_bill = (gross_sales / transactions).quantize(Decimal("0.01")) if transactions > 0 else Decimal("0.00")
+        profit_margin = float((gross_profit / gross_sales) * 100) if gross_sales > 0 else 0.0
         gross_profit_is_complete = not has_unknown
 
-        # 4. Low stock products count
+        # 4. Low stock products count (0 < stock <= min_stock)
         low_stock_stmt = select(func.count(Product.id)).where(
             Product.shop_id == shop_id,
             Product.is_active == True,
             Product.stock <= Product.min_stock,
+            Product.stock > 0,
         )
         low_stock_count = int((await self.session.execute(low_stock_stmt)).scalar() or 0)
+
+        # 5. Out of stock products count (stock <= 0)
+        out_of_stock_stmt = select(func.count(Product.id)).where(
+            Product.shop_id == shop_id,
+            Product.is_active == True,
+            Product.stock <= 0,
+        )
+        out_of_stock_count = int((await self.session.execute(out_of_stock_stmt)).scalar() or 0)
+
+        # 6. Active inventory valuation at cost
+        valuation_stmt = select(func.coalesce(func.sum(Product.stock * Product.cost_price), Decimal("0.00"))).where(
+            Product.shop_id == shop_id,
+            Product.is_active == True,
+            Product.stock > 0,
+        )
+        inventory_valuation = Decimal(str((await self.session.execute(valuation_stmt)).scalar() or "0.00"))
 
         # 5. Sales by Category share
         cat_stmt = (
@@ -161,6 +201,8 @@ class AnalyticsService:
             )
 
         return AnalysisResponse(
+            gross_sales=gross_sales,
+            returns_total=returns_total,
             net_sales=net_sales,
             transactions=transactions,
             avg_bill=avg_bill,
@@ -168,6 +210,8 @@ class AnalyticsService:
             profit_margin=round(profit_margin, 1),
             gross_profit_is_complete=gross_profit_is_complete,
             low_stock_count=low_stock_count,
+            out_of_stock_count=out_of_stock_count,
+            inventory_valuation=inventory_valuation,
             current_cart_profit=Decimal("0.00"),
             by_category=by_category,
             weekly_sales=weekly_sales,

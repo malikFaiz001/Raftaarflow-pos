@@ -49,12 +49,15 @@ class SaleRepository:
         offset: int = 0,
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
+        sale_number: Optional[str] = None,
     ) -> List[Sale]:
         stmt = (
             select(Sale)
             .options(selectinload(Sale.items))
             .where(Sale.shop_id == shop_id)
         )
+        if sale_number is not None and sale_number.strip():
+            stmt = stmt.where(Sale.sale_number.ilike(f"%{sale_number.strip()}%"))
         if start_date is not None:
             stmt = stmt.where(Sale.created_at >= start_date)
         if end_date is not None:

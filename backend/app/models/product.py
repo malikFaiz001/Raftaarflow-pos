@@ -55,17 +55,17 @@ class Product(Base):
         default=Decimal("0.00"),
         server_default=text("0.00"),
     )
-    stock: Mapped[int] = mapped_column(
-        Integer,
+    stock: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3),
         nullable=False,
-        default=0,
-        server_default=text("0"),
+        default=Decimal("0.000"),
+        server_default=text("0.000"),
     )
-    min_stock: Mapped[int] = mapped_column(
-        Integer,
+    min_stock: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3),
         nullable=False,
-        default=5,
-        server_default=text("5"),
+        default=Decimal("5.000"),
+        server_default=text("5.000"),
     )
     unit: Mapped[str] = mapped_column(
         String(50),

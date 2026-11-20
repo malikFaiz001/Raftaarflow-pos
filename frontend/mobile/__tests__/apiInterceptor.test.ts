@@ -74,7 +74,9 @@ describe('API Services & Interceptors', () => {
         },
       };
 
-      await expect(onRejected(mockError)).rejects.toThrow('Invalid credentials');
+      await expect(onRejected(mockError)).rejects.toThrow(
+        'Invalid username or password.',
+      );
     });
   });
 });

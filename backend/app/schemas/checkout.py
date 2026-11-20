@@ -2,9 +2,9 @@
 
 from datetime import datetime
 from decimal import Decimal
-from typing import List, Optional
+from typing import List, Optional, Union, Any
 import uuid
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, field_serializer
 
 from app.schemas.common import MoneyAmount
 
@@ -14,7 +14,7 @@ class CartItemRequest(BaseModel):
 
     product_id: Optional[int] = Field(default=None, description="Catalog product ID (required when is_custom=False)")
     item_name: str = Field(..., min_length=1, max_length=255, description="Item display name")
-    quantity: int = Field(..., ge=1, le=10000, description="Item quantity (1..10000)")
+    quantity: Decimal = Field(..., gt=0, le=10000, description="Item quantity (supports decimals e.g. 0.500 kg)")
     unit_sale_price: MoneyAmount = Field(..., description="Agreed unit selling price (>= 0.00)")
     unit_cost_price: Optional[MoneyAmount] = Field(default=None, description="Unit cost price (for custom items)")
     cost_unknown: bool = Field(default=False, description="Flag indicating cost is unknown (custom items)")
@@ -48,6 +48,9 @@ class CheckoutRequest(BaseModel):
     payment_method: str = Field(default="cash", description="Payment method ('cash')")
     total_amount: Optional[MoneyAmount] = Field(default=None, description="Optional client-calculated total assertion")
     items_count: Optional[int] = Field(default=None, ge=1, description="Optional client-calculated item count assertion")
+    cash_received: Optional[MoneyAmount] = Field(default=None, description="Tendered cash amount")
+    change_due: Optional[MoneyAmount] = Field(default=None, description="Change returned to customer")
+    cash_session_id: Optional[int] = Field(default=None, description="Associated cash drawer session ID")
     items: List[CartItemRequest] = Field(..., min_length=1, max_length=500, description="Itemized cart lines")
 
     @field_validator("idempotency_key")
@@ -78,7 +81,7 @@ class SaleItemResponse(BaseModel):
     item_name: str
     sku_snapshot: Optional[str] = None
     category_name_snapshot: Optional[str] = None
-    quantity: int
+    quantity: Decimal
     unit_sale_price_snapshot: Decimal
     unit_cost_price_snapshot: Optional[Decimal] = None
     cost_unknown: bool
@@ -90,6 +93,18 @@ class SaleItemResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+    @field_serializer("quantity", mode="plain")
+    def serialize_quantity(self, v: Any) -> Union[int, float]:
+        if v is None:
+            return 0
+        try:
+            d = Decimal(str(v))
+            if d % 1 == 0:
+                return int(d)
+            return float(d)
+        except Exception:
+            return v
+
 
 class SaleResponse(BaseModel):
     """Summary of a finalized sale."""
@@ -98,6 +113,9 @@ class SaleResponse(BaseModel):
     sale_number: str
     total_amount: Decimal
     items_count: int
+    cash_received: Optional[Decimal] = None
+    change_due: Optional[Decimal] = None
+    cash_session_id: Optional[int] = None
     status: str
     payment_method: str
     cashier_reference: Optional[str] = None

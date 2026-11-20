@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { categoryService } from '../services/api';
+import { mapApiError } from '../services/apiError';
 import { useTheme } from '../theme/ThemeContext';
 import Toast from 'react-native-toast-message';
 import ConfirmationModal from '../components/ConfirmationModal';
@@ -27,7 +28,7 @@ export default function CategoriesScreen() {
       const data = await categoryService.getCategories();
       setCategories(data);
     } catch (e) {
-      Toast.show({ type: 'error', text1: 'Error', text2: e.message });
+      Toast.show({ type: 'error', text1: 'Error', text2: mapApiError(e).userMessage });
     } finally {
       setLoading(false);
     }
@@ -61,7 +62,7 @@ export default function CategoriesScreen() {
       setModalVisible(false);
       loadCategories();
     } catch (e) {
-      Toast.show({ type: 'error', text1: 'Error', text2: e.message });
+      Toast.show({ type: 'error', text1: 'Error', text2: mapApiError(e).userMessage });
     } finally {
       setIsSaving(false);
     }
@@ -79,7 +80,7 @@ export default function CategoriesScreen() {
       setCategoryPendingDeletion(null);
       loadCategories();
     } catch (e) {
-      Toast.show({ type: 'error', text1: 'Error', text2: e.message });
+      Toast.show({ type: 'error', text1: 'Error', text2: mapApiError(e).userMessage });
     } finally {
       setIsDeleting(false);
     }

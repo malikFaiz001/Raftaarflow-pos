@@ -8,6 +8,7 @@ import Toast from 'react-native-toast-message';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { api, formatMoney } from '../services/api';
+import { mapApiError } from '../services/apiError';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import ThemeSelector from '../components/ThemeSelector';
@@ -68,7 +69,7 @@ export default function ProfileScreen({ navigation }) {
       });
       Toast.show({ type: 'success', text1: 'Success', text2: 'Receipt settings saved successfully!' });
     } catch (e) {
-      Toast.show({ type: 'error', text1: 'Error', text2: 'Could not save settings: ' + e.message });
+      Toast.show({ type: 'error', text1: 'Error', text2: mapApiError(e).userMessage });
     } finally {
       setSaving(false);
     }

@@ -28,13 +28,13 @@ class StockMovementRepository:
         """
         stmt = text("""
             SELECT public.fn_mutate_product_stock(
-                :product_id,
-                :shop_id,
-                :new_stock,
-                :movement_type,
-                :reason,
-                :reference_id,
-                :actor_reference
+                CAST(:product_id AS INT),
+                CAST(:shop_id AS BIGINT),
+                CAST(:new_stock AS NUMERIC(12, 3)),
+                CAST(:movement_type AS VARCHAR),
+                CAST(:reason AS VARCHAR),
+                CAST(:reference_id AS VARCHAR),
+                CAST(:actor_reference AS VARCHAR)
             )
         """)
         res = await self.session.execute(
@@ -61,10 +61,14 @@ class StockMovementRepository:
         product_id: int,
         limit: int = 100,
         offset: int = 0,
+        shop_id: Optional[int] = None,
     ) -> List[StockMovement]:
+        conditions = [StockMovement.product_id == product_id]
+        if shop_id is not None:
+            conditions.append(StockMovement.shop_id == shop_id)
         stmt = (
             select(StockMovement)
-            .where(StockMovement.product_id == product_id)
+            .where(*conditions)
             .order_by(StockMovement.created_at.desc(), StockMovement.id.desc())
             .limit(limit)
             .offset(offset)
@@ -72,7 +76,10 @@ class StockMovementRepository:
         res = await self.session.execute(stmt)
         return list(res.scalars().all())
 
-    async def count_by_product_id(self, product_id: int) -> int:
-        stmt = select(func.count(StockMovement.id)).where(StockMovement.product_id == product_id)
+    async def count_by_product_id(self, product_id: int, shop_id: Optional[int] = None) -> int:
+        conditions = [StockMovement.product_id == product_id]
+        if shop_id is not None:
+            conditions.append(StockMovement.shop_id == shop_id)
+        stmt = select(func.count(StockMovement.id)).where(*conditions)
         res = await self.session.execute(stmt)
         return res.scalar_one() or 0

@@ -49,7 +49,7 @@ def _canonicalize_payload(request: CheckoutRequest) -> str:
             "is_custom": it.is_custom,
             "item_name": it.item_name.strip(),
             "product_id": it.product_id,
-            "quantity": it.quantity,
+            "quantity": f"{Decimal(str(it.quantity)):.3f}",
             "unit_cost_price": cost_str,
             "unit_sale_price": f"{it.unit_sale_price:.2f}",
         }
@@ -141,7 +141,7 @@ class CheckoutService:
                     raise ResourceNotFoundException(f"Catalog product with ID {pid} not found")
 
         # 3. Check archival status and aggregate stock availability
-        requested_stock_by_pid = defaultdict(int)
+        requested_stock_by_pid = defaultdict(Decimal)
         for it in catalog_items:
             product = locked_products[it.product_id]
             if not product.is_active:
@@ -157,7 +157,6 @@ class CheckoutService:
 
         # 4. Perform authoritative server-side financial calculations (AUD-10, MATH-01)
         total_amount = Decimal("0.00")
-        total_items_count = 0
         total_cost = Decimal("0.00")
         has_unknown_costs = False
         sale_items_to_create = []
@@ -165,7 +164,7 @@ class CheckoutService:
         for it in request.items:
             unit_sale = it.unit_sale_price
             qty = it.quantity
-            line_total = round(Decimal(qty) * unit_sale, 2)
+            line_total = round(Decimal(str(qty)) * unit_sale, 2)
 
             if line_total > MAX_NUMERIC_12_2 or line_total < MIN_NUMERIC_12_2:
                 raise ValidationException("Calculated total exceeds maximum supported monetary storage limit")
@@ -177,7 +176,7 @@ class CheckoutService:
                 # Server is strictly authoritative for catalog costs (client cost is ignored)
                 unit_cost = product.cost_price
                 cost_unknown = False
-                line_cost = round(Decimal(qty) * unit_cost, 2)
+                line_cost = round(Decimal(str(qty)) * unit_cost, 2)
                 line_profit = line_total - line_cost
             else:
                 sku_snapshot = None
@@ -191,11 +190,10 @@ class CheckoutService:
                 else:
                     cost_unknown = False
                     unit_cost = it.unit_cost_price if it.unit_cost_price is not None else Decimal("0.00")
-                    line_cost = round(Decimal(qty) * unit_cost, 2)
+                    line_cost = round(Decimal(str(qty)) * unit_cost, 2)
                     line_profit = line_total - line_cost
 
             total_amount += line_total
-            total_items_count += qty
             if not cost_unknown and total_cost is not None:
                 total_cost += line_cost
 
@@ -226,6 +224,13 @@ class CheckoutService:
             total_cost_final = total_cost
             gross_profit_final = total_amount - total_cost
 
+        # Calculate items count safely for both integer and fractional items
+        all_int_qty = all(it.quantity == int(it.quantity) for it in request.items)
+        if all_int_qty:
+            calc_items_count = int(sum(it.quantity for it in request.items))
+        else:
+            calc_items_count = len(request.items)
+
         # 5. Client assertion consistency validation (zero tolerance)
         if request.total_amount is not None:
             if request.total_amount != total_amount:
@@ -233,10 +238,12 @@ class CheckoutService:
                     f"Financial assertion mismatch: client total ({request.total_amount}) does not match server-calculated sum ({total_amount})"
                 )
         if request.items_count is not None:
-            if request.items_count != total_items_count:
+            if request.items_count != calc_items_count and request.items_count != len(request.items):
                 raise ValidationException(
-                    f"Financial assertion mismatch: client items count ({request.items_count}) does not match server-calculated count ({total_items_count})"
+                    f"Financial assertion mismatch: client items count ({request.items_count}) does not match server-calculated count ({calc_items_count})"
                 )
+
+        total_items_count = calc_items_count
 
         # 6. Generate non-truncating sale number (SEQ-01)
         sale_number = await self.sale_repo.next_sale_number()
@@ -257,6 +264,9 @@ class CheckoutService:
             payload_hash=payload_hash,
             cashier_id=cashier.id,
             cashier_reference=cashier_actor,
+            cash_received=request.cash_received,
+            change_due=request.change_due,
+            cash_session_id=request.cash_session_id,
         )
         sale.items.extend(sale_items_to_create)
         created_sale = await self.sale_repo.create(sale)
@@ -285,14 +295,16 @@ class CheckoutService:
         offset: int = 0,
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
+        sale_number: Optional[str] = None,
     ) -> List[SaleResponse]:
-        """List historical sales ordered newest first for current shop with optional date-range filtering."""
+        """List historical sales ordered newest first for current shop with optional date-range or sale number filtering."""
         sales = await self.sale_repo.list_sales(
             shop_id=shop_id,
             limit=limit,
             offset=offset,
             start_date=start_date,
             end_date=end_date,
+            sale_number=sale_number,
         )
         return [SaleResponse.model_validate(s) for s in sales]
 

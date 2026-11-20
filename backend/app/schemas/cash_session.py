@@ -1,0 +1,83 @@
+"""Pydantic schemas for cash drawer sessions and movements."""
+
+from datetime import datetime
+from decimal import Decimal
+from typing import List, Optional
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.schemas.common import MoneyAmount
+
+
+class CashSessionOpenRequest(BaseModel):
+    """Payload to open a daily cash drawer session."""
+
+    opening_float: MoneyAmount = Field(default=Decimal("0.00"), description="Opening cash float amount (>= 0.00)")
+    notes: Optional[str] = Field(default=None, max_length=500, description="Optional opening notes")
+
+
+class CashSessionCloseRequest(BaseModel):
+    """Payload to close an active cash drawer session and count cash."""
+
+    closing_counted_cash: MoneyAmount = Field(..., description="Actual cash physically counted in the drawer (>= 0.00)")
+    notes: Optional[str] = Field(default=None, max_length=500, description="Optional closing notes")
+
+
+class CashMovementRequest(BaseModel):
+    """Payload to record a manual cash intake or pay-out."""
+
+    movement_type: str = Field(..., description="Must be 'PAY_IN' or 'PAY_OUT'")
+    amount: MoneyAmount = Field(..., description="Amount of cash moved (> 0.00)")
+    reason: str = Field(..., min_length=1, max_length=255, description="Explanation for the cash movement")
+    reference_id: Optional[str] = Field(default=None, max_length=64, description="Optional receipt or receipt voucher number")
+
+    @field_validator("movement_type")
+    @classmethod
+    def validate_type(cls, v: str) -> str:
+        upper = v.strip().upper()
+        if upper not in ("PAY_IN", "PAY_OUT"):
+            raise ValueError("movement_type must be either 'PAY_IN' or 'PAY_OUT'")
+        return upper
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, v: str) -> str:
+        trimmed = v.strip()
+        if not trimmed:
+            raise ValueError("reason cannot be empty or whitespace")
+        return trimmed
+
+
+class CashMovementResponse(BaseModel):
+    id: int
+    session_id: int
+    cashier_id: int
+    movement_type: str
+    amount: Decimal
+    reason: str
+    reference_id: Optional[str] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CashSessionResponse(BaseModel):
+    id: int
+    shop_id: int
+    cashier_id: int
+    session_number: str
+    status: str
+    opened_at: datetime
+    closed_at: Optional[datetime] = None
+    opening_float: Decimal
+    closing_counted_cash: Optional[Decimal] = None
+    expected_closing_cash: Optional[Decimal] = None
+    closing_difference: Optional[Decimal] = None
+    notes: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CashSessionDetailResponse(CashSessionResponse):
+    movements: List[CashMovementResponse] = []
+
+    model_config = ConfigDict(from_attributes=True)

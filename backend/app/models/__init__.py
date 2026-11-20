@@ -8,6 +8,10 @@ from app.models.product import Product
 from app.models.sale import Sale, SaleItem
 from app.models.settings import ShopSettings
 from app.models.stock_movement import StockMovement
+from app.models.receiving import ReceivingRecord
+from app.models.cash_session import CashSession, CashMovement
+from app.models.sale_return import SaleReturn, SaleReturnItem
+from app.models.audit_log import AuditLog
 
 __all__ = [
     "Base",
@@ -20,4 +24,10 @@ __all__ = [
     "SaleItem",
     "ShopSettings",
     "StockMovement",
+    "ReceivingRecord",
+    "CashSession",
+    "CashMovement",
+    "SaleReturn",
+    "SaleReturnItem",
+    "AuditLog",
 ]

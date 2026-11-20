@@ -1,6 +1,7 @@
 """SQLAlchemy 2.0 model for stock_movements audit ledger table."""
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Optional
 from sqlalchemy import (
     BigInteger,
@@ -10,6 +11,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
     String,
     func,
     text,
@@ -40,9 +42,9 @@ class StockMovement(Base):
     product_name_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     sku_snapshot: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     movement_type: Mapped[str] = mapped_column(String(32), nullable=False)
-    quantity_delta: Mapped[int] = mapped_column(Integer, nullable=False)
-    previous_stock: Mapped[int] = mapped_column(Integer, nullable=False)
-    new_stock: Mapped[int] = mapped_column(Integer, nullable=False)
+    quantity_delta: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
+    previous_stock: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
+    new_stock: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
     reason: Mapped[str] = mapped_column(String(255), nullable=False)
     reference_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     actor_reference: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
@@ -73,7 +75,8 @@ class StockMovement(Base):
             "OR (movement_type = 'RECEIVING_STOCK' AND quantity_delta > 0) "
             "OR (movement_type = 'COUNT_CORRECTION' AND quantity_delta != 0) "
             "OR (movement_type = 'DAMAGE_OR_LOSS' AND quantity_delta < 0) "
-            "OR (movement_type = 'SALE_DEDUCTION' AND quantity_delta < 0)",
+            "OR (movement_type = 'SALE_DEDUCTION' AND quantity_delta < 0) "
+            "OR (movement_type = 'RETURN_RESTOCK' AND quantity_delta > 0)",
             name="ck_stock_movements_direction",
         ),
         ForeignKeyConstraint(
