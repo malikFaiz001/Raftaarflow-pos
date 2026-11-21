@@ -13,28 +13,54 @@ class CategoryRepository:
         self.session = session
 
     async def get_by_id(self, shop_id: int, category_id: int) -> Optional[Category]:
-        stmt = select(Category).where(Category.id == category_id, Category.shop_id == shop_id)
-        result = await self.session.execute(stmt)
-        return result.scalar_one_or_none()
-
-    async def get_by_name_lower(self, shop_id: int, name: str) -> Optional[Category]:
-        stmt = select(Category).where(
-            Category.shop_id == shop_id,
-            func.lower(func.trim(Category.name)) == func.lower(func.trim(name)),
+        stmt = (
+            select(Category)
+            .where(Category.id == category_id, Category.shop_id == shop_id)
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def list_categories(self, shop_id: int, is_active: Optional[bool] = None) -> List[Category]:
-        stmt = select(Category).where(Category.shop_id == shop_id)
+    async def get_by_name_lower(self, shop_id: int, name: str, parent_id: Optional[int] = None) -> Optional[Category]:
+        stmt = select(Category).where(
+            Category.shop_id == shop_id,
+            func.lower(func.trim(Category.name)) == func.lower(func.trim(name)),
+        )
+        if parent_id is None:
+            stmt = stmt.where(Category.parent_id.is_(None))
+        else:
+            stmt = stmt.where(Category.parent_id == parent_id)
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def list_categories(
+        self,
+        shop_id: int,
+        is_active: Optional[bool] = None,
+        query: Optional[str] = None,
+        parents_only: Optional[bool] = None,
+    ) -> List[Category]:
+        stmt = (
+            select(Category)
+            .where(Category.shop_id == shop_id)
+        )
         if is_active is not None:
             stmt = stmt.where(Category.is_active == is_active)
+        if parents_only is True:
+            stmt = stmt.where(Category.parent_id.is_(None))
+        elif parents_only is False:
+            stmt = stmt.where(Category.parent_id.is_not(None))
+        if query:
+            clean_q = f"%{query.strip()}%"
+            stmt = stmt.where(Category.name.ilike(clean_q))
         stmt = stmt.order_by(Category.name.asc())
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
     async def list_categories_with_counts(
-        self, shop_id: int, is_active: Optional[bool] = None
+        self,
+        shop_id: int,
+        is_active: Optional[bool] = None,
+        query: Optional[str] = None,
     ) -> List[Tuple[Category, int]]:
         stmt = (
             select(Category, func.count(Product.id).label("product_count"))
@@ -50,9 +76,30 @@ class CategoryRepository:
         )
         if is_active is not None:
             stmt = stmt.where(Category.is_active == is_active)
+        if query:
+            clean_q = f"%{query.strip()}%"
+            stmt = stmt.where(Category.name.ilike(clean_q))
         stmt = stmt.group_by(Category.id).order_by(Category.name.asc())
         result = await self.session.execute(stmt)
         return [(row[0], row[1]) for row in result.all()]
+
+    async def get_active_descendant_ids(self, shop_id: int, category_id: int) -> List[int]:
+        """Return IDs of active child subcategories under the given category."""
+        stmt = select(Category.id).where(
+            Category.shop_id == shop_id,
+            Category.parent_id == category_id,
+            Category.is_active == True,
+        )
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def count_children(self, shop_id: int, category_id: int) -> int:
+        stmt = select(func.count(Category.id)).where(
+            Category.parent_id == category_id,
+            Category.shop_id == shop_id,
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one() or 0
 
     async def create(self, category: Category) -> Category:
         self.session.add(category)

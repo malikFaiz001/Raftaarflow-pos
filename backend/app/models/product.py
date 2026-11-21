@@ -18,7 +18,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, foreign
 
 from app.models.base import Base
 
@@ -73,6 +73,35 @@ class Product(Base):
         default="Piece",
         server_default=text("'Piece'"),
     )
+    parent_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("products.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    variant_name: Mapped[Optional[str]] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+    pack_quantity: Mapped[Optional[Decimal]] = mapped_column(
+        Numeric(12, 3),
+        nullable=True,
+        default=None,
+    )
+    brand: Mapped[Optional[str]] = mapped_column(
+        String(100),
+        nullable=True,
+        default=None,
+    )
+    description: Mapped[Optional[str]] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+    has_variants: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("FALSE"),
+    )
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -116,6 +145,20 @@ class Product(Base):
         lazy="selectin",
         overlaps="product,shop",
     )
+    variants = relationship(
+        "Product",
+        back_populates="parent",
+        foreign_keys="[Product.parent_id]",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+    parent = relationship(
+        "Product",
+        back_populates="variants",
+        foreign_keys="[Product.parent_id]",
+        remote_side="[Product.id]",
+        lazy="selectin",
+    )
 
     @property
     def category_name(self) -> Optional[str]:
@@ -139,6 +182,14 @@ class Product(Base):
             name="fk_products_category_shop",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["shop_id", "parent_id"],
+            ["products.shop_id", "products.id"],
+            name="fk_products_parent_shop",
+            ondelete="RESTRICT",
+        ),
+        Index("idx_products_parent_id", "parent_id"),
+        Index("idx_products_shop_parent", "shop_id", "parent_id"),
         Index(
             "uq_products_shop_sku_upper",
             "shop_id",
@@ -149,5 +200,11 @@ class Product(Base):
         Index("idx_products_shop_id", "shop_id"),
         Index("idx_products_category", "category_id"),
         Index("idx_products_active_stock", "is_active", "stock"),
+        Index(
+            "idx_products_shop_brand_lower",
+            "shop_id",
+            text("lower(TRIM(BOTH FROM brand))"),
+            postgresql_where=text("brand IS NOT NULL"),
+        ),
     )
 

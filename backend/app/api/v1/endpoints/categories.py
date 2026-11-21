@@ -4,7 +4,13 @@ from typing import List, Optional
 from fastapi import APIRouter, Query, Response, status
 
 from app.api.deps import AuthenticatedCashier, DBSession
-from app.schemas.category import CategoryCreate, CategoryResponse, CategoryUpdate
+from app.schemas.category import (
+    CategoryCreate,
+    CategoryResolveRequest,
+    CategoryResolveResponse,
+    CategoryResponse,
+    CategoryUpdate,
+)
 from app.services.category_service import CategoryService
 
 router = APIRouter(prefix="/categories", tags=["Categories"])
@@ -14,15 +20,38 @@ router = APIRouter(prefix="/categories", tags=["Categories"])
     "",
     response_model=List[CategoryResponse],
     summary="List Categories",
-    description="Retrieve product categories belonging to the current shop, optionally filtered by active status.",
+    description="Retrieve product categories belonging to the current shop, optionally structured as a tree or filtered by query.",
 )
 async def list_categories(
     session: DBSession,
     current_cashier: AuthenticatedCashier,
     is_active: Optional[bool] = Query(default=None, description="Filter categories by active status"),
+    tree: bool = Query(default=False, description="Return categories as 2-level hierarchy tree (mains with children)"),
+    q: Optional[str] = Query(default=None, description="Case-insensitive substring search (Urdu-safe)"),
 ) -> List[CategoryResponse]:
     service = CategoryService(session)
-    return await service.list_categories(shop_id=current_cashier.shop_id, is_active=is_active)
+    return await service.list_categories(
+        shop_id=current_cashier.shop_id,
+        is_active=is_active,
+        tree=tree,
+        q=q,
+    )
+
+
+@router.post(
+    "/resolve",
+    response_model=CategoryResolveResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Resolve or Create Category Hierarchy",
+    description="Atomic get-or-create of main and optional subcategory scoped to current shop.",
+)
+async def resolve_category(
+    resolve_in: CategoryResolveRequest,
+    session: DBSession,
+    current_cashier: AuthenticatedCashier,
+) -> CategoryResolveResponse:
+    service = CategoryService(session)
+    return await service.resolve_category(shop_id=current_cashier.shop_id, data=resolve_in)
 
 
 @router.post(
@@ -39,6 +68,21 @@ async def create_category(
 ) -> CategoryResponse:
     service = CategoryService(session)
     return await service.create_category(shop_id=current_cashier.shop_id, data=category_in)
+
+
+@router.get(
+    "/{category_id}",
+    response_model=CategoryResponse,
+    summary="Get Category",
+    description="Get a category by ID for the current shop.",
+)
+async def get_category(
+    category_id: int,
+    session: DBSession,
+    current_cashier: AuthenticatedCashier,
+) -> CategoryResponse:
+    service = CategoryService(session)
+    return await service.get_category(shop_id=current_cashier.shop_id, category_id=category_id)
 
 
 @router.put(
@@ -65,7 +109,7 @@ async def update_category(
     "/{category_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete Category",
-    description="Hard delete an empty category. Returns 409 Conflict if products are assigned to it.",
+    description="Hard delete an empty category. Returns 409 Conflict if products or subcategories are assigned to it.",
 )
 async def delete_category(
     category_id: int,

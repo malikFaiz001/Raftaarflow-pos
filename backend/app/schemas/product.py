@@ -1,15 +1,54 @@
-"""Pydantic schemas for Product catalog management."""
+"""Pydantic schemas for Product catalog management with variants and descriptions."""
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Optional, Union, Any
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, field_serializer
+from typing import Any, List, Optional, Union
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
 
 from app.schemas.common import MoneyAmount
 
 
+def validate_description_words(v: Optional[str]) -> Optional[str]:
+    """Validate that product description does not exceed 30 words."""
+    if v is None:
+        return None
+    trimmed = v.strip()
+    if not trimmed:
+        return None
+    words = trimmed.split()
+    if len(words) > 30:
+        raise ValueError(f"Description exceeds 30 words maximum (got {len(words)} words)")
+    return trimmed
+
+
+class VariantCreate(BaseModel):
+    variant_name: str = Field(..., min_length=1, max_length=100, description="Pack size / variant label (e.g. 'Small', '500 ml', '5 kg')")
+    pack_quantity: Optional[Decimal] = Field(default=None, gt=0, description="Independent numeric pack quantity (e.g. 250, 500, 1.5)")
+    sku: Optional[str] = Field(default=None, max_length=100, description="Variant SKU or Barcode")
+    barcode: Optional[str] = Field(default=None, max_length=100, description="Optional barcode alias for SKU")
+    unit: Optional[str] = Field(default=None, max_length=50, description="Unit of measurement inherited from parent product")
+    cost_price: MoneyAmount = Field(default=Decimal("0.00"), description="Variant cost price")
+    sale_price: MoneyAmount = Field(default=Decimal("0.00"), description="Variant selling price")
+    stock: Decimal = Field(default=Decimal("0.000"), ge=0, description="Initial variant stock level")
+    min_stock: Decimal = Field(default=Decimal("5.000"), ge=0, description="Low stock alert threshold")
+    description: Optional[str] = Field(default=None, max_length=255, description="Optional variant description (<= 30 words)")
+    is_active: bool = Field(default=True, description="Whether variant is active")
+
+    @model_validator(mode="after")
+    def populate_sku_from_barcode(self) -> "VariantCreate":
+        if not self.sku and self.barcode:
+            self.sku = self.barcode.strip()
+        return self
+
+    @field_validator("description")
+    @classmethod
+    def check_desc_words(cls, v: Optional[str]) -> Optional[str]:
+        return validate_description_words(v)
+
+
 class ProductCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=255, description="Product display name")
+    brand: Optional[str] = Field(default=None, max_length=100, description="Optional brand name (e.g. 'Kohinoor', 'Nestle')")
     sku: Optional[str] = Field(default=None, max_length=100, description="Product SKU / Barcode (auto-generated if omitted)")
     barcode: Optional[str] = Field(default=None, max_length=100, description="Optional barcode alias for SKU")
     category_id: Optional[int] = Field(default=None, description="Foreign key to categories.id")
@@ -18,7 +57,11 @@ class ProductCreate(BaseModel):
     stock: Decimal = Field(default=Decimal("0.000"), ge=0, description="Initial stock level (>= 0)")
     min_stock: Decimal = Field(default=Decimal("5.000"), ge=0, description="Low stock threshold alert (>= 0)")
     unit: str = Field(default="Piece", max_length=50, description="Unit of measurement")
+    variant_name: Optional[str] = Field(default=None, max_length=100, description="Optional variant name for standalone variant")
+    description: Optional[str] = Field(default=None, max_length=255, description="Short product description (<= 30 words)")
+    has_variants: bool = Field(default=False, description="Whether product has pack size variants")
     is_active: bool = Field(default=True, description="Whether the product is active")
+    variants: Optional[List[VariantCreate]] = Field(default=None, description="Optional list of variants sharing product name")
 
     @model_validator(mode="after")
     def populate_sku_from_barcode(self) -> "ProductCreate":
@@ -33,6 +76,14 @@ class ProductCreate(BaseModel):
         if not trimmed:
             raise ValueError("Product name cannot be empty or blank")
         return trimmed
+
+    @field_validator("brand")
+    @classmethod
+    def validate_brand(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        trimmed = v.strip()
+        return trimmed if trimmed else None
 
     @field_validator("sku")
     @classmethod
@@ -50,16 +101,25 @@ class ProductCreate(BaseModel):
         trimmed = v.strip()
         return trimmed if trimmed else "Piece"
 
+    @field_validator("description")
+    @classmethod
+    def check_desc_words(cls, v: Optional[str]) -> Optional[str]:
+        return validate_description_words(v)
+
 
 class ProductUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=255, description="Updated product name")
+    brand: Optional[str] = Field(default=None, max_length=100, description="Updated brand name")
     sku: Optional[str] = Field(default=None, min_length=1, max_length=100, description="Updated product SKU")
     barcode: Optional[str] = Field(default=None, max_length=100, description="Optional barcode alias for SKU")
     category_id: Optional[int] = Field(default=None, description="Updated category ID")
     cost_price: Optional[MoneyAmount] = Field(default=None, description="Updated cost price")
     sale_price: Optional[MoneyAmount] = Field(default=None, description="Updated sale price")
+    stock: Optional[Decimal] = Field(default=None, ge=0, description="Updated stock level")
     min_stock: Optional[Decimal] = Field(default=None, ge=0, description="Updated low stock threshold")
     unit: Optional[str] = Field(default=None, max_length=50, description="Updated unit of measurement")
+    variant_name: Optional[str] = Field(default=None, max_length=100, description="Updated variant label")
+    description: Optional[str] = Field(default=None, max_length=255, description="Updated description (<= 30 words)")
     is_active: Optional[bool] = Field(default=None, description="Updated active/archival status")
     version: Optional[int] = Field(default=None, ge=1, description="Expected product version for optimistic concurrency control")
 
@@ -79,6 +139,14 @@ class ProductUpdate(BaseModel):
             raise ValueError("Product name cannot be empty or blank")
         return trimmed
 
+    @field_validator("brand")
+    @classmethod
+    def validate_brand(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        trimmed = v.strip()
+        return trimmed if trimmed else None
+
     @field_validator("sku")
     @classmethod
     def validate_sku(cls, v: Optional[str]) -> Optional[str]:
@@ -97,10 +165,16 @@ class ProductUpdate(BaseModel):
         trimmed = v.strip()
         return trimmed if trimmed else "Piece"
 
+    @field_validator("description")
+    @classmethod
+    def check_desc_words(cls, v: Optional[str]) -> Optional[str]:
+        return validate_description_words(v)
 
-class ProductResponse(BaseModel):
+
+class ProductVariantResponse(BaseModel):
     id: int
     name: str
+    brand: Optional[str] = None
     sku: str
     barcode: Optional[str] = None
     category_id: Optional[int] = None
@@ -112,6 +186,11 @@ class ProductResponse(BaseModel):
     stock: Decimal
     min_stock: Decimal
     unit: str = "Piece"
+    parent_id: Optional[int] = None
+    variant_name: Optional[str] = None
+    pack_quantity: Optional[Decimal] = None
+    description: Optional[str] = None
+    has_variants: bool = False
     is_active: bool
     version: int
     created_at: datetime
@@ -131,6 +210,83 @@ class ProductResponse(BaseModel):
         except Exception:
             return v
 
+    @field_serializer("pack_quantity", mode="plain")
+    def serialize_pack_quantity(self, v: Any) -> Optional[Union[int, float]]:
+        if v is None:
+            return None
+        try:
+            d = Decimal(str(v))
+            if d % 1 == 0:
+                return int(d)
+            return float(d)
+        except Exception:
+            return v
+
+    @model_validator(mode="after")
+    def populate_hierarchy_and_barcode(self) -> "ProductVariantResponse":
+        self.barcode = self.sku
+        if self.category_name and " > " in self.category_name:
+            parts = self.category_name.split(" > ", 1)
+            self.main_category = parts[0].strip()
+            self.sub_category = parts[1].strip()
+        elif self.category_name:
+            self.main_category = self.category_name
+            self.sub_category = None
+        return self
+
+
+class ProductResponse(BaseModel):
+    id: int
+    name: str
+    brand: Optional[str] = None
+    sku: str
+    barcode: Optional[str] = None
+    category_id: Optional[int] = None
+    category_name: Optional[str] = None
+    main_category: Optional[str] = None
+    sub_category: Optional[str] = None
+    cost_price: Decimal
+    sale_price: Decimal
+    stock: Decimal
+    min_stock: Decimal
+    unit: str = "Piece"
+    parent_id: Optional[int] = None
+    variant_name: Optional[str] = None
+    pack_quantity: Optional[Decimal] = None
+    description: Optional[str] = None
+    has_variants: bool = False
+    variants: List[ProductVariantResponse] = []
+    is_active: bool
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_serializer("stock", "min_stock", mode="plain")
+    def serialize_stock_quantity(self, v: Any) -> Union[int, float]:
+        if v is None:
+            return 0
+        try:
+            d = Decimal(str(v))
+            if d % 1 == 0:
+                return int(d)
+            return float(d)
+        except Exception:
+            return v
+
+    @field_serializer("pack_quantity", mode="plain")
+    def serialize_pack_quantity(self, v: Any) -> Optional[Union[int, float]]:
+        if v is None:
+            return None
+        try:
+            d = Decimal(str(v))
+            if d % 1 == 0:
+                return int(d)
+            return float(d)
+        except Exception:
+            return v
+
     @model_validator(mode="after")
     def populate_hierarchy_and_barcode(self) -> "ProductResponse":
         self.barcode = self.sku
@@ -142,3 +298,11 @@ class ProductResponse(BaseModel):
             self.main_category = self.category_name
             self.sub_category = None
         return self
+
+
+class PaginatedProductsResponse(BaseModel):
+    items: List[ProductResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
