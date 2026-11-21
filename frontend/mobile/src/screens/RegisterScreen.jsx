@@ -99,7 +99,7 @@ export default function RegisterScreen({ navigation }) {
 
   const loadProducts = useCallback(async () => {
     try {
-      const data = await productService.getProducts();
+      const data = await productService.getProducts({ parents_only: true });
       setProducts(data);
       offlineDb.cacheCatalog(data, categories);
       // Validate active cart against latest catalog
@@ -1115,7 +1115,7 @@ export default function RegisterScreen({ navigation }) {
         visible={!!variantModalProduct}
         product={variantModalProduct}
         onClose={() => setVariantModalProduct(null)}
-        onSelectVariant={(variant, parentProduct) => {
+        onSelectVariant={(variant, parentProduct, qty = 1) => {
           const inheritedUnit = variant.unit || parentProduct.unit || 'Piece';
           const packLabel = variant.pack_quantity
             ? `${variant.pack_quantity} ${inheritedUnit}`
@@ -1126,7 +1126,7 @@ export default function RegisterScreen({ navigation }) {
             category_id: parentProduct.category_id,
             category: parentProduct.category,
           };
-          updateQty(variantItem, 1);
+          updateQty(variantItem, qty);
         }}
       />
 

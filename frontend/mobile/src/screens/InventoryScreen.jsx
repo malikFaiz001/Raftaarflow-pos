@@ -764,9 +764,16 @@ export default function InventoryScreen() {
   );
 
   const renderItem = ({ item }) => {
-    const isLow = item.stock <= (item.min_stock ?? 5);
+    const isLow = !item.has_variants && parseFloat(item.stock || 0) <= (item.min_stock ?? 5);
     const catLabel = item.category_name || item.category || '';
     const unitLabel = item.unit || 'Piece';
+    const totalVariantStock = item.has_variants && Array.isArray(item.variants)
+      ? item.variants.reduce((sum, v) => sum + parseFloat(v.stock || 0), 0)
+      : parseFloat(item.stock || 0);
+
+    const isParentAllOutOfStock = item.has_variants && Array.isArray(item.variants) && item.variants.length > 0 && item.variants.every((v) => parseFloat(v.stock || 0) <= 0);
+    const isParentPartialOutOfStock = item.has_variants && Array.isArray(item.variants) && item.variants.some((v) => parseFloat(v.stock || 0) <= 0) && !isParentAllOutOfStock;
+    const isParentLowStock = item.has_variants && Array.isArray(item.variants) && item.variants.some((v) => parseFloat(v.stock || 0) > 0 && parseFloat(v.stock || 0) <= (v.min_stock ?? 5));
 
     return (
       <View
@@ -784,24 +791,40 @@ export default function InventoryScreen() {
           </View>
           <View style={styles.itemInfo}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <Text style={[styles.itemName, { color: colors.text, flexShrink: 1 }]} numberOfLines={1}>
+              <Text style={[styles.itemName, { color: colors.text, flexShrink: 1 }]} numberOfLines={2}>
                 {item.name}
               </Text>
-              {parseFloat(item.stock || 0) <= 0 ? (
-                <View style={{ backgroundColor: isDark ? '#451A1A' : '#FEE2E2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                  <Text style={{ fontSize: 10, fontWeight: '800', color: '#DC2626' }}>OUT OF STOCK</Text>
-                </View>
-              ) : (isLow && (
-                <View style={{ backgroundColor: isDark ? '#3D1D20' : '#FEF2F2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                  <Text style={{ fontSize: 10, fontWeight: '800', color: colors.danger }}>LOW</Text>
-                </View>
-              ))}
-              {item.has_variants && (
-                <View style={{ backgroundColor: isDark ? '#1E293B' : '#E0F2FE', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                  <Text style={{ fontSize: 10, fontWeight: '800', color: '#0284C7' }}>
-                    {item.variants?.length || 0} SIZES
-                  </Text>
-                </View>
+              {item.has_variants ? (
+                <>
+                  {isParentAllOutOfStock ? (
+                    <View style={{ backgroundColor: isDark ? '#451A1A' : '#FEE2E2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: '#DC2626' }}>OUT OF STOCK</Text>
+                    </View>
+                  ) : isParentPartialOutOfStock ? (
+                    <View style={{ backgroundColor: isDark ? '#451A1A' : '#FEE2E2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: '#DC2626' }}>PARTIAL OUT</Text>
+                    </View>
+                  ) : isParentLowStock ? (
+                    <View style={{ backgroundColor: isDark ? '#3D1D20' : '#FEF2F2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: colors.danger }}>LOW STOCK</Text>
+                    </View>
+                  ) : null}
+                  <View style={{ backgroundColor: isDark ? '#1E293B' : '#E0F2FE', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: '#0284C7' }}>
+                      {item.variants?.length || 0} SIZES
+                    </Text>
+                  </View>
+                </>
+              ) : (
+                parseFloat(item.stock || 0) <= 0 ? (
+                  <View style={{ backgroundColor: isDark ? '#451A1A' : '#FEE2E2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: '#DC2626' }}>OUT OF STOCK</Text>
+                  </View>
+                ) : isLow ? (
+                  <View style={{ backgroundColor: isDark ? '#3D1D20' : '#FEF2F2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: colors.danger }}>LOW</Text>
+                  </View>
+                ) : null
               )}
             </View>
             {item.brand ? (
@@ -813,7 +836,9 @@ export default function InventoryScreen() {
               SKU: {item.sku} {catLabel ? `• ${catLabel}` : ''} {item.description ? `• ${item.description}` : ''}
             </Text>
             <Text style={[styles.itemPrice, { color: colors.textSecondary }]} numberOfLines={1}>
-              Cost {formatMoney(item.cost_price)} • Sale {formatMoney(item.sale_price)} • {item.stock} {unitLabel}
+              {item.has_variants
+                ? `Total Stock: ${totalVariantStock} ${unitLabel}`
+                : `Cost ${formatMoney(item.cost_price)} • Sale ${formatMoney(item.sale_price)} • ${item.stock} ${unitLabel}`}
             </Text>
           </View>
         </View>
@@ -913,31 +938,79 @@ export default function InventoryScreen() {
           <View style={{ backgroundColor: isDark ? '#0F172A' : '#F8FAFC', borderRadius: 8, padding: 8, marginTop: 6, borderWidth: 1, borderColor: colors.border, width: '100%' }}>
             {item.variants.map((v) => {
               const vOutOfStock = parseFloat(v.stock || 0) <= 0;
+              const vLow = !vOutOfStock && parseFloat(v.stock || 0) <= (v.min_stock ?? 5);
               return (
-                <View key={v.id} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-                  <View style={{ flex: 1, paddingRight: 8 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
-                        {v.variant_name || v.name}
+                <View key={v.id} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                    <View style={{ flex: 1, paddingRight: 6 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
+                          {v.variant_name || v.name}
+                        </Text>
+                        {vOutOfStock ? (
+                          <View style={{ backgroundColor: '#FEE2E2', paddingHorizontal: 4, paddingVertical: 1, borderRadius: 4 }}>
+                            <Text style={{ fontSize: 9, fontWeight: '800', color: '#DC2626' }}>OUT OF STOCK</Text>
+                          </View>
+                        ) : vLow ? (
+                          <View style={{ backgroundColor: isDark ? '#3D1D20' : '#FEF2F2', paddingHorizontal: 4, paddingVertical: 1, borderRadius: 4 }}>
+                            <Text style={{ fontSize: 9, fontWeight: '800', color: colors.danger }}>LOW</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>
+                        SKU: {v.sku} • Cost {formatMoney(v.cost_price)} • Sale {formatMoney(v.sale_price)}
                       </Text>
-                      {vOutOfStock && (
-                        <View style={{ backgroundColor: '#FEE2E2', paddingHorizontal: 4, paddingVertical: 1, borderRadius: 4 }}>
-                          <Text style={{ fontSize: 9, fontWeight: '800', color: '#DC2626' }}>OUT OF STOCK</Text>
-                        </View>
-                      )}
+                      {v.description ? (
+                        <Text style={{ fontSize: 10, fontStyle: 'italic', color: colors.textMuted, marginTop: 1 }}>
+                          {v.description}
+                        </Text>
+                      ) : null}
                     </View>
-                    <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 1 }}>
-                      SKU: {v.sku} • Cost {formatMoney(v.cost_price)} • Sale {formatMoney(v.sale_price)}
-                    </Text>
-                    {v.description ? (
-                      <Text style={{ fontSize: 10, fontStyle: 'italic', color: colors.textMuted, marginTop: 1 }}>
-                        {v.description}
+
+                    <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: vOutOfStock ? '#DC2626' : colors.text }}>
+                        {v.stock} {v.unit}
                       </Text>
-                    ) : null}
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        {/* Quick Receive Stock */}
+                        <TouchableOpacity
+                          style={[styles.historyBtn, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', width: 28, height: 28 }]}
+                          onPress={() => openReceiveModal(v)}
+                          accessibilityLabel={`Receive stock for ${v.variant_name}`}
+                        >
+                          <Text style={{ fontSize: 11 }}>📥</Text>
+                        </TouchableOpacity>
+
+                        {/* Movements history */}
+                        <TouchableOpacity
+                          style={[styles.historyBtn, { backgroundColor: colors.surfaceMuted, borderColor: colors.border, width: 28, height: 28 }]}
+                          onPress={() => openMovementsModal(v)}
+                          accessibilityLabel={`View movement history for ${v.variant_name}`}
+                        >
+                          <Text style={{ fontSize: 11 }}>📜</Text>
+                        </TouchableOpacity>
+
+                        {/* Stepper Stock Adjustment */}
+                        <View style={[styles.stepper, { backgroundColor: colors.surface, borderColor: colors.border, height: 28 }]}>
+                          <Pressable
+                            style={[styles.stepBtn, { width: 24, height: 26 }]}
+                            onPress={() => handleStockChange(v, -1)}
+                            disabled={isAdjustingProductId === v.id}
+                          >
+                            <Text style={[styles.stepBtnText, { color: colors.primary, fontSize: 14 }]}>−</Text>
+                          </Pressable>
+                          <Text style={[styles.stepQty, { color: colors.text, minWidth: 20, fontSize: 12 }]}>{v.stock}</Text>
+                          <Pressable
+                            style={[styles.stepBtn, { width: 24, height: 26 }]}
+                            onPress={() => handleStockChange(v, 1)}
+                            disabled={isAdjustingProductId === v.id}
+                          >
+                            <Text style={[styles.stepBtnText, { color: colors.primary, fontSize: 14 }]}>+</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    </View>
                   </View>
-                  <Text style={{ fontSize: 13, fontWeight: '800', color: vOutOfStock ? '#DC2626' : colors.text }}>
-                    {v.stock} {v.unit}
-                  </Text>
                 </View>
               );
             })}
