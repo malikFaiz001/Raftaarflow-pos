@@ -652,7 +652,7 @@ export default function RegisterScreen({ navigation }) {
       {/* Official Top App Header */}
       <AppHeader subtitle="REGISTER 01" />
       <SyncStatusBar />
-      <AnnouncementBar message="Raftaar Flow POS • Offline-first • PKR Currency Active" />
+      <AnnouncementBar message="Raftaar Flow POS · PKR" />
 
       {/* Screen Title & Search Section */}
       <View style={[styles.topSection, { backgroundColor: colors.background }]}>

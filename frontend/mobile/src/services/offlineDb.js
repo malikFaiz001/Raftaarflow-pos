@@ -7,15 +7,28 @@
  * 2. Active cart persistence across app restarts / crashes
  * 3. Outbox synchronization queue with UUIDv4 idempotency keys
  * 4. Sync metadata and connectivity state tracking
+ *
+ * Scoped strictly per-tenant/shop to prevent cross-shop data leaks.
  */
 
 import * as Keychain from 'react-native-keychain';
 import { generateUUIDv4 as generateUUID } from '../utils/uuid';
 
-const SERVICE_CATALOG = 'com.raftaarflow.pos.offline.catalog';
-const SERVICE_CART = 'com.raftaarflow.pos.offline.cart';
-const SERVICE_OUTBOX = 'com.raftaarflow.pos.offline.outbox';
-const SERVICE_METADATA = 'com.raftaarflow.pos.offline.meta';
+export const CATALOG_SCHEMA_VERSION = 2;
+
+let currentShopId = null;
+
+const getCatalogService = (shopId = currentShopId) =>
+  shopId ? `com.raftaarflow.pos.offline.catalog.shop_${shopId}` : 'com.raftaarflow.pos.offline.catalog';
+
+const getCartService = (shopId = currentShopId) =>
+  shopId ? `com.raftaarflow.pos.offline.cart.shop_${shopId}` : 'com.raftaarflow.pos.offline.cart';
+
+const getOutboxService = (shopId = currentShopId) =>
+  shopId ? `com.raftaarflow.pos.offline.outbox.shop_${shopId}` : 'com.raftaarflow.pos.offline.outbox';
+
+const getMetadataService = (shopId = currentShopId) =>
+  shopId ? `com.raftaarflow.pos.offline.meta.shop_${shopId}` : 'com.raftaarflow.pos.offline.meta';
 
 // Fast in-memory cache synchronized with durable storage
 const memoryStore = {
@@ -38,13 +51,11 @@ const persistToStorage = async (serviceName, data) => {
   try {
     if (Keychain && typeof Keychain.setGenericPassword === 'function') {
       const payloadString = JSON.stringify(data);
-      // Split payload if needed or store as username/password
       await Keychain.setGenericPassword('raftaar_pos_data', payloadString, {
         service: serviceName,
       });
     }
   } catch (err) {
-    // Non-fatal warning; in-memory copy ensures continuous app function
     if (__DEV__) {
       console.warn(`[offlineDb] persistToStorage (${serviceName}) error:`, err?.message || err);
     }
@@ -72,27 +83,77 @@ const loadFromStorage = async (serviceName, fallback = null) => {
 
 export const offlineDb = {
   /**
-   * Initialize local offline datastore on application launch
+   * Set active shop ID and initialize storage for this shop
    */
-  async initialize() {
+  async setActiveShop(shopId) {
+    if (currentShopId === shopId && memoryStore.products.length > 0) {
+      return;
+    }
+    currentShopId = shopId;
+    await this.initialize(shopId);
+  },
+
+  /**
+   * Clear in-memory session on cashier sign out to ensure zero cross-tenant catalog leakage
+   */
+  clearSession() {
+    currentShopId = null;
+    memoryStore.products = [];
+    memoryStore.categories = [];
+    memoryStore.cart = [];
+    memoryStore.outbox = [];
+    memoryStore.metadata = {
+      lastSyncTimestamp: null,
+      isOnline: true,
+      syncInProgress: false,
+      lastError: null,
+    };
+  },
+
+  /**
+   * Initialize local offline datastore for the active shop
+   */
+  async initialize(shopId = currentShopId) {
     try {
+      currentShopId = shopId;
       const [savedCatalog, savedCart, savedOutbox, savedMeta] = await Promise.all([
-        loadFromStorage(SERVICE_CATALOG, { products: [], categories: [] }),
-        loadFromStorage(SERVICE_CART, []),
-        loadFromStorage(SERVICE_OUTBOX, []),
-        loadFromStorage(SERVICE_METADATA, null),
+        loadFromStorage(getCatalogService(shopId), { products: [], categories: [] }),
+        loadFromStorage(getCartService(shopId), []),
+        loadFromStorage(getOutboxService(shopId), []),
+        loadFromStorage(getMetadataService(shopId), null),
       ]);
 
       if (savedCatalog && Array.isArray(savedCatalog.products)) {
-        memoryStore.products = savedCatalog.products;
+        const cacheVersion = savedCatalog.version || 1;
+        if (cacheVersion < CATALOG_SCHEMA_VERSION) {
+          // Gracefully migrate legacy v1 cache to v2 schema without crashing
+          memoryStore.products = savedCatalog.products.map((p) => ({
+            ...p,
+            brand: p.brand ?? null,
+            has_variants: p.has_variants ?? false,
+            variants: Array.isArray(p.variants) ? p.variants : [],
+          }));
+        } else {
+          memoryStore.products = savedCatalog.products;
+        }
         memoryStore.categories = savedCatalog.categories || [];
+      } else {
+        memoryStore.products = [];
+        memoryStore.categories = [];
       }
+
       if (Array.isArray(savedCart)) {
         memoryStore.cart = savedCart;
+      } else {
+        memoryStore.cart = [];
       }
+
       if (Array.isArray(savedOutbox)) {
         memoryStore.outbox = savedOutbox;
+      } else {
+        memoryStore.outbox = [];
       }
+
       if (savedMeta) {
         memoryStore.metadata = { ...memoryStore.metadata, ...savedMeta };
       }
@@ -110,7 +171,12 @@ export const offlineDb = {
   async cacheCatalog(products = [], categories = []) {
     memoryStore.products = products;
     memoryStore.categories = categories;
-    await persistToStorage(SERVICE_CATALOG, { products, categories });
+    await persistToStorage(getCatalogService(), {
+      version: CATALOG_SCHEMA_VERSION,
+      updated_at: new Date().toISOString(),
+      products,
+      categories,
+    });
   },
 
   getCachedProducts(activeOnly = true) {
@@ -127,13 +193,32 @@ export const offlineDb = {
   findProductByBarcodeOrSku(code) {
     if (!code) return null;
     const clean = String(code).trim().toLowerCase();
-    return (
-      memoryStore.products.find(
-        (p) =>
-          (p.sku && p.sku.toLowerCase() === clean) ||
-          (p.barcode && p.barcode.toLowerCase() === clean)
-      ) || null
-    );
+    for (const p of memoryStore.products) {
+      if (
+        (p.sku && p.sku.toLowerCase() === clean) ||
+        (p.barcode && p.barcode.toLowerCase() === clean)
+      ) {
+        return p;
+      }
+      if (p.has_variants && Array.isArray(p.variants)) {
+        const vMatch = p.variants.find(
+          (v) =>
+            (v.sku && v.sku.toLowerCase() === clean) ||
+            (v.barcode && v.barcode.toLowerCase() === clean)
+        );
+        if (vMatch) {
+          return {
+            ...vMatch,
+            name: vMatch.name || `${p.name} - ${vMatch.variant_name || ''}`,
+            parent_name: p.name,
+            brand: p.brand || vMatch.brand,
+            category_id: p.category_id,
+            parent_id: p.id,
+          };
+        }
+      }
+    }
+    return null;
   },
 
   searchProducts(query = '', activeOnly = true) {
@@ -144,7 +229,17 @@ export const offlineDb = {
       (p) =>
         (p.name && p.name.toLowerCase().includes(q)) ||
         (p.sku && p.sku.toLowerCase().includes(q)) ||
-        (p.barcode && p.barcode.toLowerCase().includes(q))
+        (p.barcode && p.barcode.toLowerCase().includes(q)) ||
+        (p.brand && p.brand.toLowerCase().includes(q)) ||
+        (p.has_variants &&
+          Array.isArray(p.variants) &&
+          p.variants.some(
+            (v) =>
+              (v.name && v.name.toLowerCase().includes(q)) ||
+              (v.variant_name && v.variant_name.toLowerCase().includes(q)) ||
+              (v.sku && v.sku.toLowerCase().includes(q)) ||
+              (v.brand && v.brand.toLowerCase().includes(q))
+          ))
     );
   },
 
@@ -154,7 +249,7 @@ export const offlineDb = {
 
   async saveCart(cartItems = []) {
     memoryStore.cart = cartItems;
-    await persistToStorage(SERVICE_CART, cartItems);
+    await persistToStorage(getCartService(), cartItems);
   },
 
   getSavedCart() {
@@ -163,7 +258,7 @@ export const offlineDb = {
 
   async clearCart() {
     memoryStore.cart = [];
-    await persistToStorage(SERVICE_CART, []);
+    await persistToStorage(getCartService(), []);
   },
 
   // -------------------------------------------------------------
@@ -174,14 +269,15 @@ export const offlineDb = {
    * Enqueue an offline mutation with client-generated UUIDv4 idempotency key.
    * Types: 'CHECKOUT', 'STOCK_ADJUSTMENT', 'STOCK_RECEIVING', 'RETURN'
    */
-  async enqueueOutbox(actionType, payload) {
+  async enqueueOutbox(actionType, payload = {}) {
+    const idempotencyKey = payload?.idempotency_key || generateUUID();
     const queueItem = {
       queue_id: generateUUID(),
-      idempotency_key: payload.idempotency_key || generateUUID(),
+      idempotency_key: idempotencyKey,
       action_type: actionType,
       payload: {
-        ...payload,
-        idempotency_key: payload.idempotency_key || generateUUID(),
+        ...(payload || {}),
+        idempotency_key: idempotencyKey,
       },
       enqueued_at: new Date().toISOString(),
       retry_count: 0,
@@ -190,7 +286,7 @@ export const offlineDb = {
     };
 
     memoryStore.outbox.push(queueItem);
-    await persistToStorage(SERVICE_OUTBOX, memoryStore.outbox);
+    await persistToStorage(getOutboxService(), memoryStore.outbox);
     return queueItem;
   },
 
@@ -204,7 +300,7 @@ export const offlineDb = {
 
   async markItemSynced(queueId) {
     memoryStore.outbox = memoryStore.outbox.filter((item) => item.queue_id !== queueId);
-    await persistToStorage(SERVICE_OUTBOX, memoryStore.outbox);
+    await persistToStorage(getOutboxService(), memoryStore.outbox);
   },
 
   async markItemFailed(queueId, errorMessage) {
@@ -213,7 +309,7 @@ export const offlineDb = {
       item.status = 'failed';
       item.error_message = errorMessage;
       item.retry_count = (item.retry_count || 0) + 1;
-      await persistToStorage(SERVICE_OUTBOX, memoryStore.outbox);
+      await persistToStorage(getOutboxService(), memoryStore.outbox);
     }
   },
 
@@ -224,7 +320,7 @@ export const offlineDb = {
         item.error_message = null;
       }
     });
-    await persistToStorage(SERVICE_OUTBOX, memoryStore.outbox);
+    await persistToStorage(getOutboxService(), memoryStore.outbox);
   },
 
   // -------------------------------------------------------------
@@ -240,6 +336,6 @@ export const offlineDb = {
 
   async updateMetadata(updates = {}) {
     memoryStore.metadata = { ...memoryStore.metadata, ...updates };
-    await persistToStorage(SERVICE_METADATA, memoryStore.metadata);
+    await persistToStorage(getMetadataService(), memoryStore.metadata);
   },
 };
