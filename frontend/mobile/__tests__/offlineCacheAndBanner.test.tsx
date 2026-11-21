@@ -4,6 +4,23 @@ import { Text } from 'react-native';
 import { offlineDb, CATALOG_SCHEMA_VERSION } from '../src/services/offlineDb';
 import AnnouncementBar from '../src/components/AnnouncementBar';
 import { ThemeProvider } from '../src/theme/ThemeContext';
+jest.mock('../src/theme/ThemeContext', () => ({
+  useTheme: () => ({
+    colors: {
+      primary: '#10A37F',
+      onPrimary: '#FFFFFF',
+      text: '#0F172A',
+      textSecondary: '#64748B',
+      textMuted: '#94A3B8',
+      card: '#FFFFFF',
+      border: '#E2E8F0',
+      surfaceSubtle: '#F8FAFC',
+      surfaceMuted: '#F1F5F9',
+    },
+    isDark: false,
+  }),
+  ThemeProvider: ({ children }: any) => children,
+}));
 
 jest.mock('react-native-keychain', () => {
   const store: Record<string, string> = {};

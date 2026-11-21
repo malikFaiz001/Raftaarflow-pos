@@ -3,6 +3,23 @@ import ReactTestRenderer, { act } from 'react-test-renderer';
 import { Text, TouchableOpacity, View } from 'react-native';
 import VariantSelectionModal from '../src/components/VariantSelectionModal';
 import { ThemeProvider } from '../src/theme/ThemeContext';
+jest.mock('../src/theme/ThemeContext', () => ({
+  useTheme: () => ({
+    colors: {
+      primary: '#10A37F',
+      onPrimary: '#FFFFFF',
+      text: '#0F172A',
+      textSecondary: '#64748B',
+      textMuted: '#94A3B8',
+      card: '#FFFFFF',
+      border: '#E2E8F0',
+      surfaceSubtle: '#F8FAFC',
+      surfaceMuted: '#F1F5F9',
+    },
+    isDark: false,
+  }),
+  ThemeProvider: ({ children }: any) => children,
+}));
 
 describe('Checkpoint 6: Register & Inventory Variant UI & Stepper Tests', () => {
   const sampleProduct = {
@@ -58,6 +75,10 @@ describe('Checkpoint 6: Register & Inventory Variant UI & Stepper Tests', () => 
     const outTexts = outOfStockRow.findAllByType(Text);
     const hasOutBadge = outTexts.some((t) => [].concat(t.props.children).join('').includes('Out of Stock'));
     expect(hasOutBadge).toBe(true);
+
+    act(() => {
+      renderer.unmount();
+    });
   });
 
   it('2. increments quantity with stepper and caps at available stock', () => {
@@ -114,6 +135,10 @@ describe('Checkpoint 6: Register & Inventory Variant UI & Stepper Tests', () => 
       3
     );
     expect(mockClose).toHaveBeenCalled();
+
+    act(() => {
+      renderer.unmount();
+    });
   });
 
   it('3. calculates rolled-up stock status for parent cards accurately', () => {
