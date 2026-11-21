@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Modal,
   View,
@@ -7,12 +7,12 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   StyleSheet,
-  KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { categoryService } from '../services/api';
 import { mapApiError } from '../services/apiError';
+import KeyboardAwareForm from './KeyboardAwareForm';
 
 /**
  * AddCategoryModal: Reusable category creation modal with real-time
@@ -35,6 +35,7 @@ export default function AddCategoryModal({
   const [subCategory, setSubCategory] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const subInputRef = useRef(null);
 
   // Reset form state whenever modal opens or closes
   useEffect(() => {
@@ -134,107 +135,115 @@ export default function AddCategoryModal({
       transparent
       onRequestClose={isSaving ? undefined : onClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={[styles.overlay, { backgroundColor: 'rgba(0, 0, 0, 0.65)' }]}
-      >
+      <View style={[styles.overlay, { backgroundColor: 'rgba(0, 0, 0, 0.65)' }]}>
         <View
           style={[
             styles.card,
             { backgroundColor: cardBg, borderColor: colors.border },
           ]}
         >
-          {/* Header */}
-          <View style={styles.header}>
-            <View>
-              <Text style={[styles.eyebrow, { color: colors.primary }]}>INVENTORY SETUP</Text>
-              <Text style={[styles.title, { color: colors.text }]}>Add New Category</Text>
+          <KeyboardAwareForm
+            contentContainerStyle={{ paddingBottom: 8 }}
+            testID="add-category-form"
+          >
+            {/* Header */}
+            <View style={styles.header}>
+              <View>
+                <Text style={[styles.eyebrow, { color: colors.primary }]}>INVENTORY SETUP</Text>
+                <Text style={[styles.title, { color: colors.text }]}>Add New Category</Text>
+              </View>
+              <TouchableOpacity
+                onPress={onClose}
+                disabled={isSaving}
+                style={[styles.closeBtn, { backgroundColor: closeBtnBg }]}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+              >
+                <Text style={[styles.closeBtnText, { color: colors.textSecondary }]}>✕</Text>
+              </TouchableOpacity>
             </View>
-            <TouchableOpacity
-              onPress={onClose}
-              disabled={isSaving}
-              style={[styles.closeBtn, { backgroundColor: closeBtnBg }]}
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-            >
-              <Text style={[styles.closeBtnText, { color: colors.textSecondary }]}>✕</Text>
-            </TouchableOpacity>
-          </View>
 
-          {/* Inline Error Message */}
-          {errorMsg ? (
-            <View style={[styles.errorBox, { backgroundColor: errorBoxBg }]}>
-              <Text style={styles.errorText}>{errorMsg}</Text>
-            </View>
-          ) : null}
+            {/* Inline Error Message */}
+            {errorMsg ? (
+              <View style={[styles.errorBox, { backgroundColor: errorBoxBg }]}>
+                <Text style={styles.errorText}>{errorMsg}</Text>
+              </View>
+            ) : null}
 
-          {/* Main Category Input */}
-          <Text style={[styles.label, { color: colors.text }]}>Main Category Name *</Text>
-          <TextInput
-            style={[
-              styles.input,
-              { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
-            ]}
-            placeholder="e.g. Beverages, Electronics, Snacks"
-            placeholderTextColor={colors.textSecondary}
-            value={mainCategory}
-            onChangeText={handleMainChange}
-            editable={!isSaving}
-            autoFocus
-          />
-
-          {/* Sub Category Input */}
-          <Text style={[styles.label, { color: colors.text, marginTop: 12 }]}>
-            Sub Category Name <Text style={{ color: colors.textMuted, fontWeight: '400' }}>(Optional)</Text>
-          </Text>
-          <TextInput
-            style={[
-              styles.input,
-              { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
-            ]}
-            placeholder="e.g. Water, Soda, Cables (Optional)"
-            placeholderTextColor={colors.textSecondary}
-            value={subCategory}
-            onChangeText={handleSubChange}
-            editable={!isSaving}
-          />
-
-          {/* Action Buttons */}
-          <View style={styles.actions}>
-            <TouchableOpacity
-              style={[styles.cancelBtn, { backgroundColor: cancelBtnBg }]}
-              onPress={onClose}
-              disabled={isSaving}
-              accessibilityRole="button"
-              accessibilityLabel="Cancel"
-            >
-              <Text style={[styles.cancelBtnText, { color: cancelTextColor }]}>
-                Cancel
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
+            {/* Main Category Input */}
+            <Text style={[styles.label, { color: colors.text }]}>Main Category Name *</Text>
+            <TextInput
               style={[
-                styles.saveBtn,
-                { backgroundColor: colors.primary },
-                isSaving && { opacity: 0.7 },
+                styles.input,
+                { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
               ]}
-              onPress={handleSave}
-              disabled={isSaving}
-              accessibilityRole="button"
-              accessibilityLabel="Save Category"
-            >
-              {isSaving ? (
-                <ActivityIndicator color={colors.onPrimary} size="small" />
-              ) : (
-                <Text style={[styles.saveBtnText, { color: colors.onPrimary }]}>
-                  Save Category
+              placeholder="e.g. Beverages, Electronics, Snacks"
+              placeholderTextColor={colors.textSecondary}
+              value={mainCategory}
+              onChangeText={handleMainChange}
+              editable={!isSaving}
+              autoFocus
+              returnKeyType="next"
+              onSubmitEditing={() => subInputRef.current?.focus()}
+              blurOnSubmit={false}
+            />
+
+            {/* Sub Category Input */}
+            <Text style={[styles.label, { color: colors.text, marginTop: 12 }]}>
+              Sub Category Name <Text style={{ color: colors.textMuted, fontWeight: '400' }}>(Optional)</Text>
+            </Text>
+            <TextInput
+              ref={subInputRef}
+              style={[
+                styles.input,
+                { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
+              ]}
+              placeholder="e.g. Water, Soda, Cables (Optional)"
+              placeholderTextColor={colors.textSecondary}
+              value={subCategory}
+              onChangeText={handleSubChange}
+              editable={!isSaving}
+              returnKeyType="done"
+              onSubmitEditing={handleSave}
+            />
+
+            {/* Action Buttons */}
+            <View style={styles.actions}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, { backgroundColor: cancelBtnBg }]}
+                onPress={onClose}
+                disabled={isSaving}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel"
+              >
+                <Text style={[styles.cancelBtnText, { color: cancelTextColor }]}>
+                  Cancel
                 </Text>
-              )}
-            </TouchableOpacity>
-          </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.saveBtn,
+                  { backgroundColor: colors.primary },
+                  isSaving && { opacity: 0.7 },
+                ]}
+                onPress={handleSave}
+                disabled={isSaving}
+                accessibilityRole="button"
+                accessibilityLabel="Save Category"
+              >
+                {isSaving ? (
+                  <ActivityIndicator color={colors.onPrimary} size="small" />
+                ) : (
+                  <Text style={[styles.saveBtnText, { color: colors.onPrimary }]}>
+                    Save Category
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </KeyboardAwareForm>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }

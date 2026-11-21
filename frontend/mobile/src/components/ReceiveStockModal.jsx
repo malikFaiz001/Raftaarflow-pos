@@ -1,5 +1,5 @@
 // src/components/ReceiveStockModal.jsx
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   Modal,
   View,
@@ -8,10 +8,12 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  Alert,
+  Platform,
 } from 'react-native';
+import Toast from 'react-native-toast-message';
 import { receivingService } from '../services/api';
 import { useTheme } from '../theme/ThemeContext';
+import KeyboardAwareForm from './KeyboardAwareForm';
 
 export const ReceiveStockModal = ({ visible, product, onClose, onSuccess }) => {
   const { colors } = useTheme();
@@ -22,16 +24,20 @@ export const ReceiveStockModal = ({ visible, product, onClose, onSuccess }) => {
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const costRef = useRef(null);
+  const supplierRef = useRef(null);
+  const invoiceRef = useRef(null);
+
   const handleSubmit = async () => {
     const qtyNum = parseFloat(quantity);
     const costNum = parseFloat(unitCost);
 
     if (isNaN(qtyNum) || qtyNum <= 0) {
-      Alert.alert('Validation Error', 'Please enter a valid receiving quantity greater than 0.');
+      Toast.show({ type: 'error', text1: 'Validation Error', text2: 'Please enter a valid receiving quantity greater than 0.' });
       return;
     }
     if (isNaN(costNum) || costNum < 0) {
-      Alert.alert('Validation Error', 'Please enter a valid unit cost price.');
+      Toast.show({ type: 'error', text1: 'Validation Error', text2: 'Please enter a valid unit cost price.' });
       return;
     }
 
@@ -46,12 +52,12 @@ export const ReceiveStockModal = ({ visible, product, onClose, onSuccess }) => {
         notes: notes.trim() || null,
       });
 
-      Alert.alert('Stock Received', `Successfully received ${qtyNum} ${product.unit || 'units'} of ${product.name}.`);
+      Toast.show({ type: 'success', text1: 'Stock Received', text2: `Successfully received ${qtyNum} ${product.unit || 'units'} of ${product.name}.` });
       onSuccess?.();
       handleClose();
     } catch (err) {
       const msg = err?.response?.data?.detail || err?.message || 'Failed to receive stock';
-      Alert.alert('Receiving Error', msg);
+      Toast.show({ type: 'error', text1: 'Receiving Error', text2: msg });
     } finally {
       setLoading(false);
     }
@@ -70,7 +76,7 @@ export const ReceiveStockModal = ({ visible, product, onClose, onSuccess }) => {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
       <View style={styles.overlay}>
-        <View style={[styles.modalBox, { backgroundColor: colors.card || '#FFFFFF' }]}>
+        <View style={[styles.modalBox, { backgroundColor: colors.card || '#FFFFFF', maxHeight: '90%' }]}>
           <Text style={[styles.title, { color: colors.text || '#0F172A' }]}>
             Receive Stock
           </Text>
@@ -78,73 +84,89 @@ export const ReceiveStockModal = ({ visible, product, onClose, onSuccess }) => {
             {product.name} ({product.unit || 'Piece'}) • Current Stock: {product.stock}
           </Text>
 
-          <View style={styles.formGroup}>
-            <Text style={[styles.label, { color: colors.text || '#0F172A' }]}>Quantity Received *</Text>
-            <TextInput
-              style={[styles.input, { borderColor: colors.border || '#CBD5E1', color: colors.text }]}
-              placeholder="e.g. 10 or 2.500"
-              placeholderTextColor="#94A3B8"
-              keyboardType="decimal-pad"
-              value={quantity}
-              onChangeText={setQuantity}
-            />
-          </View>
+          <KeyboardAwareForm contentContainerStyle={{ paddingBottom: 24 }} testID="receive-stock-form">
+            <View style={styles.formGroup}>
+              <Text style={[styles.label, { color: colors.text || '#0F172A' }]}>Quantity Received *</Text>
+              <TextInput
+                style={[styles.input, { borderColor: colors.border || '#CBD5E1', color: colors.text }]}
+                placeholder="e.g. 10 or 2.500"
+                placeholderTextColor="#94A3B8"
+                keyboardType="decimal-pad"
+                value={quantity}
+                onChangeText={setQuantity}
+                returnKeyType="next"
+                onSubmitEditing={() => costRef.current?.focus()}
+                blurOnSubmit={false}
+              />
+            </View>
 
-          <View style={styles.formGroup}>
-            <Text style={[styles.label, { color: colors.text || '#0F172A' }]}>Unit Cost Price (PKR) *</Text>
-            <TextInput
-              style={[styles.input, { borderColor: colors.border || '#CBD5E1', color: colors.text }]}
-              placeholder="e.g. 250.00"
-              placeholderTextColor="#94A3B8"
-              keyboardType="decimal-pad"
-              value={unitCost}
-              onChangeText={setUnitCost}
-            />
-          </View>
+            <View style={styles.formGroup}>
+              <Text style={[styles.label, { color: colors.text || '#0F172A' }]}>Unit Cost Price (PKR) *</Text>
+              <TextInput
+                ref={costRef}
+                style={[styles.input, { borderColor: colors.border || '#CBD5E1', color: colors.text }]}
+                placeholder="e.g. 250.00"
+                placeholderTextColor="#94A3B8"
+                keyboardType="decimal-pad"
+                value={unitCost}
+                onChangeText={setUnitCost}
+                returnKeyType="next"
+                onSubmitEditing={() => supplierRef.current?.focus()}
+                blurOnSubmit={false}
+              />
+            </View>
 
-          <View style={styles.formGroup}>
-            <Text style={[styles.label, { color: colors.text || '#0F172A' }]}>Supplier Name</Text>
-            <TextInput
-              style={[styles.input, { borderColor: colors.border || '#CBD5E1', color: colors.text }]}
-              placeholder="e.g. Metro Cash & Carry"
-              placeholderTextColor="#94A3B8"
-              value={supplierName}
-              onChangeText={setSupplierName}
-            />
-          </View>
+            <View style={styles.formGroup}>
+              <Text style={[styles.label, { color: colors.text || '#0F172A' }]}>Supplier Name</Text>
+              <TextInput
+                ref={supplierRef}
+                style={[styles.input, { borderColor: colors.border || '#CBD5E1', color: colors.text }]}
+                placeholder="e.g. Metro Cash & Carry"
+                placeholderTextColor="#94A3B8"
+                value={supplierName}
+                onChangeText={setSupplierName}
+                returnKeyType="next"
+                onSubmitEditing={() => invoiceRef.current?.focus()}
+                blurOnSubmit={false}
+              />
+            </View>
 
-          <View style={styles.formGroup}>
-            <Text style={[styles.label, { color: colors.text || '#0F172A' }]}>Invoice / Delivery Challan #</Text>
-            <TextInput
-              style={[styles.input, { borderColor: colors.border || '#CBD5E1', color: colors.text }]}
-              placeholder="e.g. INV-2026-99"
-              placeholderTextColor="#94A3B8"
-              value={invoiceNumber}
-              onChangeText={setInvoiceNumber}
-            />
-          </View>
+            <View style={styles.formGroup}>
+              <Text style={[styles.label, { color: colors.text || '#0F172A' }]}>Invoice / Delivery Challan #</Text>
+              <TextInput
+                ref={invoiceRef}
+                style={[styles.input, { borderColor: colors.border || '#CBD5E1', color: colors.text }]}
+                placeholder="e.g. INV-2026-99"
+                placeholderTextColor="#94A3B8"
+                value={invoiceNumber}
+                onChangeText={setInvoiceNumber}
+                returnKeyType="done"
+                onSubmitEditing={handleSubmit}
+              />
+            </View>
 
-          <View style={styles.buttonRow}>
-            <TouchableOpacity
-              style={[styles.btn, styles.cancelBtn]}
-              onPress={handleClose}
-              disabled={loading}
-            >
-              <Text style={styles.cancelBtnText}>Cancel</Text>
-            </TouchableOpacity>
+            <View style={styles.buttonRow}>
+              <TouchableOpacity
+                style={[styles.btn, styles.cancelBtn]}
+                onPress={handleClose}
+                disabled={loading}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.btn, styles.submitBtn]}
-              onPress={handleSubmit}
-              disabled={loading}
-            >
-              {loading ? (
-                <ActivityIndicator color="#FFFFFF" size="small" />
-              ) : (
-                <Text style={styles.submitBtnText}>Receive Stock</Text>
-              )}
-            </TouchableOpacity>
-          </View>
+              <TouchableOpacity
+                style={[styles.btn, styles.submitBtn]}
+                onPress={handleSubmit}
+                disabled={loading}
+              >
+                {loading ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.submitBtnText}>Receive Stock</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </KeyboardAwareForm>
         </View>
       </View>
     </Modal>

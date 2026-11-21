@@ -8,11 +8,12 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  Alert,
-  ScrollView,
+  Platform,
 } from 'react-native';
+import Toast from 'react-native-toast-message';
 import { cashSessionService } from '../services/api';
 import { useTheme } from '../theme/ThemeContext';
+import KeyboardAwareForm from './KeyboardAwareForm';
 
 export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
   const { colors } = useTheme();
@@ -54,20 +55,20 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
   const handleOpenSession = async () => {
     const floatNum = parseFloat(openingFloat);
     if (isNaN(floatNum) || floatNum < 0) {
-      Alert.alert('Invalid Float', 'Please enter a valid opening float (e.g. 1000.00).');
+      Toast.show({ type: 'error', text1: 'Invalid Float', text2: 'Please enter a valid opening float (e.g. 1000.00).' });
       return;
     }
 
     try {
       setLoading(true);
       const session = await cashSessionService.openSession(floatNum.toFixed(2), notes.trim() || null);
-      Alert.alert('Session Opened', `Cash session #${session.id} opened with PKR ${floatNum.toFixed(2)}.`);
+      Toast.show({ type: 'success', text1: 'Session Opened', text2: `Cash session #${session.id} opened with PKR ${floatNum.toFixed(2)}.` });
       setCurrentSession(session);
       setActiveTab('status');
       onSessionUpdated?.(session);
     } catch (err) {
       const msg = err?.response?.data?.detail || err?.message || 'Failed to open cash session';
-      Alert.alert('Error', msg);
+      Toast.show({ type: 'error', text1: 'Error', text2: msg });
     } finally {
       setLoading(false);
     }
@@ -76,11 +77,11 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
   const handleRecordMovement = async () => {
     const amountNum = parseFloat(movementAmount);
     if (isNaN(amountNum) || amountNum <= 0) {
-      Alert.alert('Invalid Amount', 'Please enter an amount greater than 0.');
+      Toast.show({ type: 'error', text1: 'Invalid Amount', text2: 'Please enter an amount greater than 0.' });
       return;
     }
     if (!movementReason.trim()) {
-      Alert.alert('Reason Required', 'Please provide an audit reason for the cash movement.');
+      Toast.show({ type: 'error', text1: 'Reason Required', text2: 'Please provide an audit reason for the cash movement.' });
       return;
     }
 
@@ -92,13 +93,13 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
         amountNum.toFixed(2),
         movementReason.trim()
       );
-      Alert.alert('Success', `Recorded ${movementType} of PKR ${amountNum.toFixed(2)}.`);
+      Toast.show({ type: 'success', text1: 'Success', text2: `Recorded ${movementType} of PKR ${amountNum.toFixed(2)}.` });
       setMovementAmount('');
       setMovementReason('');
       await fetchCurrentSession();
     } catch (err) {
       const msg = err?.response?.data?.detail || err?.message || 'Failed to record movement';
-      Alert.alert('Error', msg);
+      Toast.show({ type: 'error', text1: 'Error', text2: msg });
     } finally {
       setLoading(false);
     }
@@ -107,7 +108,7 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
   const handleCloseSession = async () => {
     const countNum = parseFloat(closingCount);
     if (isNaN(countNum) || countNum < 0) {
-      Alert.alert('Invalid Count', 'Please enter the actual counted cash in the drawer.');
+      Toast.show({ type: 'error', text1: 'Invalid Count', text2: 'Please enter the actual counted cash in the drawer.' });
       return;
     }
 
@@ -126,17 +127,18 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
         diffMsg = `Shortage: -PKR ${Math.abs(diff).toFixed(2)}`;
       }
 
-      Alert.alert(
-        'Session Closed',
-        `Cash drawer closed.\nExpected: PKR ${parseFloat(closed.expected_cash).toFixed(2)}\nActual: PKR ${countNum.toFixed(2)}\n${diffMsg}`
-      );
+      Toast.show({
+        type: 'success',
+        text1: 'Session Closed',
+        text2: `Expected: PKR ${parseFloat(closed.expected_cash).toFixed(2)} | Actual: PKR ${countNum.toFixed(2)} (${diffMsg})`,
+      });
       setCurrentSession(null);
       setActiveTab('open');
       onSessionUpdated?.(null);
       onClose();
     } catch (err) {
       const msg = err?.response?.data?.detail || err?.message || 'Failed to close session';
-      Alert.alert('Error', msg);
+      Toast.show({ type: 'error', text1: 'Error', text2: msg });
     } finally {
       setLoading(false);
     }
@@ -194,7 +196,7 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
             )}
           </View>
 
-          <ScrollView style={styles.contentArea}>
+          <KeyboardAwareForm style={styles.contentArea} testID="cash-drawer-form">
             {loading ? (
               <ActivityIndicator size="large" color="#4F46E5" style={{ marginVertical: 32 }} />
             ) : activeTab === 'status' && currentSession ? (
@@ -343,7 +345,7 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
                 </TouchableOpacity>
               </View>
             )}
-          </ScrollView>
+          </KeyboardAwareForm>
 
           <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
             <Text style={styles.closeBtnText}>Done</Text>
