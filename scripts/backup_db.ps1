@@ -7,10 +7,21 @@ param(
     [int]$DbPort = 5433,
     [string]$DbName = "lumapos",
     [string]$DbUser = "lumapos_admin",
+    [string]$DbPassword = $env:PGPASSWORD,
     [string]$BackupDir = "backups"
 )
 
 $ErrorActionPreference = "Stop"
+
+# Fail fast if password is not available in environment or parameters
+if ([string]::IsNullOrWhiteSpace($DbPassword) -and [string]::IsNullOrWhiteSpace($env:PGPASSWORD)) {
+    Write-Error "ERROR: Database password is not provided. Set `$env:PGPASSWORD or pass -DbPassword parameter before running backup_db.ps1. Refusing to hang on silent password prompt."
+    exit 1
+}
+
+if (-not [string]::IsNullOrWhiteSpace($DbPassword)) {
+    $env:PGPASSWORD = $DbPassword
+}
 
 # Locate PostgreSQL binaries
 $PgDumpPath = "C:\Program Files\PostgreSQL\18\bin\pg_dump.exe"
@@ -40,11 +51,11 @@ Write-Host "Admin User      : $DbUser"
 Write-Host "Target Dump     : $BackupFile"
 
 try {
-    # Execute pg_dump using custom format (-Fc) for atomic compression and flexible restore
-    & $PgDumpPath -h $DbHost -p $DbPort -U $DbUser -d $DbName -Fc -f $BackupFile
-
-    if (-not (Test-Path $BackupFile)) {
-        Write-Error "Backup file was not created."
+    # Execute pg_dump with -w (never prompt for password) and custom format (-Fc)
+    & $PgDumpPath -h $DbHost -p $DbPort -U $DbUser -d $DbName -Fc -w -f $BackupFile
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $BackupFile)) {
+        if (Test-Path $BackupFile) { Remove-Item $BackupFile -Force }
+        Write-Error "pg_dump failed with exit code $LASTEXITCODE."
         exit 1
     }
 
