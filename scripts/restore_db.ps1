@@ -13,6 +13,23 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# CRITICAL SAFETY GUARD: Prevent accidental restore over live/system databases
+if ($TargetDb -notmatch '^[A-Za-z0-9_]+$') {
+    Write-Error "CRITICAL SAFETY VIOLATION: TargetDb '$TargetDb' contains invalid characters. Must match ^[A-Za-z0-9_]+$"
+    exit 1
+}
+
+$lowerTarget = $TargetDb.ToLower()
+if ($lowerTarget -eq "lumapos" -or $lowerTarget -eq "postgres") {
+    Write-Error "CRITICAL SAFETY VIOLATION: TargetDb cannot be '$TargetDb'. Protection of live ('lumapos') and system ('postgres') databases is strictly enforced."
+    exit 1
+}
+
+if ($lowerTarget -notmatch "scratch" -and $lowerTarget -notmatch "test") {
+    Write-Error "CRITICAL SAFETY VIOLATION: TargetDb '$TargetDb' must contain 'scratch' or 'test'. Refusing to operate on non-disposable databases."
+    exit 1
+}
+
 # Locate PostgreSQL binaries
 $PgRestorePath = "C:\Program Files\PostgreSQL\18\bin\pg_restore.exe"
 $PsqlPath = "C:\Program Files\PostgreSQL\18\bin\psql.exe"
