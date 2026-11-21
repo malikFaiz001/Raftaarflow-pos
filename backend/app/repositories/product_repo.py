@@ -88,9 +88,9 @@ class ProductRepository:
 
         if low_stock is not None:
             if low_stock:
-                stmt = stmt.where(Product.stock <= Product.min_stock)
+                stmt = stmt.where(Product.has_variants == False, Product.stock <= Product.min_stock)
             else:
-                stmt = stmt.where(Product.stock > Product.min_stock)
+                stmt = stmt.where(Product.has_variants == False, Product.stock > Product.min_stock)
 
         if brand:
             clean_brand = f"%{brand.strip()}%"
@@ -149,9 +149,9 @@ class ProductRepository:
 
         if low_stock is not None:
             if low_stock:
-                stmt = stmt.where(Product.stock <= Product.min_stock)
+                stmt = stmt.where(Product.has_variants == False, Product.stock <= Product.min_stock)
             else:
-                stmt = stmt.where(Product.stock > Product.min_stock)
+                stmt = stmt.where(Product.has_variants == False, Product.stock > Product.min_stock)
 
         if brand:
             clean_brand = f"%{brand.strip()}%"

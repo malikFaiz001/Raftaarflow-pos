@@ -10,6 +10,8 @@ import {
   ScrollView,
   Modal,
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -26,7 +28,11 @@ import CustomItemModal from '../components/CustomItemModal';
 import EditPricesModal from '../components/EditPricesModal';
 import { SyncStatusBar } from '../components/SyncStatusBar';
 import { CashDrawerModal } from '../components/CashDrawerModal';
+import AnnouncementBar from '../components/AnnouncementBar';
+import VariantSelectionModal from '../components/VariantSelectionModal';
+import ConfirmationModal from '../components/ConfirmationModal';
 import { offlineDb } from '../services/offlineDb';
+import CartStore from '../store/cartStore';
 
 export default function RegisterScreen({ navigation }) {
   const { cashier } = useAuth();
@@ -59,11 +65,13 @@ export default function RegisterScreen({ navigation }) {
   const [showEditModal, setShowEditModal] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [showCashDrawerModal, setShowCashDrawerModal] = useState(false);
+  const [variantModalProduct, setVariantModalProduct] = useState(null);
   const [cashReceived, setCashReceived] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Completed sale confirmation modal
   const [completedSale, setCompletedSale] = useState(null);
+  const [archivedItemConflict, setArchivedItemConflict] = useState(null);
 
   // Restore persistent cart on mount
   useEffect(() => {
@@ -92,6 +100,19 @@ export default function RegisterScreen({ navigation }) {
       const data = await productService.getProducts();
       setProducts(data);
       offlineDb.cacheCatalog(data, categories);
+      // Validate active cart against latest catalog
+      setCart((currentCart) => {
+        if (!currentCart || Object.keys(currentCart).length === 0) return currentCart;
+        const { validatedCart, hasChanges, warnings } = CartStore.validateCartAgainstCatalog(currentCart, data);
+        if (hasChanges && warnings.length > 0) {
+          Toast.show({
+            type: 'info',
+            text1: 'Cart Synchronized',
+            text2: warnings.slice(0, 2).join(' '),
+          });
+        }
+        return validatedCart;
+      });
     } catch (e) {
       const cached = offlineDb.getCachedProducts();
       if (cached && cached.length > 0) {
@@ -168,7 +189,10 @@ export default function RegisterScreen({ navigation }) {
 
   const visibleProducts = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return products.filter((p) => {
+    const filtered = products.filter((p) => {
+      // Parents cannot be sold directly; hide parent cards when has_variants = true
+      if (p.has_variants) return false;
+
       const matchCat =
         category === 'All' ||
         (typeof p.category_id === 'number' && p.category_id === parseInt(category, 10)) ||
@@ -178,6 +202,22 @@ export default function RegisterScreen({ navigation }) {
         p.name.toLowerCase().includes(q) ||
         (p.sku && p.sku.toLowerCase().includes(q));
       return matchCat && matchQuery;
+    });
+
+    // Move out-of-stock items to the bottom (Section 5 requirements)
+    return filtered.sort((a, b) => {
+      const aStock = parseFloat(a.stock || 0);
+      const bStock = parseFloat(b.stock || 0);
+      const aInStock = a.has_variants
+        ? (a.variants && a.variants.some((v) => parseFloat(v.stock || 0) > 0))
+        : aStock > 0;
+      const bInStock = b.has_variants
+        ? (b.variants && b.variants.some((v) => parseFloat(v.stock || 0) > 0))
+        : bStock > 0;
+
+      if (aInStock && !bInStock) return -1;
+      if (!aInStock && bInStock) return 1;
+      return a.name.localeCompare(b.name);
     });
   }, [products, category, query]);
 
@@ -203,25 +243,12 @@ export default function RegisterScreen({ navigation }) {
   const updateQty = (product, delta) => {
     if (idempotencyKey) setIdempotencyKey(null);
     setCart((prev) => {
-      const current = prev[product.id] || {
-        item: product,
-        qty: 0,
-        finalPrice: Number(product.sale_price),
-      };
-      const nextQty = Math.max(0, current.qty + delta);
-
-      if (nextQty === 0) {
-        const next = { ...prev };
-        delete next[product.id];
-        return next;
-      }
-
-      if (nextQty > product.stock) {
-        Toast.show({ type: 'error', text1: 'Stock limit', text2: `Only ${product.stock} available.` });
+      const { nextCart, error } = CartStore.addItem(prev, product, delta);
+      if (error) {
+        Toast.show({ type: 'error', text1: 'Cart Notice', text2: error });
         return prev;
       }
-
-      return { ...prev, [product.id]: { ...current, qty: nextQty } };
+      return nextCart;
     });
   };
 
@@ -241,6 +268,19 @@ export default function RegisterScreen({ navigation }) {
 
   const handleOpenCheckout = () => {
     if (totalItems === 0) return;
+    const { validatedCart, hasChanges, warnings } = CartStore.validateCartAgainstCatalog(cart, products);
+    if (hasChanges) {
+      setCart(validatedCart);
+      if (warnings.length > 0) {
+        Toast.show({
+          type: 'warning',
+          text1: 'Cart Updated',
+          text2: warnings[0],
+        });
+      }
+      const newTotals = CartStore.calculateTotals(validatedCart);
+      if (newTotals.totalItems === 0) return;
+    }
     if (!idempotencyKey) {
       setIdempotencyKey(generateUUIDv4());
     }
@@ -257,7 +297,7 @@ export default function RegisterScreen({ navigation }) {
         setIdempotencyKey(activeKey);
       }
 
-      const itemsPayload = Object.values(cart).map(({ item, qty, finalPrice }) => {
+      const itemsPayload = Object.values(cart).map(({ item, qty, finalPrice, billDescription }) => {
         const isCustom = item.is_custom || String(item.id).startsWith('custom_');
         return {
           product_id: isCustom ? null : parseInt(item.id, 10),
@@ -267,11 +307,20 @@ export default function RegisterScreen({ navigation }) {
           unit_cost_price: null,
           cost_unknown: isCustom,
           is_custom: isCustom,
+          bill_description: billDescription?.trim() || null,
         };
       });
 
       const receivedNum = cashReceived ? parseFloat(cashReceived) : totalPrice;
-      const changeDue = Math.max(0, receivedNum - totalPrice);
+      if (isNaN(receivedNum) || receivedNum < totalPrice) {
+        Toast.show({
+          type: 'error',
+          text1: 'Insufficient Cash Tendered',
+          text2: `Received PKR ${isNaN(receivedNum) ? '0.00' : receivedNum.toFixed(2)} is less than total payable PKR ${totalPrice.toFixed(2)}.`,
+        });
+        return;
+      }
+      const changeDue = receivedNum - totalPrice;
 
       const payload = {
         idempotency_key: activeKey,
@@ -332,6 +381,23 @@ export default function RegisterScreen({ navigation }) {
       // Refresh inventory stock levels
       loadProducts();
     } catch (e) {
+      const rawDetail = e?.response?.data?.detail || e?.data?.detail || e?.message || '';
+      if (rawDetail.includes('is archived and cannot be sold') || e?.response?.status === 409 || e?.status === 409) {
+        if (rawDetail.includes('is archived and cannot be sold')) {
+          let matchingCartItemId = null;
+          for (const [id, cartItem] of Object.entries(cart)) {
+            if (rawDetail.includes(cartItem.item.name) || (cartItem.item.variant_name && rawDetail.includes(cartItem.item.variant_name))) {
+              matchingCartItemId = id;
+              break;
+            }
+          }
+          setArchivedItemConflict({
+            message: rawDetail,
+            itemId: matchingCartItemId,
+          });
+          return;
+        }
+      }
       // Preserve key on error so retry uses identical idempotency key
       Toast.show({ type: 'error', text1: 'Checkout Failed', text2: mapApiError(e).userMessage });
     } finally {
@@ -349,7 +415,13 @@ export default function RegisterScreen({ navigation }) {
         (p.barcode && p.barcode.toLowerCase() === rawCode.toLowerCase())
     );
     if (match) {
-      if (match.stock <= 0) {
+      if (match.has_variants) {
+        Toast.show({
+          type: 'error',
+          text1: 'Variant Required',
+          text2: 'Parent product cannot be sold directly; choose a pack size/variant.',
+        });
+      } else if (match.stock <= 0) {
         Toast.show({ type: 'error', text1: 'Out of Stock', text2: `${match.name} is currently out of stock.` });
       } else {
         updateQty(match, 1);
@@ -406,17 +478,19 @@ export default function RegisterScreen({ navigation }) {
             style={[
               styles.stockBadge,
               {
-                backgroundColor: item.stock <= 5 ? (isDark ? '#3D1D20' : '#FEF2F2') : (isDark ? '#16283C' : '#F1F5F9'),
+                backgroundColor: outOfStock
+                  ? (isDark ? '#451A1A' : '#FEE2E2')
+                  : (item.stock <= 5 ? (isDark ? '#3D1D20' : '#FEF2F2') : (isDark ? '#16283C' : '#F1F5F9')),
               },
             ]}
           >
             <Text
               style={[
                 styles.stockText,
-                { color: item.stock <= 5 ? colors.danger : colors.textMuted },
+                { color: outOfStock ? '#DC2626' : (item.stock <= 5 ? colors.danger : colors.textMuted) },
               ]}
             >
-              {item.stock} IN STOCK
+              {outOfStock ? 'OUT OF STOCK' : (item.has_variants ? `${item.variants?.length || 0} SIZES` : `${item.stock} IN STOCK`)}
             </Text>
           </View>
         </View>
@@ -427,10 +501,32 @@ export default function RegisterScreen({ navigation }) {
 
         <View style={styles.cardBottom}>
           <View style={styles.priceContainer}>
-            <Text style={[styles.priceCurrency, { color: colors.textSecondary }]}>Rs. </Text>
-            <Text style={[styles.priceAmount, { color: colors.text }]}>
-              {Number(item.sale_price).toLocaleString()}
-            </Text>
+            {item.has_variants && item.variants && item.variants.length > 0 ? (
+              (() => {
+                const prices = item.variants
+                  .map((v) => Number(v.sale_price))
+                  .filter((p) => !isNaN(p));
+                const minP = Math.min(...prices);
+                const maxP = Math.max(...prices);
+                return (
+                  <View>
+                    <Text style={[styles.priceAmount, { color: colors.text, fontSize: 13 }]}>
+                      {minP === maxP ? `Rs. ${minP.toLocaleString()}` : `Rs. ${minP.toLocaleString()} – ${maxP.toLocaleString()}`}
+                    </Text>
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: colors.primary, marginTop: 1 }}>
+                      {item.variants.length} PACK SIZES
+                    </Text>
+                  </View>
+                );
+              })()
+            ) : (
+              <>
+                <Text style={[styles.priceCurrency, { color: colors.textSecondary }]}>Rs. </Text>
+                <Text style={[styles.priceAmount, { color: colors.text }]}>
+                  {Number(item.sale_price).toLocaleString()}
+                </Text>
+              </>
+            )}
           </View>
 
           {inCart > 0 ? (
@@ -439,7 +535,16 @@ export default function RegisterScreen({ navigation }) {
                 <Text style={[styles.qtyStepperBtnText, { color: colors.primary }]}>−</Text>
               </TouchableOpacity>
               <Text style={[styles.qtyStepperVal, { color: colors.primary }]}>{inCart}</Text>
-              <TouchableOpacity onPress={() => updateQty(item, 1)} style={styles.qtyStepperBtn}>
+              <TouchableOpacity
+                onPress={() => {
+                  if (item.has_variants && item.variants && item.variants.length > 0) {
+                    setVariantModalProduct(item);
+                  } else {
+                    updateQty(item, 1);
+                  }
+                }}
+                style={styles.qtyStepperBtn}
+              >
                 <Text style={[styles.qtyStepperBtnText, { color: colors.primary }]}>+</Text>
               </TouchableOpacity>
             </View>
@@ -450,7 +555,13 @@ export default function RegisterScreen({ navigation }) {
                 { backgroundColor: colors.primary },
                 outOfStock && { opacity: 0.4 },
               ]}
-              onPress={() => updateQty(item, 1)}
+              onPress={() => {
+                if (item.has_variants && item.variants && item.variants.length > 0) {
+                  setVariantModalProduct(item);
+                } else {
+                  updateQty(item, 1);
+                }
+              }}
               disabled={outOfStock}
               activeOpacity={0.7}
             >
@@ -467,6 +578,7 @@ export default function RegisterScreen({ navigation }) {
       {/* Official Top App Header */}
       <AppHeader subtitle="REGISTER 01" />
       <SyncStatusBar />
+      <AnnouncementBar message="Raftaar Flow POS • Offline-first • PKR Currency Active" />
 
       {/* Screen Title & Search Section */}
       <View style={[styles.topSection, { backgroundColor: colors.background }]}>
@@ -698,7 +810,10 @@ export default function RegisterScreen({ navigation }) {
           if (!isSubmitting) setShowConfirmModal(false);
         }}
       >
-        <View style={[styles.modalBg, { backgroundColor: colors.overlay }]}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[styles.modalBg, { backgroundColor: colors.overlay }]}
+        >
           <View style={[styles.previewSheet, { backgroundColor: colors.card }]}>
             {/* Modal Top Bar */}
             <View style={styles.previewTopBar}>
@@ -736,12 +851,19 @@ export default function RegisterScreen({ navigation }) {
                 <View style={styles.receiptDashedLine} />
 
                 {/* Itemized Cart Lines */}
-                {Object.values(cart).map(({ item, qty, finalPrice }) => (
-                  <View key={item.id} style={styles.receiptFlexRow}>
-                    <Text style={styles.receiptMonoText} numberOfLines={1}>
-                      {qty}× {item.name}
-                    </Text>
-                    <Text style={styles.receiptMonoText}>{formatMoney(qty * finalPrice)}</Text>
+                {Object.values(cart).map(({ item, qty, finalPrice, billDescription }) => (
+                  <View key={item.id} style={{ marginBottom: 4 }}>
+                    <View style={styles.receiptFlexRow}>
+                      <Text style={styles.receiptMonoText} numberOfLines={1}>
+                        {qty}× {item.name} {item.unit ? `(${item.unit})` : ''}
+                      </Text>
+                      <Text style={styles.receiptMonoText}>{formatMoney(qty * finalPrice)}</Text>
+                    </View>
+                    {billDescription ? (
+                      <Text style={[styles.receiptMonoText, { fontSize: 10, fontStyle: 'italic', color: '#64748B' }]}>
+                        ↳ {billDescription}
+                      </Text>
+                    ) : null}
                   </View>
                 ))}
 
@@ -751,6 +873,20 @@ export default function RegisterScreen({ navigation }) {
                 <View style={styles.receiptFlexRow}>
                   <Text style={[styles.receiptMonoText, { fontWeight: '800' }]}>SUBTOTAL</Text>
                   <Text style={[styles.receiptMonoText, { fontWeight: '800' }]}>{formatMoney(totalPrice)}</Text>
+                </View>
+
+                {/* Payment Breakdown on Bill */}
+                <View style={[styles.receiptFlexRow, { marginTop: 4 }]}>
+                  <Text style={styles.receiptMonoText}>CASH RECEIVED</Text>
+                  <Text style={styles.receiptMonoText}>
+                    PKR {(parseFloat(cashReceived) || totalPrice).toFixed(2)}
+                  </Text>
+                </View>
+                <View style={styles.receiptFlexRow}>
+                  <Text style={[styles.receiptMonoText, { fontWeight: '700' }]}>CHANGE RETURNED</Text>
+                  <Text style={[styles.receiptMonoText, { fontWeight: '700' }]}>
+                    PKR {Math.max(0, (parseFloat(cashReceived) || totalPrice) - totalPrice).toFixed(2)}
+                  </Text>
                 </View>
               </View>
 
@@ -796,71 +932,82 @@ export default function RegisterScreen({ navigation }) {
               </View>
 
               {/* Cash Tendered & Change (PKR) */}
-              <View style={[styles.cashCalcBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
-                <Text style={[styles.cashCalcTitle, { color: colors.text }]}>Cash Tendered & Change (PKR)</Text>
-                <View style={styles.cashInputRow}>
-                  <Text style={[styles.cashInputCurrency, { color: colors.textSecondary }]}>Rs. </Text>
-                  <TextInput
-                    style={[styles.cashReceivedInput, { borderColor: colors.border, color: colors.text }]}
-                    placeholder={String(totalPrice)}
-                    placeholderTextColor={colors.textMuted}
-                    keyboardType="numeric"
-                    value={cashReceived}
-                    onChangeText={setCashReceived}
-                  />
-                </View>
+              {(() => {
+                const parsedTender = cashReceived !== '' ? parseFloat(cashReceived) : totalPrice;
+                const isUnderpaid = cashReceived !== '' && (isNaN(parsedTender) || parsedTender < totalPrice);
+                const shortage = isUnderpaid ? totalPrice - (isNaN(parsedTender) ? 0 : parsedTender) : 0;
+                const changeAmount = !isUnderpaid && !isNaN(parsedTender) ? parsedTender - totalPrice : 0;
 
-                {/* Quick denomination chips */}
-                <View style={styles.quickChipsRow}>
-                  {[
-                    { label: 'Exact', val: totalPrice },
-                    { label: '+50', val: totalPrice + 50 },
-                    { label: '+100', val: totalPrice + 100 },
-                    { label: '+500', val: Math.ceil(totalPrice / 500) * 500 },
-                    { label: '+1000', val: Math.ceil(totalPrice / 1000) * 1000 },
-                  ].map((chip, idx) => (
+                return (
+                  <View style={[styles.cashCalcBox, { backgroundColor: colors.surfaceSubtle, borderColor: isUnderpaid ? '#EF4444' : colors.border }]}>
+                    <Text style={[styles.cashCalcTitle, { color: colors.text }]}>Cash Tendered & Change (PKR)</Text>
+                    <View style={styles.cashInputRow}>
+                      <Text style={[styles.cashInputCurrency, { color: colors.textSecondary }]}>Rs. </Text>
+                      <TextInput
+                        style={[
+                          styles.cashReceivedInput,
+                          {
+                            borderColor: isUnderpaid ? '#EF4444' : colors.border,
+                            color: colors.text,
+                            backgroundColor: isUnderpaid ? (isDark ? '#3B1A1A' : '#FEF2F2') : undefined,
+                          },
+                        ]}
+                        placeholder={String(totalPrice)}
+                        placeholderTextColor={colors.textMuted}
+                        keyboardType="numeric"
+                        selectTextOnFocus={true}
+                        value={cashReceived}
+                        onChangeText={setCashReceived}
+                      />
+                    </View>
+
+                    {isUnderpaid ? (
+                      <View style={{ marginTop: 6, paddingVertical: 4, paddingHorizontal: 8, backgroundColor: isDark ? '#451A1A' : '#FEE2E2', borderRadius: 6 }}>
+                        <Text style={{ color: '#DC2626', fontSize: 13, fontWeight: '700' }}>
+                          ⚠️ Insufficient Cash: Short by PKR {shortage.toFixed(2)}
+                        </Text>
+                      </View>
+                    ) : (
+                      /* Change Due Row */
+                      <View style={styles.changeDueRow}>
+                        <Text style={[styles.changeDueLabel, { color: colors.textSecondary }]}>Change Due:</Text>
+                        <Text style={[styles.changeDueValue, { color: '#059669' }]}>
+                          PKR {changeAmount.toFixed(2)}
+                        </Text>
+                      </View>
+                    )}
+
+                    {/* Primary Emerald Print Bill CTA */}
                     <TouchableOpacity
-                      key={idx}
-                      style={[styles.quickChip, { borderColor: colors.border }]}
-                      onPress={() => setCashReceived(String(chip.val))}
+                      style={[
+                        styles.printBillBtn,
+                        {
+                          backgroundColor: isUnderpaid ? '#94A3B8' : colors.primary,
+                          marginTop: 14,
+                        },
+                        (isSubmitting || isUnderpaid) && { opacity: 0.7 },
+                      ]}
+                      onPress={executeCheckout}
+                      disabled={isSubmitting || isUnderpaid}
+                      activeOpacity={0.8}
                     >
-                      <Text style={[styles.quickChipText, { color: colors.primary }]}>{chip.label}</Text>
+                      {isSubmitting ? (
+                        <ActivityIndicator color={colors.onPrimary} />
+                      ) : (
+                        <View style={styles.printBtnContent}>
+                          <Text style={{ fontSize: 18, marginRight: 8, color: colors.onPrimary }}>{isUnderpaid ? '⚠️' : '🖨️'}</Text>
+                          <Text style={[styles.printBtnText, { color: colors.onPrimary }]}>
+                            {isUnderpaid ? 'Insufficient Cash Tender' : 'Print Bill'}
+                          </Text>
+                        </View>
+                      )}
                     </TouchableOpacity>
-                  ))}
-                </View>
-
-                {/* Change Due Row */}
-                <View style={styles.changeDueRow}>
-                  <Text style={[styles.changeDueLabel, { color: colors.textSecondary }]}>Change Due:</Text>
-                  <Text style={[styles.changeDueValue, { color: '#059669' }]}>
-                    PKR {Math.max(0, (parseFloat(cashReceived) || totalPrice) - totalPrice).toFixed(2)}
-                  </Text>
-                </View>
-              </View>
-
-              {/* Primary Emerald Print Bill CTA */}
-              <TouchableOpacity
-                style={[
-                  styles.printBillBtn,
-                  { backgroundColor: colors.primary },
-                  isSubmitting && { opacity: 0.7 },
-                ]}
-                onPress={executeCheckout}
-                disabled={isSubmitting}
-                activeOpacity={0.8}
-              >
-                {isSubmitting ? (
-                  <ActivityIndicator color={colors.onPrimary} />
-                ) : (
-                  <View style={styles.printBtnContent}>
-                    <Text style={{ fontSize: 18, marginRight: 8, color: colors.onPrimary }}>🖨️</Text>
-                    <Text style={[styles.printBtnText, { color: colors.onPrimary }]}>Print Bill</Text>
                   </View>
-                )}
-              </TouchableOpacity>
+                );
+              })()}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Completed Sale Receipt Modal */}
@@ -930,6 +1077,59 @@ export default function RegisterScreen({ navigation }) {
       <CashDrawerModal
         visible={showCashDrawerModal}
         onClose={() => setShowCashDrawerModal(false)}
+      />
+
+      {/* Variant Selection Modal */}
+      <VariantSelectionModal
+        visible={!!variantModalProduct}
+        product={variantModalProduct}
+        onClose={() => setVariantModalProduct(null)}
+        onSelectVariant={(variant, parentProduct) => {
+          const inheritedUnit = variant.unit || parentProduct.unit || 'Piece';
+          const packLabel = variant.pack_quantity
+            ? `${variant.pack_quantity} ${inheritedUnit}`
+            : (variant.variant_name || inheritedUnit);
+          const variantItem = {
+            ...variant,
+            name: `${parentProduct.name} — ${packLabel}`,
+            category_id: parentProduct.category_id,
+            category: parentProduct.category,
+          };
+          updateQty(variantItem, 1);
+        }}
+      />
+
+      {/* Archived Product Conflict Modal (Graceful handling of 409 stale cart items) */}
+      <ConfirmationModal
+        visible={!!archivedItemConflict}
+        title="Unavailable Product"
+        message={`${archivedItemConflict?.message || 'A product in your cart has been archived and cannot be sold.'}\n\nWould you like to remove this item from your cart? Other items will be preserved.`}
+        confirmLabel="Remove Unavailable Item"
+        cancelLabel="Keep Cart & Close"
+        variant="destructive"
+        onConfirm={() => {
+          if (archivedItemConflict?.itemId) {
+            setCart((prev) => {
+              const next = { ...prev };
+              delete next[archivedItemConflict.itemId];
+              return next;
+            });
+            setIdempotencyKey(null);
+          }
+          setArchivedItemConflict(null);
+          setShowConfirmModal(false);
+          loadProducts();
+          Toast.show({
+            type: 'info',
+            text1: 'Item Removed',
+            text2: 'Unavailable item was removed from cart.',
+          });
+        }}
+        onCancel={() => {
+          setArchivedItemConflict(null);
+          setShowConfirmModal(false);
+          loadProducts();
+        }}
       />
     </SafeAreaView>
   );

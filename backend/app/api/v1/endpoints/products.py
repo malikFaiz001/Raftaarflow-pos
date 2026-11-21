@@ -220,6 +220,12 @@ async def patch_product(
     summary="Adjust Product Stock Level",
     description="Inventory stepper adjustment scoped to current shop product.",
 )
+@router.post(
+    "/{product_id}/stock/adjust",
+    response_model=StockAdjustmentResponse,
+    summary="Adjust Product Stock Level (Alias)",
+    description="Inventory stepper adjustment scoped to current shop product.",
+)
 async def adjust_product_stock(
     product_id: int,
     adjustment: StockAdjustmentRequest,
