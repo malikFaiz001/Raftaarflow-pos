@@ -41,6 +41,50 @@ if not admin_url:
         "is prohibited because runtime roles lack schema creation privileges."
     )
 
+from urllib.parse import urlparse
+u = urlparse(admin_url)
+sanitized_host = u.hostname or "localhost"
+sanitized_port = u.port or 5432
+sanitized_db = (u.path or "").lstrip("/")
+
+print(f"[ALEMBIC TARGET GUARD] Migration target database: '{sanitized_db}' on {sanitized_host}:{sanitized_port}")
+
+# Guard: Refuses to run unless ALEMBIC_DB_URL is set explicitly or --confirm-db <name> matches
+has_explicit_alembic_url = bool(os.environ.get("ALEMBIC_DB_URL"))
+confirmed_name = None
+
+for idx, arg in enumerate(sys.argv):
+    if arg == "--confirm-db" and idx + 1 < len(sys.argv):
+        confirmed_name = sys.argv[idx + 1]
+    elif arg.startswith("--confirm-db="):
+        confirmed_name = arg.split("=", 1)[1]
+
+if not confirmed_name:
+    try:
+        x_args = context.get_x_argument(as_dictionary=True)
+        if x_args and "confirm_db" in x_args:
+            confirmed_name = x_args["confirm_db"]
+    except Exception:
+        pass
+
+if not confirmed_name:
+    confirmed_name = os.environ.get("CONFIRM_DB")
+
+is_test_env = "pytest" in sys.modules or "test" in sanitized_db.lower()
+
+if not has_explicit_alembic_url:
+    if confirmed_name:
+        if confirmed_name.lower() != sanitized_db.lower():
+            raise ValueError(
+                f"[ALEMBIC TARGET GUARD VIOLATION] Target confirmation mismatch: "
+                f"--confirm-db specified '{confirmed_name}', but target database is '{sanitized_db}'."
+            )
+    elif not is_test_env:
+        raise ValueError(
+            f"[ALEMBIC TARGET GUARD VIOLATION] Target database '{sanitized_db}' requires explicit confirmation. "
+            f"Pass --confirm-db {sanitized_db} (or -x confirm_db={sanitized_db}) or set ALEMBIC_DB_URL explicitly."
+        )
+
 migration_url = admin_url
 config.set_main_option("sqlalchemy.url", migration_url)
 
