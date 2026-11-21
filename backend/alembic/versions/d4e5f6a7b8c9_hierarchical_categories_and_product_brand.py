@@ -204,13 +204,32 @@ def upgrade() -> None:
         ON products (shop_id, lower(trim(brand)))
         WHERE brand IS NOT NULL;
     """))
-    # Under ADR-0004, lumapos_app has column-level UPDATE on products. Grant UPDATE on the new 'brand' column.
-    op.execute(text("GRANT UPDATE (brand) ON public.products TO lumapos_app;"))
+    # Under ADR-0004, lumapos_app has column-level UPDATE on products (stock is protected).
+    # Grant UPDATE on new/variant columns to lumapos_app so variant editing and family conversion succeed.
+    op.execute(text("""
+        GRANT UPDATE (
+            brand,
+            has_variants,
+            parent_id,
+            variant_name,
+            description,
+            pack_quantity
+        ) ON public.products TO lumapos_app;
+    """))
 
 
 def downgrade() -> None:
-    # 1. Drop products.brand index and column
-    op.execute(text("REVOKE UPDATE (brand) ON public.products FROM lumapos_app;"))
+    # 1. Revoke column UPDATE permissions and drop products.brand
+    op.execute(text("""
+        REVOKE UPDATE (
+            brand,
+            has_variants,
+            parent_id,
+            variant_name,
+            description,
+            pack_quantity
+        ) ON public.products FROM lumapos_app;
+    """))
     op.execute(text("DROP INDEX IF EXISTS idx_products_shop_brand_lower;"))
     op.drop_column('products', 'brand')
 

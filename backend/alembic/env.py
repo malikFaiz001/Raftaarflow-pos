@@ -30,7 +30,10 @@ if config.config_file_name is not None:
 
 # Enforce mandatory explicit administrative database connection for migrations (F-04)
 # Silent fallback to runtime application credentials (lumapos_app) is strictly prohibited.
-if not settings.database_admin_url:
+override_url = os.environ.get("ALEMBIC_DB_URL") or os.environ.get("DATABASE_ADMIN_URL")
+admin_url = override_url or settings.database_admin_url
+
+if not admin_url:
     raise ValueError(
         "Alembic migration execution requires an explicit administrative database URL. "
         "Set DATABASE_ADMIN_URL in environment configuration with schema-owner credentials "
@@ -38,7 +41,7 @@ if not settings.database_admin_url:
         "is prohibited because runtime roles lack schema creation privileges."
     )
 
-migration_url = settings.database_admin_url
+migration_url = admin_url
 config.set_main_option("sqlalchemy.url", migration_url)
 
 # Add your model's MetaData object here for 'autogenerate' support.
