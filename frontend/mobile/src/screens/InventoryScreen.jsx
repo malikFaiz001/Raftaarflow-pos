@@ -58,6 +58,7 @@ const UNITS = [
 
 const initialFormState = {
   name: '',
+  brand: '',
   category_id: '',
   stock: '0',
   cost_price: '',
@@ -414,6 +415,7 @@ export default function InventoryScreen() {
     try {
       const payload = {
         name: name.trim(),
+        brand: formData.brand?.trim() || undefined,
         category_id: parsedCatId,
         cost_price: hasV ? (Number(variants[0].cost_price) || 0) : (Number(cost_price) || 0),
         sale_price: hasV ? (Number(variants[0].sale_price) || 0) : (Number(sale_price) || 0),
@@ -538,6 +540,7 @@ export default function InventoryScreen() {
     setEditingProduct(product);
     setEditFormData({
       name: product.name,
+      brand: product.brand || '',
       category_id: product.category_id ? String(product.category_id) : '',
       stock: String(product.stock || 0),
       cost_price: String(product.cost_price || '0'),
@@ -552,7 +555,7 @@ export default function InventoryScreen() {
 
   const handleUpdateProduct = async () => {
     if (!editingProduct) return;
-    const { name, category_id, cost_price, sale_price, unit, sku, min_stock, description } = editFormData;
+    const { name, brand, category_id, cost_price, sale_price, unit, sku, min_stock, description } = editFormData;
 
     if (!name.trim()) return Toast.show({ type: 'error', text1: 'Missing Field', text2: 'Product name is required.' });
     if (!category_id) return Toast.show({ type: 'error', text1: 'Missing Field', text2: 'Please select a category.' });
@@ -562,6 +565,7 @@ export default function InventoryScreen() {
     try {
       const updated = await productService.updateProduct(editingProduct.id, {
         name: name.trim(),
+        brand: brand !== undefined ? (brand.trim() || null) : undefined,
         category_id: category_id ? parseInt(category_id, 10) : null,
         cost_price: Number(cost_price) || 0,
         sale_price: Number(sale_price) || 0,
@@ -800,6 +804,11 @@ export default function InventoryScreen() {
                 </View>
               )}
             </View>
+            {item.brand ? (
+              <Text style={{ fontSize: 11, color: colors.textSecondary, fontWeight: '600', marginTop: 1 }} numberOfLines={1}>
+                {item.brand}
+              </Text>
+            ) : null}
             <Text style={[styles.itemMeta, { color: colors.textSecondary }]} numberOfLines={1}>
               SKU: {item.sku} {catLabel ? `• ${catLabel}` : ''} {item.description ? `• ${item.description}` : ''}
             </Text>
@@ -1057,6 +1066,19 @@ export default function InventoryScreen() {
               placeholderTextColor={colors.textSecondary}
               value={formData.name}
               onChangeText={(t) => setFormData((prev) => ({ ...prev, name: t }))}
+            />
+
+            <Text style={[styles.label, { color: colors.text }]}>Brand (optional)</Text>
+            <TextInput
+              style={[
+                styles.input,
+                { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
+              ]}
+              placeholder="e.g. GSK, Nestle, Guard"
+              placeholderTextColor={colors.textSecondary}
+              value={formData.brand || ''}
+              onChangeText={(t) => setFormData((prev) => ({ ...prev, brand: t }))}
+              maxLength={100}
             />
 
             <Text style={[styles.label, { color: colors.text }]}>Short Description (max 30 words)</Text>
@@ -1444,6 +1466,19 @@ export default function InventoryScreen() {
               placeholderTextColor={colors.textSecondary}
               value={editFormData.name}
               onChangeText={(t) => setEditFormData((prev) => ({ ...prev, name: t }))}
+            />
+
+            <Text style={[styles.label, { color: colors.text }]}>Brand (optional)</Text>
+            <TextInput
+              style={[
+                styles.input,
+                { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
+              ]}
+              placeholder="e.g. GSK, Nestle, Guard"
+              placeholderTextColor={colors.textSecondary}
+              value={editFormData.brand || ''}
+              onChangeText={(t) => setEditFormData((prev) => ({ ...prev, brand: t }))}
+              maxLength={100}
             />
 
             <Text style={[styles.label, { color: colors.text }]}>Short Description (max 30 words)</Text>

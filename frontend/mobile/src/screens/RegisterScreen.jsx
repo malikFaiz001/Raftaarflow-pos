@@ -419,28 +419,74 @@ export default function RegisterScreen({ navigation }) {
   const handleBarcodeScanOrSubmit = (code) => {
     const rawCode = (code || query || '').trim();
     if (!rawCode) return;
-    const match = products.find(
-      (p) =>
+
+    let targetItem = null;
+    let isParentWithVariants = false;
+
+    for (const p of products) {
+      if (
         (p.sku && p.sku.toLowerCase() === rawCode.toLowerCase()) ||
         (p.barcode && p.barcode.toLowerCase() === rawCode.toLowerCase())
-    );
-    if (match) {
-      if (match.has_variants) {
-        Toast.show({
-          type: 'error',
-          text1: 'Variant Required',
-          text2: 'Parent product cannot be sold directly; choose a pack size/variant.',
-        });
-      } else if (match.stock <= 0) {
-        Toast.show({ type: 'error', text1: 'Out of Stock', text2: `${match.name} is currently out of stock.` });
-      } else {
-        updateQty(match, 1);
-        setQuery('');
-        Toast.show({ type: 'success', text1: 'Item Added', text2: `${match.name} added to cart.` });
+      ) {
+        if (p.has_variants && Array.isArray(p.variants) && p.variants.length > 0) {
+          isParentWithVariants = true;
+          targetItem = p;
+        } else {
+          targetItem = p;
+        }
+        break;
       }
-    } else {
-      Toast.show({ type: 'info', text1: 'Item Not Found', text2: `No product found matching code: "${rawCode}".` });
+      if (p.has_variants && Array.isArray(p.variants)) {
+        const vMatch = p.variants.find(
+          (v) =>
+            (v.sku && v.sku.toLowerCase() === rawCode.toLowerCase()) ||
+            (v.barcode && v.barcode.toLowerCase() === rawCode.toLowerCase())
+        );
+        if (vMatch) {
+          targetItem = {
+            ...vMatch,
+            name: vMatch.name || `${p.name} - ${vMatch.variant_name || ''}`,
+            parent_name: p.name,
+            brand: p.brand || vMatch.brand,
+            category_id: p.category_id,
+            parent_id: p.id,
+          };
+          break;
+        }
+      }
     }
+
+    if (!targetItem) {
+      Toast.show({
+        type: 'info',
+        text1: 'Item Not Found',
+        text2: `No product found matching code: "${rawCode}".`,
+      });
+      return;
+    }
+
+    if (isParentWithVariants) {
+      setVariantModalProduct(targetItem);
+      setQuery('');
+      return;
+    }
+
+    if (parseFloat(targetItem.stock || 0) <= 0) {
+      Toast.show({
+        type: 'error',
+        text1: 'Out of Stock',
+        text2: `${targetItem.name || targetItem.variant_name} is currently out of stock.`,
+      });
+      return;
+    }
+
+    updateQty(targetItem, 1);
+    setQuery('');
+    Toast.show({
+      type: 'success',
+      text1: 'Item Added',
+      text2: `${targetItem.name || targetItem.variant_name} added to cart.`,
+    });
   };
 
   // Helper for product icon & badge styling to match Figma screens
@@ -516,6 +562,16 @@ export default function RegisterScreen({ navigation }) {
         <Text style={[styles.cardName, { color: colors.text }]} numberOfLines={2}>
           {item.name}
         </Text>
+
+        {item.brand ? (
+          <Text
+            style={{ fontSize: 11, color: colors.textSecondary, marginTop: -2, marginBottom: 4 }}
+            numberOfLines={1}
+            testID="product-card-brand"
+          >
+            {item.brand}
+          </Text>
+        ) : null}
 
         <View style={styles.cardBottom}>
           <View style={styles.priceContainer}>
