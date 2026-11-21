@@ -82,6 +82,7 @@ export const ReceiveStockModal = ({ visible, product, onClose, onSuccess }) => {
           </Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary || '#64748B' }]}>
             {product.name} ({product.unit || 'Piece'}) • Current Stock: {product.stock}
+            {product.category_name ? ` • ${product.category_name}` : ''}
           </Text>
 
           <KeyboardAwareForm contentContainerStyle={{ paddingBottom: 24 }} testID="receive-stock-form">

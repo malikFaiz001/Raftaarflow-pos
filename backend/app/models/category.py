@@ -57,6 +57,12 @@ class Category(Base):
     )
 
     shop = relationship("Shop", back_populates="categories")
+    parent = relationship(
+        "Category",
+        remote_side="[Category.id]",
+        foreign_keys="[Category.parent_id]",
+        lazy="selectin",
+    )
     products = relationship(
         "Product",
         back_populates="category",

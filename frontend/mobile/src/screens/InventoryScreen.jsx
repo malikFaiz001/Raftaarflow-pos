@@ -26,6 +26,8 @@ import AppHeader from '../components/AppHeader';
 import SkeletonCard from '../components/SkeletonCard';
 import AddCategoryModal from '../components/AddCategoryModal';
 import ConfirmationModal from '../components/ConfirmationModal';
+import CategoryFilterBar from '../components/CategoryFilterBar';
+import CategoryChipSelector from '../components/CategoryChipSelector';
 import { SyncStatusBar } from '../components/SyncStatusBar';
 import { ReceiveStockModal } from '../components/ReceiveStockModal';
 import KeyboardAwareForm from '../components/KeyboardAwareForm';
@@ -76,6 +78,7 @@ export default function InventoryScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('All');
   const [lowStockFilter, setLowStockFilter] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -237,13 +240,30 @@ export default function InventoryScreen() {
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter(
-      (p) =>
+    return products.filter((p) => {
+      const matchCat = (() => {
+        if (selectedCategory === 'All') return true;
+        const targetId = parseInt(selectedCategory, 10);
+        if (p.category_id === targetId) return true;
+        const prodCat = categories.find((c) => typeof c === 'object' && c.id === p.category_id);
+        if (prodCat && prodCat.parent_id === targetId) return true;
+        return false;
+      })();
+
+      const matchQuery =
+        !q ||
         p.name.toLowerCase().includes(q) ||
-        (p.sku && p.sku.toLowerCase().includes(q))
-    );
-  }, [products, search]);
+        (p.sku && p.sku.toLowerCase().includes(q)) ||
+        (p.brand && p.brand.toLowerCase().includes(q)) ||
+        (p.has_variants && Array.isArray(p.variants) && p.variants.some((v) =>
+          (v.name && v.name.toLowerCase().includes(q)) ||
+          (v.variant_name && v.variant_name.toLowerCase().includes(q)) ||
+          (v.sku && v.sku.toLowerCase().includes(q))
+        ));
+
+      return matchCat && matchQuery;
+    });
+  }, [products, search, selectedCategory, categories]);
 
   const handleStockChange = async (product, delta) => {
     const newStock = product.stock + delta;
@@ -728,6 +748,14 @@ export default function InventoryScreen() {
           onChangeText={setSearch}
         />
       </View>
+
+      {/* 2-Level Category Filter Bar (Checkpoint 4) */}
+      <CategoryFilterBar
+        categories={categories}
+        selectedCategoryId={selectedCategory}
+        onSelectCategory={(catId) => setSelectedCategory(String(catId))}
+        style={{ marginTop: 8 }}
+      />
     </View>
   );
 
@@ -1049,61 +1077,13 @@ export default function InventoryScreen() {
               maxLength={255}
             />
 
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, marginTop: 4 }}>
-              <Text style={[styles.label, { color: colors.text, marginBottom: 0 }]}>Category *</Text>
-              <TouchableOpacity
-                onPress={() => setIsAddCategoryModalOpen(true)}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  paddingHorizontal: 12,
-                  paddingVertical: 6,
-                  borderRadius: 10,
-                  backgroundColor: colors.surfaceSubtle,
-                  borderWidth: 1,
-                  borderColor: colors.primary,
-                }}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel="Add Category"
-              >
-                <Text style={{ fontSize: 13, fontWeight: '800', color: colors.primary }}>+ Add Category</Text>
-              </TouchableOpacity>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-              {categories.map((c) => {
-                const catId = typeof c === 'object' ? String(c.id) : String(c);
-                const catName = typeof c === 'object' ? c.name : String(c);
-                const isSelected = String(formData.category_id) === catId || formData.category_id === catName;
-                return (
-                  <TouchableOpacity
-                    key={catId}
-                    style={[
-                      styles.modalCatPill,
-                      { backgroundColor: colors.card, borderColor: colors.border },
-                      isSelected && { backgroundColor: colors.primary, borderColor: colors.primary },
-                    ]}
-                    onPress={() =>
-                      setFormData((prev) => ({
-                        ...prev,
-                        category_id: isSelected ? '' : catId,
-                      }))
-                    }
-                    activeOpacity={0.7}
-                  >
-                    <Text
-                      style={[
-                        styles.modalCatText,
-                        { color: colors.textSecondary },
-                        isSelected && { color: colors.onPrimary, fontWeight: '700' },
-                      ]}
-                    >
-                      {catName}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+            {/* 2-Level Category Chip Selector (Checkpoint 4) */}
+            <CategoryChipSelector
+              categories={categories}
+              selectedCategoryId={formData.category_id}
+              onSelectCategory={(catId) => setFormData((prev) => ({ ...prev, category_id: String(catId) }))}
+              onAddNewCategory={() => setIsAddCategoryModalOpen(true)}
+            />
 
             {/* Unit Selection */}
             <Text style={[styles.label, { color: colors.text }]}>Unit of Measurement *</Text>
@@ -1484,43 +1464,13 @@ export default function InventoryScreen() {
               maxLength={255}
             />
 
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, marginTop: 4 }}>
-              <Text style={[styles.label, { color: colors.text, marginBottom: 0 }]}>Category *</Text>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-              {categories.map((c) => {
-                const catId = typeof c === 'object' ? String(c.id) : String(c);
-                const catName = typeof c === 'object' ? c.name : String(c);
-                const isSelected = String(editFormData.category_id) === catId || editFormData.category_id === catName;
-                return (
-                  <TouchableOpacity
-                    key={catId}
-                    style={[
-                      styles.modalCatPill,
-                      { backgroundColor: colors.card, borderColor: colors.border },
-                      isSelected && { backgroundColor: colors.primary, borderColor: colors.primary },
-                    ]}
-                    onPress={() =>
-                      setEditFormData((prev) => ({
-                        ...prev,
-                        category_id: catId,
-                      }))
-                    }
-                    activeOpacity={0.7}
-                  >
-                    <Text
-                      style={[
-                        styles.modalCatText,
-                        { color: colors.textSecondary },
-                        isSelected && { color: colors.onPrimary, fontWeight: '700' },
-                      ]}
-                    >
-                      {catName}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+            {/* 2-Level Category Chip Selector (Checkpoint 4) */}
+            <CategoryChipSelector
+              categories={categories}
+              selectedCategoryId={editFormData.category_id}
+              onSelectCategory={(catId) => setEditFormData((prev) => ({ ...prev, category_id: String(catId) }))}
+              onAddNewCategory={() => setIsAddCategoryModalOpen(true)}
+            />
 
             {/* Unit Selection */}
             <Text style={[styles.label, { color: colors.text }]}>Unit of Measurement *</Text>

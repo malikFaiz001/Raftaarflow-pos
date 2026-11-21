@@ -6,22 +6,26 @@ import LogoutModal from '../src/components/LogoutModal';
 import { categoryService } from '../src/services/api';
 import { ThemeProvider } from '../src/theme/ThemeContext';
 
-jest.mock('../src/services/api', () => ({
-  categoryService: {
-    createCategory: jest.fn(),
-    getCategories: jest.fn().mockResolvedValue([]),
-  },
-  productService: {
-    createProduct: jest.fn(),
-    getProducts: jest.fn().mockResolvedValue([]),
-  },
-  api: {
-    defaults: { baseURL: 'http://127.0.0.1:8000/api/v1' },
-    get: jest.fn().mockResolvedValue({ data: [] }),
-    post: jest.fn().mockResolvedValue({ data: {} }),
-  },
-  formatMoney: (val: any) => `Rs. ${val}`,
-}));
+jest.mock('../src/services/api', () => {
+  const mockCreate = jest.fn();
+  return {
+    categoryService: {
+      createCategory: mockCreate,
+      resolveCategory: mockCreate,
+      getCategories: jest.fn().mockResolvedValue([]),
+    },
+    productService: {
+      createProduct: jest.fn(),
+      getProducts: jest.fn().mockResolvedValue([]),
+    },
+    api: {
+      defaults: { baseURL: 'http://127.0.0.1:8000/api/v1' },
+      get: jest.fn().mockResolvedValue({ data: [] }),
+      post: jest.fn().mockResolvedValue({ data: {} }),
+    },
+    formatMoney: (val: any) => `Rs. ${val}`,
+  };
+});
 
 jest.mock('react-native-toast-message', () => ({
   show: jest.fn(),
@@ -178,11 +182,11 @@ describe('Category Management, Profit Indicator & Logout Modal Tests', () => {
         await saveBtn!.props.onPress();
       });
 
-      expect(categoryService.createCategory).toHaveBeenCalledWith({
-        main_category: 'Beverages',
-        sub_category: 'Soda',
-      });
-      expect(mockOnSuccess).toHaveBeenCalledWith(mockCreated);
+      expect(categoryService.resolveCategory).toHaveBeenCalledWith(
+        'Beverages',
+        'Soda'
+      );
+      expect(mockOnSuccess).toHaveBeenCalledWith(expect.objectContaining(mockCreated));
       expect(mockOnClose).toHaveBeenCalled();
     });
 
@@ -225,10 +229,10 @@ describe('Category Management, Profit Indicator & Logout Modal Tests', () => {
         await saveBtn!.props.onPress();
       });
 
-      expect(categoryService.createCategory).toHaveBeenCalledWith({
-        main_category: 'Snacks',
-        sub_category: 'Potato Chips',
-      });
+      expect(categoryService.resolveCategory).toHaveBeenCalledWith(
+        'Snacks',
+        'Potato Chips'
+      );
     });
   });
 

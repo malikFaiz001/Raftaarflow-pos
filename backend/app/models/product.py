@@ -165,7 +165,11 @@ class Product(Base):
         from sqlalchemy import inspect
         insp = inspect(self)
         if "category" in insp.dict and self.category is not None:
-            return self.category.name
+            cat = self.category
+            cat_insp = inspect(cat)
+            if "parent" in cat_insp.dict and cat.parent is not None:
+                return f"{cat.parent.name} > {cat.name}"
+            return cat.name
         return None
 
     __table_args__ = (

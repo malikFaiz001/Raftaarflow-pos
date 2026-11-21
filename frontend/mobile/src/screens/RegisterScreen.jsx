@@ -31,6 +31,7 @@ import { CashDrawerModal } from '../components/CashDrawerModal';
 import AnnouncementBar from '../components/AnnouncementBar';
 import VariantSelectionModal from '../components/VariantSelectionModal';
 import ConfirmationModal from '../components/ConfirmationModal';
+import CategoryFilterBar from '../components/CategoryFilterBar';
 import { offlineDb } from '../services/offlineDb';
 import CartStore from '../store/cartStore';
 import { groupProductFamilies } from '../utils/productGrouping';
@@ -192,10 +193,14 @@ export default function RegisterScreen({ navigation }) {
     const q = query.trim().toLowerCase();
     const grouped = groupProductFamilies(products);
     const filtered = grouped.filter((p) => {
-      const matchCat =
-        category === 'All' ||
-        (typeof p.category_id === 'number' && p.category_id === parseInt(category, 10)) ||
-        (typeof p.category === 'string' && p.category === category);
+      const matchCat = (() => {
+        if (category === 'All') return true;
+        const targetId = parseInt(category, 10);
+        if (p.category_id === targetId) return true;
+        const prodCat = categories.find((c) => typeof c === 'object' && c.id === p.category_id);
+        if (prodCat && prodCat.parent_id === targetId) return true;
+        return false;
+      })();
       const matchQuery =
         !q ||
         p.name.toLowerCase().includes(q) ||
@@ -648,55 +653,12 @@ export default function RegisterScreen({ navigation }) {
           </TouchableOpacity>
         </View>
 
-        {/* Horizontal Category Filter Pills */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catScroll}>
-          <TouchableOpacity
-            style={[
-              styles.catPill,
-              { backgroundColor: colors.card, borderColor: colors.border },
-              category === 'All' && { backgroundColor: colors.primary, borderColor: colors.primary },
-            ]}
-            onPress={() => setCategory('All')}
-            activeOpacity={0.7}
-          >
-            <Text
-              style={[
-                styles.catText,
-                { color: colors.textSecondary },
-                category === 'All' && { color: colors.onPrimary, fontWeight: '800' },
-              ]}
-            >
-              All
-            </Text>
-          </TouchableOpacity>
-          {categories.map((c) => {
-            const catId = typeof c === 'object' ? String(c.id) : String(c);
-            const catName = typeof c === 'object' ? c.name : String(c);
-            const isActive = category === catId || category === catName;
-            return (
-              <TouchableOpacity
-                key={catId}
-                style={[
-                  styles.catPill,
-                  { backgroundColor: colors.card, borderColor: colors.border },
-                  isActive && { backgroundColor: colors.primary, borderColor: colors.primary },
-                ]}
-                onPress={() => setCategory(catId)}
-                activeOpacity={0.7}
-              >
-                <Text
-                  style={[
-                    styles.catText,
-                    { color: colors.textSecondary },
-                    isActive && { color: colors.onPrimary, fontWeight: '800' },
-                  ]}
-                >
-                  {catName}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+        {/* 2-Level Category Filter Bar (Checkpoint 4) */}
+        <CategoryFilterBar
+          categories={categories}
+          selectedCategoryId={category}
+          onSelectCategory={(catId) => setCategory(String(catId))}
+        />
       </View>
 
       {refreshing && (
