@@ -53,3 +53,11 @@ class AuthenticationException(AppException):
 
     def __init__(self, message: str = "Could not validate credentials") -> None:
         super().__init__(message=message, status_code=401)
+
+
+class RateLimitException(AppException):
+    """Raised when an action is rate limited or locked out."""
+
+    def __init__(self, message: str = "Too many requests. Please try again later.", retry_after_seconds: int = 60) -> None:
+        super().__init__(message=message, status_code=429, detail={"message": message, "retry_after_seconds": retry_after_seconds})
+        self.retry_after_seconds = retry_after_seconds

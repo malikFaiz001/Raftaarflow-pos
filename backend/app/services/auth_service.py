@@ -11,6 +11,7 @@ from app.core.exceptions import (
     AuthenticationException,
     ConflictException,
     FirstRunRegistrationException,
+    RateLimitException,
     ValidationException,
 )
 from app.core.security import (
@@ -25,29 +26,66 @@ from app.repositories.cashier_repo import CashierRepository
 from app.schemas.auth import CashierResponse, LogoutResponse, TokenResponse
 from app.schemas.shop import ShopResponse
 
+# In-memory login attempt tracker for rate limiting / brute-force protection
+_login_attempts: dict[str, dict] = {}
+MAX_FAILED_LOGIN_ATTEMPTS = 5
+LOGIN_LOCKOUT_SECONDS = 60
+
 
 class AuthService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         self.repo = CashierRepository(session)
 
+    @classmethod
+    def reset_rate_limits(cls) -> None:
+        """Clear all active login rate limits and lockouts (primarily for testing)."""
+        _login_attempts.clear()
+
     async def login(self, username: str, password: str) -> TokenResponse:
-        """Authenticate cashier credentials and issue signed JWT access token."""
+        """Authenticate cashier credentials and issue signed JWT access token.
+        
+        Enforces rate limiting: 5 failed attempts locks out the account for 60 seconds.
+        """
+        uname = username.strip().lower()
+        now = datetime.now(timezone.utc).timestamp()
+
+        # Check existing lockout
+        record = _login_attempts.get(uname)
+        if record and record.get("locked_until"):
+            if now < record["locked_until"]:
+                remaining = max(1, int(record["locked_until"] - now))
+                raise RateLimitException(
+                    f"Too many failed login attempts. Please try again in {remaining} seconds.",
+                    retry_after_seconds=remaining,
+                )
+            else:
+                # Lockout expired, clear record
+                _login_attempts.pop(uname, None)
+
         cashier = await self.repo.get_by_username(username)
-        if cashier is None:
+        if cashier is None or not verify_password(password, cashier.password_hash):
+            rec = _login_attempts.setdefault(uname, {"attempts": 0, "locked_until": None})
+            rec["attempts"] += 1
+            if rec["attempts"] >= MAX_FAILED_LOGIN_ATTEMPTS:
+                rec["locked_until"] = now + LOGIN_LOCKOUT_SECONDS
+                raise RateLimitException(
+                    f"Too many failed login attempts. Account locked for {LOGIN_LOCKOUT_SECONDS} seconds.",
+                    retry_after_seconds=LOGIN_LOCKOUT_SECONDS,
+                )
             raise AuthenticationException("Invalid username or password")
 
         if not cashier.is_active:
             raise AuthenticationException("Cashier account is inactive")
-
-        if not verify_password(password, cashier.password_hash):
-            raise AuthenticationException("Invalid username or password")
 
         if cashier.shop_id is None or cashier.shop is None:
             raise AuthenticationException("Cashier account is not associated with an active shop")
 
         if not cashier.shop.is_active:
             raise AuthenticationException("Shop account is inactive")
+
+        # Successful login: clear any failed attempts
+        _login_attempts.pop(uname, None)
 
         # Update last login timestamp
         await self.repo.update_last_login(cashier.id)
