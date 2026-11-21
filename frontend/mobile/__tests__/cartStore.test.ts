@@ -152,4 +152,36 @@ describe('CartStore Unit Tests', () => {
     expect(totals.totalPrice).toBe(3 * 1200 + 2 * 2300); // 3600 + 4600 = 8200
     expect(totals.totalProfit).toBe(3 * 200 + 2 * 400);   // 600 + 800 = 1400
   });
+
+  test('Preserves manual cashier price overrides during catalog synchronization', () => {
+    // Cashier added an item (original sale_price: 1200) and gave customer a discount (finalPrice: 1100)
+    const cartWithOverride = {
+      101: {
+        item: sampleVariant1,
+        qty: 2,
+        originalPrice: 1200.0,
+        finalPrice: 1100.0, // overridden price
+      },
+    };
+
+    // Catalog has updated sale price to 1300
+    const latestCatalog = [
+      {
+        ...sampleVariant1,
+        sale_price: '1300.00',
+        stock: 20,
+        is_active: true,
+      },
+    ];
+
+    const { validatedCart, hasChanges, warnings } =
+      CartStore.validateCartAgainstCatalog(cartWithOverride, latestCatalog);
+
+    expect(hasChanges).toBe(true);
+    // Manual discount to 1100.0 MUST be preserved!
+    expect(validatedCart[101].finalPrice).toBe(1100.0);
+    // originalPrice updated to 1300 so future validations know the catalog state
+    expect(validatedCart[101].originalPrice).toBe(1300.0);
+    expect(warnings[0]).toContain('Catalog price for');
+  });
 });

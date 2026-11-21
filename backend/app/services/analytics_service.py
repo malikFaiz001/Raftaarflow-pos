@@ -114,10 +114,11 @@ class AnalyticsService:
         )
         out_of_stock_count = int((await self.session.execute(out_of_stock_stmt)).scalar() or 0)
 
-        # 6. Active inventory valuation at cost
+        # 6. Active inventory valuation at cost (excluding parent families)
         valuation_stmt = select(func.coalesce(func.sum(Product.stock * Product.cost_price), Decimal("0.00"))).where(
             Product.shop_id == shop_id,
             Product.is_active == True,
+            Product.has_variants == False,
             Product.stock > 0,
         )
         inventory_valuation = Decimal(str((await self.session.execute(valuation_stmt)).scalar() or "0.00"))

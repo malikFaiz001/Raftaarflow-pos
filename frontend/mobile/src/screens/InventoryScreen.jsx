@@ -807,36 +807,57 @@ export default function InventoryScreen() {
             <Text style={{ fontSize: 13 }}>📜</Text>
           </TouchableOpacity>
 
-          {/* Quick Receive Stock Button (REC-01..05) */}
-          <TouchableOpacity
-            style={[
-              styles.historyBtn,
-              { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
-            ]}
-            onPress={() => openReceiveModal(item)}
-            accessibilityLabel={`Receive stock for ${item.name}`}
-          >
-            <Text style={{ fontSize: 13 }}>📥</Text>
-          </TouchableOpacity>
+          {item.has_variants ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                backgroundColor: isDark ? '#1E293B' : '#E0F2FE',
+                borderColor: colors.primary,
+                borderWidth: 1,
+                borderRadius: 8,
+                paddingHorizontal: 8,
+                paddingVertical: 5,
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '800', color: colors.primary }}>
+                VARIANTS ({item.variants?.length || 0})
+              </Text>
+            </View>
+          ) : (
+            <>
+              {/* Quick Receive Stock Button (REC-01..05) */}
+              <TouchableOpacity
+                style={[
+                  styles.historyBtn,
+                  { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
+                ]}
+                onPress={() => openReceiveModal(item)}
+                accessibilityLabel={`Receive stock for ${item.name}`}
+              >
+                <Text style={{ fontSize: 13 }}>📥</Text>
+              </TouchableOpacity>
 
-          {/* Stepper Stock Adjustment */}
-          <View style={[styles.stepper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Pressable
-              style={styles.stepBtn}
-              onPress={() => handleStockChange(item, -1)}
-              disabled={isAdjustingProductId === item.id}
-            >
-              <Text style={[styles.stepBtnText, { color: colors.primary }]}>−</Text>
-            </Pressable>
-            <Text style={[styles.stepQty, { color: colors.text }]}>{item.stock}</Text>
-            <Pressable
-              style={styles.stepBtn}
-              onPress={() => handleStockChange(item, 1)}
-              disabled={isAdjustingProductId === item.id}
-            >
-              <Text style={[styles.stepBtnText, { color: colors.primary }]}>+</Text>
-            </Pressable>
-          </View>
+              {/* Stepper Stock Adjustment */}
+              <View style={[styles.stepper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                <Pressable
+                  style={styles.stepBtn}
+                  onPress={() => handleStockChange(item, -1)}
+                  disabled={isAdjustingProductId === item.id}
+                >
+                  <Text style={[styles.stepBtnText, { color: colors.primary }]}>−</Text>
+                </Pressable>
+                <Text style={[styles.stepQty, { color: colors.text }]}>{item.stock}</Text>
+                <Pressable
+                  style={styles.stepBtn}
+                  onPress={() => handleStockChange(item, 1)}
+                  disabled={isAdjustingProductId === item.id}
+                >
+                  <Text style={[styles.stepBtnText, { color: colors.primary }]}>+</Text>
+                </Pressable>
+              </View>
+            </>
+          )}
         </View>
 
         {/* Expandable Variants Section (Section 2.3) */}

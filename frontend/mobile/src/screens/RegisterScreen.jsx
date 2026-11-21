@@ -33,6 +33,7 @@ import VariantSelectionModal from '../components/VariantSelectionModal';
 import ConfirmationModal from '../components/ConfirmationModal';
 import { offlineDb } from '../services/offlineDb';
 import CartStore from '../store/cartStore';
+import { groupProductFamilies } from '../utils/productGrouping';
 
 export default function RegisterScreen({ navigation }) {
   const { cashier } = useAuth();
@@ -189,10 +190,8 @@ export default function RegisterScreen({ navigation }) {
 
   const visibleProducts = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const filtered = products.filter((p) => {
-      // Parents cannot be sold directly; hide parent cards when has_variants = true
-      if (p.has_variants) return false;
-
+    const grouped = groupProductFamilies(products);
+    const filtered = grouped.filter((p) => {
       const matchCat =
         category === 'All' ||
         (typeof p.category_id === 'number' && p.category_id === parseInt(category, 10)) ||
@@ -200,7 +199,13 @@ export default function RegisterScreen({ navigation }) {
       const matchQuery =
         !q ||
         p.name.toLowerCase().includes(q) ||
-        (p.sku && p.sku.toLowerCase().includes(q));
+        (p.sku && p.sku.toLowerCase().includes(q)) ||
+        (p.brand && p.brand.toLowerCase().includes(q)) ||
+        (p.has_variants && Array.isArray(p.variants) && p.variants.some((v) =>
+          (v.name && v.name.toLowerCase().includes(q)) ||
+          (v.variant_name && v.variant_name.toLowerCase().includes(q)) ||
+          (v.sku && v.sku.toLowerCase().includes(q))
+        ));
       return matchCat && matchQuery;
     });
 
@@ -457,11 +462,13 @@ export default function RegisterScreen({ navigation }) {
 
   const renderProduct = ({ item }) => {
     const inCart = cart[item.id]?.qty || 0;
-    const outOfStock = item.stock <= 0;
+    const outOfStock = item.has_variants
+      ? (!item.variants || item.variants.length === 0 || !item.variants.some((v) => parseFloat(v.stock || 0) > 0))
+      : item.stock <= 0;
     const badge = getProductBadge(item);
 
     return (
-      <View
+      <TouchableOpacity
         style={[
           styles.card,
           {
@@ -469,6 +476,12 @@ export default function RegisterScreen({ navigation }) {
             borderColor: colors.cardBorder,
           },
         ]}
+        activeOpacity={item.has_variants ? 0.7 : 1}
+        onPress={() => {
+          if (item.has_variants && item.variants && item.variants.length > 0) {
+            setVariantModalProduct(item);
+          }
+        }}
       >
         <View style={styles.cardTop}>
           <View style={[styles.iconBox, { backgroundColor: badge.bg }]}>
@@ -569,7 +582,7 @@ export default function RegisterScreen({ navigation }) {
             </TouchableOpacity>
           )}
         </View>
-      </View>
+      </TouchableOpacity>
     );
   };
 

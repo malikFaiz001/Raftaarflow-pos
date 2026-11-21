@@ -77,6 +77,11 @@ class ReturnService:
             if not sale_item:
                 raise ResourceNotFoundException(f"Sale item ID {req_item.sale_item_id} does not belong to sale {data.sale_id}")
 
+            if sale_item.product_id:
+                prod = await self.product_repo.get_by_id(shop_id=shop_id, product_id=sale_item.product_id)
+                if prod and prod.has_variants:
+                    raise ValidationException("Parent product cannot be returned directly; return variants instead.")
+
             already_returned = already_returned_map.get(sale_item.id, Decimal("0.000"))
             available_to_return = sale_item.quantity - already_returned
 

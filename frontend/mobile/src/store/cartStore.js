@@ -32,10 +32,12 @@ export const CartStore = {
       };
     }
 
+    const basePrice = Number(product.sale_price || 0);
     const currentLine = currentCart[product.id] || {
       item: product,
       qty: 0,
-      finalPrice: Number(product.sale_price || 0),
+      originalPrice: basePrice,
+      finalPrice: basePrice,
       billDescription: product.description || '',
     };
 
@@ -148,12 +150,20 @@ export const CartStore = {
       const availableStock = parseFloat(catalogProduct.stock ?? 0);
       let adjustedQty = line.qty;
 
-      // Price changed in catalog
+      // Price changed in catalog: preserve intentional manual overrides!
+      const lineOriginal = line.originalPrice !== undefined ? line.originalPrice : line.finalPrice;
       let finalPrice = line.finalPrice;
-      if (line.finalPrice !== latestPrice) {
+      let originalPrice = lineOriginal;
+
+      if (latestPrice !== lineOriginal) {
         hasChanges = true;
-        warnings.push(`Price for "${catalogProduct.name}" updated to PKR ${latestPrice}.`);
-        finalPrice = latestPrice;
+        warnings.push(`Catalog price for "${catalogProduct.name}" changed from PKR ${lineOriginal} to PKR ${latestPrice}.`);
+        // If cashier had NOT overridden price (finalPrice == lineOriginal), sync to latestPrice
+        if (line.finalPrice === lineOriginal) {
+          finalPrice = latestPrice;
+        }
+        // Update line's originalPrice reference to new catalog price
+        originalPrice = latestPrice;
       }
 
       // Out of stock
@@ -175,6 +185,7 @@ export const CartStore = {
         ...line,
         item: catalogProduct,
         qty: adjustedQty,
+        originalPrice,
         finalPrice,
       };
     }
