@@ -27,7 +27,15 @@ class CashSessionService:
         active = await self.repo.get_open_session(shop_id=shop_id)
         if not active:
             return None
-        return CashSessionResponse.model_validate(active)
+        totals = await self.repo.calculate_session_totals(shop_id=shop_id, session_id=active.id)
+        resp = CashSessionResponse.model_validate(active)
+        resp.cash_sales_total = totals["cash_sales_total"]
+        resp.pay_in_total = totals["pay_in_total"]
+        resp.pay_out_total = totals["pay_out_total"]
+        resp.refunds_total = totals["refunds_total"]
+        resp.expected_cash = totals["expected_cash"]
+        resp.expected_drawer_cash = totals["expected_cash"]
+        return resp
 
     async def open_session(
         self,
@@ -49,7 +57,14 @@ class CashSessionService:
             notes=data.notes,
         )
         created = await self.repo.create_session(new_session)
-        return CashSessionResponse.model_validate(created)
+        resp = CashSessionResponse.model_validate(created)
+        resp.cash_sales_total = Decimal("0.00")
+        resp.pay_in_total = Decimal("0.00")
+        resp.pay_out_total = Decimal("0.00")
+        resp.refunds_total = Decimal("0.00")
+        resp.expected_cash = data.opening_float
+        resp.expected_drawer_cash = data.opening_float
+        return resp
 
     async def close_session(
         self,
@@ -107,7 +122,15 @@ class CashSessionService:
         session_obj = await self.repo.get_by_id(shop_id=shop_id, session_id=session_id)
         if not session_obj:
             raise ResourceNotFoundException(f"Cash session {session_id} not found in this shop")
-        return CashSessionDetailResponse.model_validate(session_obj)
+        totals = await self.repo.calculate_session_totals(shop_id=shop_id, session_id=session_id)
+        resp = CashSessionDetailResponse.model_validate(session_obj)
+        resp.cash_sales_total = totals["cash_sales_total"]
+        resp.pay_in_total = totals["pay_in_total"]
+        resp.pay_out_total = totals["pay_out_total"]
+        resp.refunds_total = totals["refunds_total"]
+        resp.expected_cash = totals["expected_cash"]
+        resp.expected_drawer_cash = totals["expected_cash"]
+        return resp
 
     async def list_sessions(self, shop_id: int, limit: int = 100, offset: int = 0) -> List[CashSessionResponse]:
         sessions = await self.repo.list_sessions(shop_id=shop_id, limit=limit, offset=offset)

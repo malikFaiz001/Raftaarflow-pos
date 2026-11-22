@@ -64,10 +64,12 @@ async def test_cash_session_full_lifecycle():
         )
         assert dup_open.status_code == 409
 
-        # 3. Check current open session
+        # 3. Check current open session (must show live expected drawer cash = opening float)
         cur_res = await client.get("/api/v1/cash-sessions/current", headers=headers)
         assert cur_res.status_code == 200
         assert cur_res.json()["id"] == session_id
+        assert Decimal(str(cur_res.json()["expected_cash"])) == Decimal("5000.00")
+        assert Decimal(str(cur_res.json()["expected_drawer_cash"])) == Decimal("5000.00")
 
         # 4. Record PAY_IN (e.g. additional coins: Rs. 500.00)
         pay_in_res = await client.post(

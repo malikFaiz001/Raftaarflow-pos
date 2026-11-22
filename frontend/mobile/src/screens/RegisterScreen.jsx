@@ -16,7 +16,7 @@ import {
 import Toast from 'react-native-toast-message';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { productService, checkoutService, categoryService, formatMoney, api } from '../services/api';
+import { productService, checkoutService, categoryService, cashSessionService, formatMoney, api } from '../services/api';
 import { mapApiError } from '../services/apiError';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
@@ -28,7 +28,7 @@ import CustomItemModal from '../components/CustomItemModal';
 import EditPricesModal from '../components/EditPricesModal';
 import { SyncStatusBar } from '../components/SyncStatusBar';
 import { CashDrawerModal } from '../components/CashDrawerModal';
-import AnnouncementBar from '../components/AnnouncementBar';
+import AnnouncementMarquee from '../components/AnnouncementMarquee';
 import VariantSelectionModal from '../components/VariantSelectionModal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import CategoryFilterBar from '../components/CategoryFilterBar';
@@ -82,6 +82,7 @@ export default function RegisterScreen({ navigation }) {
   const [showEditModal, setShowEditModal] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [showCashDrawerModal, setShowCashDrawerModal] = useState(false);
+  const [activeCashSession, setActiveCashSession] = useState(null);
   const [variantModalProduct, setVariantModalProduct] = useState(null);
   const [cashReceived, setCashReceived] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -89,6 +90,19 @@ export default function RegisterScreen({ navigation }) {
   // Completed sale confirmation modal
   const [completedSale, setCompletedSale] = useState(null);
   const [archivedItemConflict, setArchivedItemConflict] = useState(null);
+
+  const fetchActiveCashSession = useCallback(async () => {
+    try {
+      const session = await cashSessionService.getCurrentSession();
+      setActiveCashSession(session);
+    } catch {
+      // quiet fallback in background
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchActiveCashSession();
+  }, [fetchActiveCashSession]);
 
   // Restore persistent cart on mount
   useEffect(() => {
@@ -363,6 +377,7 @@ export default function RegisterScreen({ navigation }) {
         items_count: totalItems,
         cash_received: Number(receivedNum).toFixed(2),
         change_due: Number(changeDue).toFixed(2),
+        cash_session_id: activeCashSession?.id || null,
       };
 
       let result;
@@ -411,8 +426,9 @@ export default function RegisterScreen({ navigation }) {
       setCashReceived('');
       // Reset key so next sale generates a fresh one
       setIdempotencyKey(null);
-      // Refresh inventory stock levels
+      // Refresh inventory stock levels and active cash drawer totals
       loadProducts();
+      fetchActiveCashSession();
     } catch (e) {
       if (e?.response?.status === 401 || e?.status === 401) {
         setSessionExpired(true);
@@ -697,7 +713,7 @@ export default function RegisterScreen({ navigation }) {
       {/* Official Top App Header */}
       <AppHeader subtitle="REGISTER 01" />
       <SyncStatusBar />
-      <AnnouncementBar message="Raftar Flow POS · PKR" icon="" />
+      <AnnouncementMarquee />
 
       {/* Screen Title & Search Section */}
       <View style={[styles.topSection, { backgroundColor: colors.background }]}>
@@ -1168,6 +1184,7 @@ export default function RegisterScreen({ navigation }) {
       <CashDrawerModal
         visible={showCashDrawerModal}
         onClose={() => setShowCashDrawerModal(false)}
+        onSessionUpdated={(session) => setActiveCashSession(session)}
       />
 
       {/* Variant Selection Modal */}

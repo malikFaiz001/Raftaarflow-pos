@@ -17,6 +17,7 @@ from app.models.sale import Sale, SaleItem
 from app.repositories.product_repo import ProductRepository
 from app.repositories.sale_repo import SaleRepository
 from app.repositories.stock_movement_repo import StockMovementRepository
+from app.repositories.cash_session_repo import CashSessionRepository
 from app.services.idempotency_service import IdempotencyService
 from app.schemas.checkout import (
     CartItemRequest,
@@ -91,6 +92,7 @@ class CheckoutService:
         self.sale_repo = SaleRepository(session)
         self.product_repo = ProductRepository(session)
         self.stock_repo = StockMovementRepository(session)
+        self.cash_session_repo = CashSessionRepository(session)
 
     async def execute_checkout(
         self,
@@ -277,6 +279,13 @@ class CheckoutService:
         sale_number = await self.sale_repo.next_sale_number()
         cashier_actor = f"cashier:{cashier.username}"
 
+        # Resolve active cash session if not explicitly provided
+        effective_cash_session_id = request.cash_session_id
+        if effective_cash_session_id is None:
+            active_session = await self.cash_session_repo.get_open_session(shop_id=cashier.shop_id)
+            if active_session:
+                effective_cash_session_id = active_session.id
+
         # 7. Create master sale record
         sale = Sale(
             shop_id=cashier.shop_id,
@@ -294,7 +303,7 @@ class CheckoutService:
             cashier_reference=cashier_actor,
             cash_received=effective_cash_received,
             change_due=effective_change_due,
-            cash_session_id=request.cash_session_id,
+            cash_session_id=effective_cash_session_id,
         )
         sale.items.extend(sale_items_to_create)
         created_sale = await self.sale_repo.create(sale)

@@ -57,11 +57,18 @@ class CashSessionRepository:
         res = await self.session.execute(stmt)
         return list(res.scalars().all())
 
-    async def calculate_expected_cash(self, shop_id: int, session_id: int) -> Decimal:
-        """Calculates expected cash: opening_float + sales_cash - refunds + pay_in - pay_out."""
+    async def calculate_session_totals(self, shop_id: int, session_id: int) -> Dict[str, Decimal]:
+        """Calculates session totals: opening_float, sales, refunds, pay_in, pay_out, and expected cash."""
         session_obj = await self.get_by_id(shop_id=shop_id, session_id=session_id)
         if not session_obj:
-            return Decimal("0.00")
+            return {
+                "opening_float": Decimal("0.00"),
+                "cash_sales_total": Decimal("0.00"),
+                "pay_in_total": Decimal("0.00"),
+                "pay_out_total": Decimal("0.00"),
+                "refunds_total": Decimal("0.00"),
+                "expected_cash": Decimal("0.00"),
+            }
 
         # Sales linked to session
         sales_stmt = select(func.coalesce(func.sum(Sale.total_amount), Decimal("0.00"))).where(
@@ -90,7 +97,19 @@ class CashSessionRepository:
         pay_out = movements_map.get("PAY_OUT", Decimal("0.00"))
 
         expected = session_obj.opening_float + sales_cash - refunds_cash + pay_in - pay_out
-        return expected
+        return {
+            "opening_float": session_obj.opening_float,
+            "cash_sales_total": sales_cash,
+            "pay_in_total": pay_in,
+            "pay_out_total": pay_out,
+            "refunds_total": refunds_cash,
+            "expected_cash": expected,
+        }
+
+    async def calculate_expected_cash(self, shop_id: int, session_id: int) -> Decimal:
+        """Calculates expected cash: opening_float + sales_cash - refunds + pay_in - pay_out."""
+        totals = await self.calculate_session_totals(shop_id=shop_id, session_id=session_id)
+        return totals["expected_cash"]
 
     async def next_session_number(self, shop_id: Optional[int] = None) -> str:
         date_str = datetime.now(timezone.utc).strftime("%Y%m%d")
