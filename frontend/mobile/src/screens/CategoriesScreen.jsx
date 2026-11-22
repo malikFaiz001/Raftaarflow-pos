@@ -18,14 +18,25 @@ import { useTheme } from '../theme/ThemeContext';
 import Toast from 'react-native-toast-message';
 import ConfirmDialog from '../components/ConfirmDialog';
 import AddCategoryModal from '../components/AddCategoryModal';
-import { EmptyState, ErrorState, SkeletonShimmer, NoResultsState, InlineFieldValidation } from '../components/states';
+import { SyncStatusBar } from '../components/SyncStatusBar';
+import { useAuth } from '../context/AuthContext';
+import {
+  EmptyState,
+  ErrorState,
+  SkeletonShimmer,
+  NoResultsState,
+  InlineFieldValidation,
+  SessionExpiredSheet,
+} from '../components/states';
 
 export default function CategoriesScreen() {
   const { colors, isDark } = useTheme();
+  const { cashier, login } = useAuth();
   const [categories, setCategories] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   // Add category modal
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -49,6 +60,9 @@ export default function CategoriesScreen() {
       const data = await categoryService.getCategories({ tree: true });
       setCategories(data);
     } catch (e) {
+      if (e?.status === 401 || e?.code === 'UNAUTHORIZED' || e?.response?.status === 401) {
+        setSessionExpired(true);
+      }
       const msg = mapApiError(e).userMessage;
       setFetchError(msg);
       Toast.show({ type: 'error', text1: 'Error', text2: msg });
@@ -250,6 +264,9 @@ export default function CategoriesScreen() {
         </TouchableOpacity>
       </View>
 
+      {/* Outbox & Network Sync Status Banner */}
+      <SyncStatusBar />
+
       {/* Search Bar */}
       <View style={{ paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border }}>
         <TextInput
@@ -367,6 +384,18 @@ export default function CategoriesScreen() {
         isConfirming={isActionInProgress}
         onCancel={() => setCategoryPendingAction(null)}
         onConfirm={handleConfirmAction}
+      />
+
+      {/* Session Expired Re-authentication Sheet (A5) */}
+      <SessionExpiredSheet
+        visible={sessionExpired}
+        username={cashier?.username || ''}
+        onLogin={async (u, p) => {
+          await login(u, p);
+          setSessionExpired(false);
+          loadCategories();
+        }}
+        onDismiss={() => setSessionExpired(false)}
       />
     </SafeAreaView>
   );

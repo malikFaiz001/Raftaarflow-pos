@@ -9,11 +9,20 @@ pytestmark = pytest.mark.asyncio
 
 
 @pytest.fixture(autouse=True)
-def reset_rate_limiter():
-    """Ensure rate limiter dictionary is clean before and after each test."""
+async def reset_rate_limiter():
+    """Ensure rate limiter dictionary and login_attempts table are clean before and after each test."""
+    from sqlalchemy import text
+    from app.core.database import get_session_factory
     AuthService.reset_rate_limits()
+    factory = get_session_factory()
+    async with factory() as session:
+        await session.execute(text("DELETE FROM login_attempts;"))
+        await session.commit()
     yield
     AuthService.reset_rate_limits()
+    async with factory() as session:
+        await session.execute(text("DELETE FROM login_attempts;"))
+        await session.commit()
 
 
 async def test_security_headers_present_on_all_responses():
@@ -135,8 +144,8 @@ async def test_registration_rate_limiting_per_ip():
     """Verify that excessive registrations from the same IP are rate limited with 429."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        # Register up to MAX_REGISTRATIONS_PER_IP (10)
-        for i in range(10):
+        # Register up to MAX_REGISTRATIONS_PER_IP (5)
+        for i in range(5):
             res = await client.post(
                 "/api/v1/auth/register",
                 headers={"X-Forwarded-For": "198.51.100.22"},
@@ -149,20 +158,20 @@ async def test_registration_rate_limiting_per_ip():
             )
             assert res.status_code == 201
 
-        # 11th registration from same IP must be rate limited with 429
-        res_11th = await client.post(
+        # 6th registration from same IP must be rate limited with 429
+        res_6th = await client.post(
             "/api/v1/auth/register",
             headers={"X-Forwarded-For": "198.51.100.22"},
             json={
-                "name": "User 11",
-                "username": "user_reg_11",
+                "name": "User 6",
+                "username": "user_reg_6",
                 "password": "Password123!",
-                "shop_name": "Shop 11",
+                "shop_name": "Shop 6",
             },
         )
-        assert res_11th.status_code == 429
-        assert "Retry-After" in res_11th.headers
-        assert "too many registration requests" in res_11th.json()["detail"]["message"].lower()
+        assert res_6th.status_code == 429
+        assert "Retry-After" in res_6th.headers
+        assert "too many registration requests" in res_6th.json()["detail"]["message"].lower()
 
 
 async def test_forced_500_returns_no_stack_trace(monkeypatch):
@@ -193,3 +202,184 @@ async def test_forced_500_returns_no_stack_trace(monkeypatch):
         assert "Traceback (most recent call last)" not in body
         assert "postgresql://admin:secret@db" not in body
         assert "File \"" not in body
+
+
+async def test_login_attempts_persisted_in_database():
+    """Verify that failed login attempts create and update rows in login_attempts table."""
+    from sqlalchemy import select
+    from app.core.database import get_session_factory
+    from app.models.login_attempt import LoginAttempt
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # Register a cashier
+        await client.post(
+            "/api/v1/auth/register",
+            headers={"X-Forwarded-For": "10.10.10.10"},
+            json={
+                "name": "DB Lockout Cashier",
+                "username": "dblockoutuser",
+                "password": "Password123!",
+                "shop_name": "DB Lockout Shop",
+            },
+        )
+
+        # Trigger failed login
+        res = await client.post(
+            "/api/v1/auth/login",
+            headers={"X-Forwarded-For": "10.10.10.10"},
+            json={"username": "dblockoutuser", "password": "WrongPassword!"},
+        )
+        assert res.status_code == 401
+
+        # Check DB row
+        async with get_session_factory()() as session:
+            stmt = select(LoginAttempt).where(LoginAttempt.username == "dblockoutuser")
+            row = (await session.execute(stmt)).scalar_one_or_none()
+            assert row is not None
+            assert row.failed_count >= 1
+            assert row.client_ip == "10.10.10.10"
+
+
+async def test_proxy_ip_spoofing_prevention():
+    """Verify get_client_ip ignores X-Forwarded-For when caller is not a trusted proxy."""
+    from starlette.requests import Request
+    from app.core.security import get_client_ip
+
+    # Case 1: Untrusted client directly connecting (e.g. 203.0.113.5) trying to spoof IP via XFF header
+    scope_untrusted = {
+        "type": "http",
+        "client": ("203.0.113.5", 12345),
+        "headers": [(b"x-forwarded-for", b"10.0.0.1")],
+    }
+    req_untrusted = Request(scope_untrusted)
+    client_ip = get_client_ip(req_untrusted)
+    assert client_ip == "203.0.113.5", f"Expected untrusted direct IP 203.0.113.5, got {client_ip}"
+
+    # Case 2: Trusted reverse proxy (127.0.0.1) forwarding client IP
+    scope_trusted = {
+        "type": "http",
+        "client": ("127.0.0.1", 54321),
+        "headers": [(b"x-forwarded-for", b"198.51.100.99")],
+    }
+    req_trusted = Request(scope_trusted)
+    client_ip_trusted = get_client_ip(req_trusted)
+    assert client_ip_trusted == "198.51.100.99", f"Expected forwarded IP 198.51.100.99, got {client_ip_trusted}"
+
+
+async def test_production_preflight_validator():
+    """Verify Settings.validate_production_invariants enforces security invariants."""
+    from app.core.config import Settings
+
+    # 1. Reject debug=True
+    bad_settings_debug = Settings(
+        app_env="production",
+        debug=True,
+        jwt_secret_key="a" * 64,
+        allowed_origins=["https://pos.mybakery.com"],
+        database_url="postgresql+asyncpg://lumapos_app:pass@127.0.0.1:5433/lumapos",
+    )
+    with pytest.raises(ValueError, match="DEBUG must be False in production"):
+        bad_settings_debug.validate_production_invariants()
+
+    # 2. Reject default placeholder secret key
+    bad_settings_secret = Settings(
+        app_env="production",
+        debug=False,
+        jwt_secret_key="CHANGE_IN_PRODUCTION_use_a_real_64_char_random_hex_key_here",
+        allowed_origins=["https://pos.mybakery.com"],
+        database_url="postgresql+asyncpg://lumapos_app:pass@127.0.0.1:5433/lumapos",
+    )
+    with pytest.raises(ValueError, match="JWT_SECRET_KEY contains placeholder"):
+        bad_settings_secret.validate_production_invariants()
+
+    # 3. Reject wildcard CORS
+    bad_settings_cors = Settings(
+        app_env="production",
+        debug=False,
+        jwt_secret_key="b" * 64,
+        allowed_origins=["*"],
+        database_url="postgresql+asyncpg://lumapos_app:pass@127.0.0.1:5433/lumapos",
+    )
+    with pytest.raises(ValueError, match="cannot contain '\\*' wildcard"):
+        bad_settings_cors.validate_production_invariants()
+
+    # 4. Valid production settings pass
+    good_settings = Settings(
+        app_env="production",
+        debug=False,
+        jwt_secret_key="c" * 64,
+        allowed_origins=["https://pos.mybakery.com"],
+        jwt_algorithm="HS256",
+        database_url="postgresql+asyncpg://lumapos_app:pass@127.0.0.1:5433/lumapos",
+    )
+    good_settings.validate_production_invariants()
+
+
+async def test_cli_password_reset_logic():
+    """Verify execute_password_reset resets password, clears lockout, and writes audit log."""
+    from sqlalchemy import select
+    from app.cli import execute_password_reset
+    from app.core.database import get_session_factory
+    from app.models.cashier import Cashier
+    from app.models.login_attempt import LoginAttempt
+    from app.models.audit_log import AuditLog
+    from app.core.security import verify_password
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # Register a cashier
+        await client.post(
+            "/api/v1/auth/register",
+            headers={"X-Forwarded-For": "10.20.30.40"},
+            json={
+                "name": "CLI Target Cashier",
+                "username": "clitargetuser",
+                "password": "OldPassword123!",
+                "shop_name": "CLI Shop",
+            },
+        )
+
+        # Trigger failed login attempts to simulate a lockout
+        for _ in range(5):
+            await client.post(
+                "/api/v1/auth/login",
+                headers={"X-Forwarded-For": "10.20.30.40"},
+                json={"username": "clitargetuser", "password": "WrongPassword!"},
+            )
+
+        # Confirm lockout row exists
+        factory = get_session_factory()
+        async with factory() as session:
+            stmt = select(LoginAttempt).where(LoginAttempt.username == "clitargetuser")
+            row = (await session.execute(stmt)).scalar_one_or_none()
+            assert row is not None
+
+        # Execute CLI password reset
+        await execute_password_reset("clitargetuser", "NewAdminSetPassword456!")
+
+        # Verify password updated in DB
+        async with factory() as session:
+            cashier = (
+                await session.execute(select(Cashier).where(Cashier.username == "clitargetuser"))
+            ).scalar_one()
+            assert verify_password("NewAdminSetPassword456!", cashier.password_hash)
+
+            # Verify lockout rows were deleted
+            lockout_rows = (
+                await session.execute(select(LoginAttempt).where(LoginAttempt.username == "clitargetuser"))
+            ).scalars().all()
+            assert len(lockout_rows) == 0
+
+            # Verify audit log was created
+            audit_entry = (
+                await session.execute(
+                    select(AuditLog).where(
+                        AuditLog.action == "PASSWORD_RESET",
+                        AuditLog.entity_id == str(cashier.id),
+                    )
+                )
+            ).scalar_one_or_none()
+            assert audit_entry is not None
+            assert audit_entry.action == "PASSWORD_RESET"
+

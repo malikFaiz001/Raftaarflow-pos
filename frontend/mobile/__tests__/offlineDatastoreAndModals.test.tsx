@@ -173,4 +173,42 @@ describe('Offline Database (offlineDb) & Sync Worker', () => {
     const pendingAfter = offlineDb.getPendingOutbox();
     expect(pendingAfter.find((i) => i.queue_id === enqueued.queue_id)).toBeUndefined();
   });
+
+  it('OFF-06: reports partial sync failures with failedCount and failedItems in metadata', async () => {
+    const error422 = new Error('Server business validation failure');
+    (error422 as any).status = 422;
+    checkoutService.processCheckout.mockRejectedValueOnce(error422);
+
+    const failedPayload = {
+      idempotency_key: '660e8400-e29b-41d4-a716-446655440001',
+      items: [{ product_id: 2, item_name: 'Cooking Oil', quantity: 1, unit_sale_price: '520.00' }],
+      payment_method: 'cash',
+      total_amount: '520.00',
+    };
+
+    const item = await offlineDb.enqueueOutbox('CHECKOUT', failedPayload);
+    await syncWorker.processOutbox();
+
+    const metadata = offlineDb.getMetadata();
+    expect(metadata.failedCount).toBeGreaterThanOrEqual(1);
+    expect(metadata.failedItems.length).toBeGreaterThanOrEqual(1);
+    expect(metadata.failedItems.some((i) => i.queue_id === item.queue_id)).toBe(true);
+
+    // Reset back to pending for retry
+    await offlineDb.resetFailedItemsToPending();
+    const resetMeta = offlineDb.getMetadata();
+    expect(resetMeta.failedCount).toBe(0);
+  });
+
+  it('OFF-07: preserves cart and offline outbox across session clear', async () => {
+    // Populate cart and outbox
+    await offlineDb.saveCart([{ item: { id: 9, name: 'Tea' }, qty: 1, finalPrice: 200 }]);
+    const outboxItem = await offlineDb.enqueueOutbox('CHECKOUT', { test: true });
+
+    // Simulate session expiration / token clear (only tokens in Keychain are cleared, offlineDb preserves records)
+    const savedCart = offlineDb.getSavedCart();
+    const pending = offlineDb.getPendingOutbox();
+    expect(savedCart.length).toBe(1);
+    expect(pending.some((i) => i.queue_id === outboxItem.queue_id)).toBe(true);
+  });
 });

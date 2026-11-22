@@ -1,0 +1,30 @@
+# /etc/logrotate.d/lumapos
+# Raftaar Flow POS - Application & Proxy Log Rotation (B2)
+
+/var/log/lumapos/*.log {
+    daily
+    missingok
+    rotate 14
+    compress
+    delaycompress
+    notifempty
+    create 0640 lumapos lumapos
+    sharedscripts
+    postrotate
+        systemctl kill -s HUP lumapos-api.service >/dev/null 2>&1 || true
+    endscript
+}
+
+/var/log/nginx/lumapos_*.log {
+    daily
+    missingok
+    rotate 14
+    compress
+    delaycompress
+    notifempty
+    create 0640 www-data adm
+    sharedscripts
+    postrotate
+        [ -f /var/run/nginx.pid ] && kill -USR1 $(cat /var/run/nginx.pid)
+    endscript
+}

@@ -7,9 +7,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { formatMoney, analysisService } from '../services/api';
 import { mapApiError } from '../services/apiError';
+import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import AppHeader from '../components/AppHeader';
-import { SkeletonShimmer, ErrorState, OldDataState } from '../components/states';
+import { SkeletonShimmer, ErrorState, OldDataState, SessionExpiredSheet } from '../components/states';
 
 // Hardcoded weekly data for the chart to match the screenshot
 const WEEKLY_DATA = [
@@ -36,12 +37,14 @@ const MOCK_ANALYSIS = {
 };
 
 export default function AnalysisScreen() {
+  const { cashier, login } = useAuth();
   const { colors } = useTheme();
   const [data, setData] = useState(MOCK_ANALYSIS);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(new Date().toISOString());
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   // Fetch live aggregated metrics from backend
   const loadAnalysis = useCallback(async () => {
@@ -54,6 +57,9 @@ export default function AnalysisScreen() {
         setLastUpdated(new Date().toISOString());
       }
     } catch (err) {
+      if (err?.status === 401 || err?.code === 'UNAUTHORIZED' || err?.response?.status === 401) {
+        setSessionExpired(true);
+      }
       const msg = mapApiError(err).userMessage;
       setFetchError(msg);
       console.warn('Could not load analysis:', err.message);
@@ -201,6 +207,18 @@ export default function AnalysisScreen() {
         <View style={{ height: 24 }} />
       </ScrollView>
       )}
+
+      {/* Session Expired Re-authentication Sheet (A5) */}
+      <SessionExpiredSheet
+        visible={sessionExpired}
+        username={cashier?.username || ''}
+        onLogin={async (u, p) => {
+          await login(u, p);
+          setSessionExpired(false);
+          loadAnalysis();
+        }}
+        onDismiss={() => setSessionExpired(false)}
+      />
     </SafeAreaView>
   );
 }

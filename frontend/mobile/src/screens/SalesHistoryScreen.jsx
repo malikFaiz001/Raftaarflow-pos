@@ -22,11 +22,18 @@ import { useTheme } from '../theme/ThemeContext';
 import AppHeader from '../components/AppHeader';
 import { SyncStatusBar } from '../components/SyncStatusBar';
 import { ReturnModal } from '../components/ReturnModal';
-import { EmptyState, NoResultsState, SkeletonShimmer, ErrorState } from '../components/states';
+import {
+  EmptyState,
+  NoResultsState,
+  SkeletonShimmer,
+  ErrorState,
+  SessionExpiredSheet,
+} from '../components/states';
 
 export default function SalesHistoryScreen() {
-  const { cashier } = useAuth();
+  const { cashier, login } = useAuth();
   const { colors } = useTheme();
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [sales, setSales] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -61,6 +68,9 @@ export default function SalesHistoryScreen() {
       }
       setHasMore(data.length === LIMIT);
     } catch (err) {
+      if (err?.status === 401 || err?.code === 'UNAUTHORIZED' || err?.response?.status === 401) {
+        setSessionExpired(true);
+      }
       const msg = mapApiError(err).userMessage;
       setFetchError(msg);
       Toast.show({ type: 'error', text1: 'Sales History Error', text2: msg });
@@ -405,6 +415,18 @@ export default function SalesHistoryScreen() {
           setReturnModalVisible(false);
           fetchSales(true);
         }}
+      />
+
+      {/* Session Expired Re-authentication Sheet (A5) */}
+      <SessionExpiredSheet
+        visible={sessionExpired}
+        username={cashier?.username || ''}
+        onLogin={async (u, p) => {
+          await login(u, p);
+          setSessionExpired(false);
+          fetchSales(true);
+        }}
+        onDismiss={() => setSessionExpired(false)}
       />
     </SafeAreaView>
   );

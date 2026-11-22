@@ -39,6 +39,7 @@ import {
   UnsavedChangesDialog,
   UndoSnackbar,
   InlineFieldValidation,
+  SessionExpiredSheet,
 } from '../components/states';
 
 const getIcon = (category) => {
@@ -82,7 +83,8 @@ const initialFormState = {
 
 export default function InventoryScreen() {
   const { colors, isDark } = useTheme();
-  const { cashier } = useAuth();
+  const { cashier, login } = useAuth();
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -218,6 +220,9 @@ export default function InventoryScreen() {
         setTotalProducts(tabFiltered.length);
       }
     } catch (e) {
+      if (e?.status === 401 || e?.code === 'UNAUTHORIZED' || e?.response?.status === 401) {
+        setSessionExpired(true);
+      }
       const msg = mapApiError(e).userMessage;
       setFetchError(msg);
       Toast.show({ type: 'error', text1: 'Connection Error', text2: msg });
@@ -2179,6 +2184,18 @@ export default function InventoryScreen() {
           onDismiss={() => setUndoArchiveProduct(null)}
         />
       )}
+
+      {/* Session Expired Re-authentication Sheet (A5) */}
+      <SessionExpiredSheet
+        visible={sessionExpired}
+        username={cashier?.username || ''}
+        onLogin={async (u, p) => {
+          await login(u, p);
+          setSessionExpired(false);
+          fetchProducts();
+        }}
+        onDismiss={() => setSessionExpired(false)}
+      />
     </SafeAreaView>
   );
 }

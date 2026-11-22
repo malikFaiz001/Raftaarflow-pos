@@ -67,3 +67,25 @@ def decode_access_token(token: str) -> Dict[str, Any]:
         settings.jwt_secret_key,
         algorithms=[settings.jwt_algorithm],
     )
+
+
+def get_client_ip(request: Any) -> str:
+    """Extract real client IP safely behind reverse proxies (A2).
+    
+    Only trusts X-Forwarded-For if direct peer IP is in settings.trusted_proxies.
+    """
+    peer_ip = "127.0.0.1"
+    if hasattr(request, "client") and request.client and request.client.host:
+        peer_ip = request.client.host
+
+    trusted = settings.trusted_proxies
+    if isinstance(trusted, str):
+        trusted = [p.strip() for p in trusted.split(",") if p.strip()]
+
+    if peer_ip in trusted:
+        forwarded = getattr(request, "headers", {}).get("x-forwarded-for")
+        if forwarded:
+            # First (leftmost) IP in X-Forwarded-For chain is client IP
+            return forwarded.split(",")[0].strip()
+
+    return peer_ip

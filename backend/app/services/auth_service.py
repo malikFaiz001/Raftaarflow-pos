@@ -1,12 +1,13 @@
 """Service layer for cashier authentication and session management."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 import jwt
-from sqlalchemy import text
+from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.exceptions import (
     AuthenticationException,
     ConflictException,
@@ -21,20 +22,14 @@ from app.core.security import (
     verify_password,
 )
 from app.models.cashier import Cashier
+from app.models.login_attempt import LoginAttempt
 from app.models.shop import Shop
 from app.repositories.cashier_repo import CashierRepository
 from app.schemas.auth import CashierResponse, LogoutResponse, TokenResponse
 from app.schemas.shop import ShopResponse
 
-# In-memory login & registration attempt tracker for rate limiting / brute-force protection
-# Keyed by (username, client_ip) so strangers cannot lock out shopkeepers from other networks.
-_login_attempts: dict[str, dict] = {}
+# In-memory registration attempt tracker for IP rate limiting
 _registration_attempts: dict[str, list[float]] = {}
-
-MAX_FAILED_LOGIN_ATTEMPTS = 5
-LOGIN_LOCKOUT_SECONDS = 60
-MAX_REGISTRATIONS_PER_IP = 10
-REGISTRATION_WINDOW_SECONDS = 3600
 
 
 class AuthService:
@@ -44,45 +39,78 @@ class AuthService:
 
     @classmethod
     def reset_rate_limits(cls) -> None:
-        """Clear all active login rate limits, lockouts, and registration throttles."""
-        _login_attempts.clear()
+        """Clear active registration throttles."""
         _registration_attempts.clear()
+
+    async def clear_login_attempts(self, username: Optional[str] = None, client_ip: Optional[str] = None) -> None:
+        """Clear database-backed login attempts (A2)."""
+        stmt = delete(LoginAttempt)
+        if username:
+            stmt = stmt.where(LoginAttempt.username == username.strip().lower())
+        if client_ip:
+            stmt = stmt.where(LoginAttempt.client_ip == client_ip)
+        await self.session.execute(stmt)
+        await self.session.flush()
 
     async def login(self, username: str, password: str, client_ip: str = "127.0.0.1") -> TokenResponse:
         """Authenticate cashier credentials and issue signed JWT access token.
         
-        Enforces rate limiting keyed by (username, client_ip):
-        5 failed attempts from an IP locks out that IP-username combination for 60 seconds.
+        Enforces database-backed rate limiting keyed by (username, client_ip) (A2):
+        5 failed attempts from an IP locks out that IP-username combination for configurable seconds (default 120s).
         Does not reveal whether a username exists to prevent account enumeration.
         """
         uname = username.strip().lower()
-        key = f"{uname}:{client_ip}"
-        now = datetime.now(timezone.utc).timestamp()
+        now = datetime.now(timezone.utc)
 
-        # Check existing lockout
-        record = _login_attempts.get(key)
-        if record and record.get("locked_until"):
-            if now < record["locked_until"]:
-                remaining = max(1, int(record["locked_until"] - now))
+        # 1. Check existing DB-backed lockout
+        stmt = select(LoginAttempt).where(
+            LoginAttempt.username == uname,
+            LoginAttempt.client_ip == client_ip,
+        )
+        res = await self.session.execute(stmt)
+        record = res.scalar_one_or_none()
+
+        if record and record.locked_until:
+            if now < record.locked_until:
+                remaining = max(1, int((record.locked_until - now).total_seconds()))
                 raise RateLimitException(
                     f"Too many failed login attempts. Please try again in {remaining} seconds.",
                     retry_after_seconds=remaining,
                 )
             else:
-                # Lockout expired, clear record
-                _login_attempts.pop(key, None)
+                # Lockout expired: reset failed_count and locked_until
+                record.failed_count = 0
+                record.locked_until = None
+                await self.session.flush()
 
         cashier = await self.repo.get_by_username(username)
         # Uniform validation: do not leak whether username exists or password was wrong
         if cashier is None or not verify_password(password, cashier.password_hash):
-            rec = _login_attempts.setdefault(key, {"attempts": 0, "locked_until": None})
-            rec["attempts"] += 1
-            if rec["attempts"] >= MAX_FAILED_LOGIN_ATTEMPTS:
-                rec["locked_until"] = now + LOGIN_LOCKOUT_SECONDS
-                raise RateLimitException(
-                    f"Too many failed login attempts. Account locked for {LOGIN_LOCKOUT_SECONDS} seconds.",
-                    retry_after_seconds=LOGIN_LOCKOUT_SECONDS,
+            lockout_max = settings.lockout_max_attempts
+            lockout_sec = settings.lockout_duration_seconds
+
+            if record is None:
+                record = LoginAttempt(
+                    username=uname,
+                    client_ip=client_ip,
+                    failed_count=1,
+                    first_failed_at=now,
+                    last_failed_at=now,
+                    locked_until=None,
                 )
+                self.session.add(record)
+            else:
+                record.failed_count += 1
+                record.last_failed_at = now
+
+            if record.failed_count >= lockout_max:
+                record.locked_until = now + timedelta(seconds=lockout_sec)
+                await self.session.commit()
+                raise RateLimitException(
+                    f"Too many failed login attempts. Account locked for {lockout_sec} seconds.",
+                    retry_after_seconds=lockout_sec,
+                )
+            await self.session.commit()
             raise AuthenticationException("Invalid username or password")
 
         if not cashier.is_active:
@@ -95,7 +123,9 @@ class AuthService:
             raise AuthenticationException("Shop account is inactive")
 
         # Successful login: clear any failed attempts for this (username, IP) pair
-        _login_attempts.pop(key, None)
+        if record is not None:
+            await self.session.delete(record)
+            await self.session.flush()
 
         # Update last login timestamp
         await self.repo.update_last_login(cashier.id)
@@ -127,11 +157,13 @@ class AuthService:
     ) -> CashierResponse:
         """Register a new cashier account with open self-registration, rate-limited by client IP."""
         now = datetime.now(timezone.utc).timestamp()
+        window = settings.registration_window_seconds
+        max_reg = settings.registration_max_per_ip
         reg_times = _registration_attempts.get(client_ip, [])
-        reg_times = [t for t in reg_times if now - t < REGISTRATION_WINDOW_SECONDS]
-        if len(reg_times) >= MAX_REGISTRATIONS_PER_IP:
+        reg_times = [t for t in reg_times if now - t < window]
+        if len(reg_times) >= max_reg:
             oldest = reg_times[0]
-            retry_after = max(1, int(REGISTRATION_WINDOW_SECONDS - (now - oldest)))
+            retry_after = max(1, int(window - (now - oldest)))
             raise RateLimitException(
                 f"Too many registration requests from this network. Please try again in {retry_after} seconds.",
                 retry_after_seconds=retry_after,

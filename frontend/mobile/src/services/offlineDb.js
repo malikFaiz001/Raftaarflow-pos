@@ -328,9 +328,12 @@ export const offlineDb = {
   // -------------------------------------------------------------
 
   getMetadata() {
+    const failed = memoryStore.outbox.filter((i) => i.status === 'failed');
     return {
       ...memoryStore.metadata,
       pendingCount: this.getPendingOutbox().length,
+      failedCount: failed.length,
+      failedItems: failed,
     };
   },
 

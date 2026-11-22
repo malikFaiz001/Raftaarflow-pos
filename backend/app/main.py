@@ -29,12 +29,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     await close_database_engine()
 
 
+settings.validate_production_invariants()
+is_production = settings.app_env.strip().lower() == "production"
+
 app = FastAPI(
     title=settings.app_name,
-    description="LumaPOS Point-of-Sale Backend Service (FastAPI / Modular Monolith)",
+    description="Raftaar Flow POS Backend Service (FastAPI / Modular Monolith)",
     version="0.2.0",
     debug=settings.debug,
     lifespan=lifespan,
+    docs_url=None if is_production else "/docs",
+    redoc_url=None if is_production else "/redoc",
+    openapi_url=None if is_production else "/openapi.json",
 )
 
 # Cross-Origin Resource Sharing (CORS) Middleware

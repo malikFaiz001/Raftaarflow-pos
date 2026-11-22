@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { receivingService } from '../services/api';
+import { offlineDb } from '../services/offlineDb';
 import { useTheme } from '../theme/ThemeContext';
 import KeyboardAwareForm from './KeyboardAwareForm';
 
@@ -146,6 +147,12 @@ export const ReceiveStockModal = ({ visible, product, onClose, onSuccess }) => {
               />
             </View>
 
+            {!offlineDb.getMetadata().isOnline && (
+              <Text style={{ color: '#F59E0B', fontSize: 12, marginBottom: 10, textAlign: 'center', fontWeight: '600' }}>
+                Stock receiving requires server connectivity.
+              </Text>
+            )}
+
             <View style={styles.buttonRow}>
               <TouchableOpacity
                 style={[styles.btn, styles.cancelBtn]}
@@ -156,9 +163,9 @@ export const ReceiveStockModal = ({ visible, product, onClose, onSuccess }) => {
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.btn, styles.submitBtn]}
+                style={[styles.btn, styles.submitBtn, !offlineDb.getMetadata().isOnline && { opacity: 0.5 }]}
                 onPress={handleSubmit}
-                disabled={loading}
+                disabled={loading || !offlineDb.getMetadata().isOnline}
               >
                 {loading ? (
                   <ActivityIndicator color="#FFFFFF" size="small" />
