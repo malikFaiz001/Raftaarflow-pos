@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import getpass
 import sys
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -49,6 +50,19 @@ async def execute_password_reset(username: str, new_password: str) -> None:
         await session.execute(
             delete(LoginAttempt).where(LoginAttempt.username == normalized_username)
         )
+
+        # 3b. Revoke all active tokens for this cashier (A7)
+        now_utc = datetime.now(timezone.utc)
+        await session.execute(
+            delete(RevokedToken).where(RevokedToken.jti == f"ALL:{cashier.id}")
+        )
+        all_revoked = RevokedToken(
+            jti=f"ALL:{cashier.id}",
+            cashier_id=cashier.id,
+            revoked_at=now_utc,
+            expires_at=now_utc + timedelta(days=30),
+        )
+        session.add(all_revoked)
 
         # 4. Write audit log entry
         audit_entry = AuditLog(

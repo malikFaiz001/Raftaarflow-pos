@@ -641,7 +641,13 @@ export default function RegisterScreen({ navigation }) {
 
           {inCart > 0 ? (
             <View style={[styles.qtyStepper, { backgroundColor: isDark ? '#1A334E' : '#E6F7F2' }]}>
-              <TouchableOpacity onPress={() => updateQty(item, -1)} style={styles.qtyStepperBtn}>
+              <TouchableOpacity
+                onPress={() => updateQty(item, -1)}
+                style={styles.qtyStepperBtn}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel="Decrease quantity"
+              >
                 <Text style={[styles.qtyStepperBtnText, { color: colors.primary }]}>−</Text>
               </TouchableOpacity>
               <Text style={[styles.qtyStepperVal, { color: colors.primary }]}>{inCart}</Text>
@@ -654,6 +660,9 @@ export default function RegisterScreen({ navigation }) {
                   }
                 }}
                 style={styles.qtyStepperBtn}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel="Increase quantity"
               >
                 <Text style={[styles.qtyStepperBtnText, { color: colors.primary }]}>+</Text>
               </TouchableOpacity>
@@ -723,6 +732,17 @@ export default function RegisterScreen({ navigation }) {
             onSubmitEditing={() => handleBarcodeScanOrSubmit(query)}
             returnKeyType="search"
           />
+          {query.trim() ? (
+            <TouchableOpacity
+              style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+              onPress={() => setQuery('')}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Text style={{ fontSize: 16, color: colors.textSecondary, fontWeight: '700' }}>✕</Text>
+            </TouchableOpacity>
+          ) : null}
           <TouchableOpacity
             style={[styles.barcodeBtn, { backgroundColor: colors.surfaceSubtle }]}
             onPress={() => handleBarcodeScanOrSubmit(query)}
@@ -740,6 +760,8 @@ export default function RegisterScreen({ navigation }) {
             onPress={handleRefresh}
             activeOpacity={0.7}
             disabled={refreshing}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh products"
           >
             <Text style={[styles.refreshIcon, { color: colors.primary }]}>↻</Text>
           </TouchableOpacity>

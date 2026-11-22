@@ -32,6 +32,7 @@ When a cashier forgets their credentials or gets locked out by rate limiting:
    - Hashes the password using Argon2id with unique salt.
    - Updates `cashiers.password_hash`.
    - Clears any active lockout counters in `login_attempts` for that username.
+   - Revokes all active tokens for this cashier by recording a user-wide revocation marker in `revoked_tokens`.
    - Writes an immutable audit entry to `audit_logs` (`action="PASSWORD_RESET"`).
 
 ---

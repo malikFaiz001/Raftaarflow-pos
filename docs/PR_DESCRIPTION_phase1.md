@@ -33,10 +33,10 @@ This release delivers the complete Phase 1 remediation, full-stack enhancements,
 
 | Suite | Status | Count |
 | :--- | :--- | :--- |
-| **Backend Integration & Unit Tests** | **PASSED** | 237 passing (0 failing) |
-| **Mobile Client Tests (Jest)** | **PASSED** | 133 passing (0 failing) |
+| **Backend Integration & Unit Tests** | **PASSED** | 238 passing (0 failing) |
+| **Mobile Client Tests (Jest)** | **PASSED** | 134 passing (0 failing) |
 | **ADR-0004 Security Check** | **PASSED** | 0 UPDATE grants on `products.stock` to `lumapos_app`; `fn_mutate_product_stock` is SECURITY DEFINER |
-| **VPS Migration Rehearsals** | **PASSED** | Fresh install & upgrade path tested cleanly on disposable scratch databases |
+| **VPS Migration Rehearsals** | **PASSED** | Fresh install & upgrade path tested cleanly on disposable scratch databases (`e5f6a7b8c9d0` pending on live `lumapos`) |
 
 ---
 

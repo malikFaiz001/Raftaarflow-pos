@@ -827,6 +827,17 @@ export default function InventoryScreen() {
           value={search}
           onChangeText={setSearch}
         />
+        {search.trim() ? (
+          <TouchableOpacity
+            style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+            onPress={() => setSearch('')}
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={{ fontSize: 16, color: colors.textSecondary, fontWeight: '700' }}>✕</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       {/* 2-Level Category Filter Bar (Checkpoint 4) */}

@@ -387,14 +387,17 @@ class AuthService:
         if not jti or not sub:
             raise AuthenticationException("Could not validate credentials")
 
-        # Check token revocation
-        if await self.repo.is_token_revoked(jti):
-            raise AuthenticationException("Token has been revoked")
-
         try:
             cashier_id = int(sub)
         except ValueError:
             raise AuthenticationException("Could not validate credentials")
+
+        iat_ts = payload.get("iat")
+        iat = datetime.fromtimestamp(iat_ts, tz=timezone.utc) if iat_ts is not None else None
+
+        # Check token revocation (direct jti or user-wide invalidation)
+        if await self.repo.is_token_revoked(jti, cashier_id=cashier_id, iat=iat):
+            raise AuthenticationException("Token has been revoked")
 
         cashier = await self.repo.get_by_id(cashier_id)
         if cashier is None:

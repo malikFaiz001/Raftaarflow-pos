@@ -131,13 +131,31 @@ ALLOWED_ORIGINS=https://pos.yourstore.com
 
 ## 6. Database Migrations
 
-Apply Alembic migrations using the target-guarded migration CLI:
+### Migration Revision Context:
+- **Existing Live Database (`lumapos`):** Currently at revision `d4e5f6a7b8c9` (hierarchical categories & brand). Only revision `e5f6a7b8c9d0` (`pack_quantity`) is pending.
+- **Fresh VPS Install:** Starts from `base` and applies all 16 revisions up to `head` (`e5f6a7b8c9d0`).
 
+### Mandatory Pre-Migration Backup (For existing databases):
+Before applying any migration to an existing production database, always generate a verifiable snapshot:
+```bash
+sudo -u lumapos /opt/lumapos/backup_db.sh
+```
+
+### Applying Migrations (Target-Guarded):
+The migration engine enforces target guards. Operating against `lumapos` requires explicit confirmation via environment variable and CLI option:
 ```bash
 cd /opt/lumapos/repo/backend
 sudo -u lumapos CONFIRM_DB=lumapos /opt/lumapos/venv/bin/alembic -c alembic.ini -x confirm_db=lumapos upgrade head
 ```
 
+### Emergency Rollback (If needed):
+If upgrading an existing database from `d4e5f6a7b8c9` and a post-migration health check fails:
+```bash
+cd /opt/lumapos/repo/backend
+sudo -u lumapos CONFIRM_DB=lumapos /opt/lumapos/venv/bin/alembic -c alembic.ini -x confirm_db=lumapos downgrade d4e5f6a7b8c9
+```
+
+### Verify ADR-0004 & Schema Privileges:
 Verify that all tables and the ADR-0004 function are present:
 ```bash
 sudo -u postgres psql -d lumapos -c "SELECT proname, prosecdef FROM pg_proc WHERE proname = 'fn_mutate_product_stock';"

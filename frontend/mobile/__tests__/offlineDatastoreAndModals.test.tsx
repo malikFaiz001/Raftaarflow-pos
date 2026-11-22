@@ -211,4 +211,28 @@ describe('Offline Database (offlineDb) & Sync Worker', () => {
     expect(savedCart.length).toBe(1);
     expect(pending.some((i) => i.queue_id === outboxItem.queue_id)).toBe(true);
   });
+
+  it('A5: durable outbox and cart persist in secure storage across session logout and re-initialization', async () => {
+    const shopId = 42;
+    await offlineDb.initialize(shopId);
+
+    // Save cart and enqueue an outbox transaction
+    await offlineDb.saveCart([{ item: { id: 101, name: 'Biscuit' }, qty: 3, finalPrice: 150 }]);
+    const queued = await offlineDb.enqueueOutbox('CHECKOUT', { total: 150, items: [101] });
+
+    // Simulate cashier logout clearing in-memory state
+    offlineDb.clearSession();
+    expect(offlineDb.getSavedCart()).toEqual([]);
+    expect(offlineDb.getPendingOutbox()).toEqual([]);
+
+    // Re-initialize for the same shop (cashier logs back in)
+    await offlineDb.initialize(shopId);
+
+    // Verify durable outbox and cart were restored from Keychain storage
+    const restoredCart = offlineDb.getSavedCart();
+    const restoredOutbox = offlineDb.getPendingOutbox();
+    expect(restoredCart.length).toBe(1);
+    expect(restoredCart[0].item.name).toBe('Biscuit');
+    expect(restoredOutbox.some((i) => i.queue_id === queued.queue_id)).toBe(true);
+  });
 });

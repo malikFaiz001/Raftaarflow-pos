@@ -229,12 +229,15 @@ export default function SalesHistoryScreen() {
         />
         {searchQuery.trim() ? (
           <TouchableOpacity
-            style={styles.clearSearchBtn}
+            style={[styles.clearSearchBtn, { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' }]}
             onPress={() => {
               setSearchQuery('');
               setLoading(true);
               fetchSales(true);
             }}
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <Text style={{ color: colors.textSecondary, fontWeight: '700' }}>✕</Text>
           </TouchableOpacity>

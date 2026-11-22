@@ -304,7 +304,29 @@ async def test_production_preflight_validator():
     with pytest.raises(ValueError, match="cannot contain '\\*' wildcard"):
         bad_settings_cors.validate_production_invariants()
 
-    # 4. Valid production settings pass
+    # 4. Reject short JWT secret key (< 32 chars)
+    bad_settings_short_key = Settings(
+        app_env="production",
+        debug=False,
+        jwt_secret_key="short_secret_key_12345",
+        allowed_origins=["https://pos.mybakery.com"],
+        database_url="postgresql+asyncpg://lumapos_app:pass@127.0.0.1:5433/lumapos",
+    )
+    with pytest.raises(ValueError, match="must be at least 32 characters long"):
+        bad_settings_short_key.validate_production_invariants()
+
+    # 5. Reject DATABASE_URL without password
+    bad_settings_no_pw = Settings(
+        app_env="production",
+        debug=False,
+        jwt_secret_key="c" * 64,
+        allowed_origins=["https://pos.mybakery.com"],
+        database_url="postgresql+asyncpg://lumapos_app@127.0.0.1:5433/lumapos",
+    )
+    with pytest.raises(ValueError, match="must contain a non-empty password"):
+        bad_settings_no_pw.validate_production_invariants()
+
+    # 6. Valid production settings pass
     good_settings = Settings(
         app_env="production",
         debug=False,
@@ -318,6 +340,7 @@ async def test_production_preflight_validator():
 
 async def test_cli_password_reset_logic():
     """Verify execute_password_reset resets password, clears lockout, and writes audit log."""
+    import asyncio
     from sqlalchemy import select
     from app.cli import execute_password_reset
     from app.core.database import get_session_factory
@@ -340,7 +363,26 @@ async def test_cli_password_reset_logic():
             },
         )
 
-        # Trigger failed login attempts to simulate a lockout
+        # 1. Obtain a valid token with original password before lockout/reset
+        login_res_old = await client.post(
+            "/api/v1/auth/login",
+            headers={"X-Forwarded-For": "10.20.30.40"},
+            json={"username": "clitargetuser", "password": "OldPassword123!"},
+        )
+        assert login_res_old.status_code == 200
+        old_token = login_res_old.json()["access_token"]
+
+        # Verify old token works initially
+        me_res = await client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {old_token}"},
+        )
+        assert me_res.status_code == 200
+
+        # Wait so JWT integer timestamp (iat) is strictly earlier than password reset
+        await asyncio.sleep(1.05)
+
+        # 2. Trigger failed login attempts to simulate a lockout
         for _ in range(5):
             await client.post(
                 "/api/v1/auth/login",
@@ -355,7 +397,7 @@ async def test_cli_password_reset_logic():
             row = (await session.execute(stmt)).scalar_one_or_none()
             assert row is not None
 
-        # Execute CLI password reset
+        # 3. Execute CLI password reset
         await execute_password_reset("clitargetuser", "NewAdminSetPassword456!")
 
         # Verify password updated in DB
@@ -382,4 +424,30 @@ async def test_cli_password_reset_logic():
             ).scalar_one_or_none()
             assert audit_entry is not None
             assert audit_entry.action == "PASSWORD_RESET"
+
+        # 4. Verify the old token is now REJECTED as revoked
+        me_res_after = await client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {old_token}"},
+        )
+        assert me_res_after.status_code == 401
+        assert "revoked" in me_res_after.json()["detail"].lower()
+
+        # Wait so new login timestamp (iat) is strictly later than password reset
+        await asyncio.sleep(1.05)
+
+        # 5. Verify login works with new password and issues a working token
+        login_res_new = await client.post(
+            "/api/v1/auth/login",
+            headers={"X-Forwarded-For": "10.20.30.40"},
+            json={"username": "clitargetuser", "password": "NewAdminSetPassword456!"},
+        )
+        assert login_res_new.status_code == 200
+        new_token = login_res_new.json()["access_token"]
+
+        me_res_new = await client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {new_token}"},
+        )
+        assert me_res_new.status_code == 200
 

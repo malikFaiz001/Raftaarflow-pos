@@ -369,7 +369,12 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
             )}
           </KeyboardAwareForm>
 
-          <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
+          <TouchableOpacity
+            style={[styles.closeBtn, { minHeight: 48, justifyContent: 'center' }]}
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Close cash drawer"
+          >
             <Text style={styles.closeBtnText}>Done</Text>
           </TouchableOpacity>
         </View>

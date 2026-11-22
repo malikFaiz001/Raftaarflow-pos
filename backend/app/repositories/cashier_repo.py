@@ -60,7 +60,28 @@ class CashierRepository:
         self.session.add(revoked)
         await self.session.flush()
 
-    async def is_token_revoked(self, jti: str) -> bool:
+    async def is_token_revoked(
+        self,
+        jti: str,
+        cashier_id: Optional[int] = None,
+        iat: Optional[datetime] = None,
+    ) -> bool:
         stmt = select(RevokedToken.jti).where(RevokedToken.jti == jti)
         result = await self.session.execute(stmt)
-        return result.scalar_one_or_none() is not None
+        if result.scalar_one_or_none() is not None:
+            return True
+
+        if cashier_id is not None:
+            stmt_all = select(RevokedToken).where(
+                RevokedToken.jti == f"ALL:{cashier_id}",
+                RevokedToken.cashier_id == cashier_id,
+            )
+            res_all = await self.session.execute(stmt_all)
+            marker = res_all.scalar_one_or_none()
+            if marker is not None:
+                if iat is None:
+                    return True
+                if iat <= marker.revoked_at:
+                    return True
+
+        return False

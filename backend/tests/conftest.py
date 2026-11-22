@@ -55,6 +55,7 @@ def setup_disposable_test_database():
     # Point application settings to the disposable test DB BEFORE running migrations
     settings.database_url = test_app_url
     settings.database_admin_url = test_admin_url
+    settings.trusted_proxies = ["127.0.0.1", "::1", "testclient"]
 
     # Set environment variables for Alembic
     os.environ["DATABASE_ADMIN_URL"] = test_admin_url

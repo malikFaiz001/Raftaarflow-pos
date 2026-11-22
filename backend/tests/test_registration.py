@@ -68,7 +68,13 @@ async def test_successful_registration_with_all_fields():
             headers={"Authorization": f"Bearer {token}"},
         )
         assert settings_res.status_code == 200
-        assert settings_res.json()["shop_name"] == "Bilal General Store"
+        settings_data = settings_res.json()
+        assert settings_data["shop_name"] == "Bilal General Store"
+        # Verify no placeholder or mock data is injected on registration (Task 6)
+        assert settings_data["phone_number"] == ""
+        assert settings_data["shop_address"] == ""
+        assert settings_data["tax_info"] == ""
+        assert "LumaPOS Mega Store" not in str(settings_data)
 
 
 @pytest.mark.asyncio

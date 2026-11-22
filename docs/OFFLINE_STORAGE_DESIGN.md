@@ -36,20 +36,21 @@ It addresses:
 
 ## 3. Storage Layer Evaluation (Android)
 
-### 1. `react-native-keychain` (Hardware Keystore / EncryptedSharedPreferences)
-- **Intended Use:** Authentication tokens (JWT access tokens, refresh tokens, active cashier ID).
-- **Physical Limits:** Android KeyStore is limited to tiny payloads (<16 KB). Never use for catalog data, categories, or transaction queues.
-- **Security:** Hardware-backed (TEE/StrongBox) on modern Android devices; tamper-resistant.
+### 1. Current Architecture: `react-native-keychain` + In-Memory Store
+- **Current Role:** All local persistent storage operates through `react-native-keychain` service keys (`com.raftaarflow.pos.offline.catalog.shop_<id>`, `com.raftaarflow.pos.offline.cart`, `com.raftaarflow.pos.offline.outbox.shop_<id>`) backed by an in-memory `memoryStore` in `src/services/offlineDb.js`.
+- **AsyncStorage Status:** `@react-native-async-storage/async-storage` is **NOT installed** in `package.json` and is not used in the application.
+- **Physical Characteristics & Limits:**
+  - On Android, `react-native-keychain` stores payloads in hardware-backed KeyStore / EncryptedSharedPreferences.
+  - While this secures authentication tokens and provides persistence across app reloads, KeyStore / SharedPreferences is designed for small credentials (<16–64 KB depending on device manufacturer and TEE implementation).
+  - For small pilots (<500 products), serialized JSON strings fit comfortably. However, storing large catalogs (>1,000 products) in Keychain fields risks Android SharedPreferences I/O degradation or memory pressure during JSON deserialization.
 
-### 2. `@react-native-async-storage/async-storage` (SQLite-backed Key-Value)
-- **Current Role:** Caching catalog snapshot, category tree, saved cart draft, outbox queue.
-- **Physical Limits:** Default SQLite cursor window on Android is **2 MB** per entry; AsyncStorage has a 6MB soft limit unless overridden via `AsyncStorage_db_size_in_mb`. Storing huge single JSON strings risks `RowTooBigException` during cursor reading.
-- **Suitability:** Perfectly adequate for 500 to 2,500 products (~1–2 MB total). Begins to degrade in JSON parse/stringify latency when catalog exceeds 5,000 items.
-
-### 3. Dedicated SQLite / OP-SQLite / WatermelonDB (Long-Term Recommendation)
-- For deployments exceeding 5,000 SKUs or hypermarket scale:
-  - Migrate local catalog from JSON AsyncStorage to **OP-SQLite** (`@op-engineering/op-sqlite`) or **WatermelonDB**.
-  - Provides indexed B-Tree lookups on `barcode` and `sku` in <2ms without loading entire catalogs into JS heap memory.
+### 2. Embedded Database Recommendation: OP-SQLite / SQLite
+- **Long-Term Recommendation (Post-Pilot):**
+  - Migrate local catalog, outbox queue, and sales drafts to a dedicated embedded SQLite engine such as **OP-SQLite** (`@op-engineering/op-sqlite`) or **WatermelonDB**.
+  - **Benefits:**
+    - True B-Tree indexes on `barcode` and `sku` for instantaneous (<2ms) lookups without loading the entire catalog into JavaScript memory.
+    - Eliminates single-blob JSON serialization bottlenecks.
+    - Transactional ACID guarantees for the offline Outbox queue.
 
 ---
 
