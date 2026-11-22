@@ -109,7 +109,7 @@ class ReturnService:
             )
             return_items_to_create.append((return_item, sale_item))
 
-        return_number = await self.return_repo.next_return_number()
+        return_number = await self.return_repo.next_return_number(shop_id=shop_id)
         actor = f"cashier:{cashier_username}"
 
         sale_return = SaleReturn(

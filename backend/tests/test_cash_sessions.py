@@ -153,3 +153,37 @@ async def test_cash_session_full_lifecycle():
             },
         )
         assert closed_mov.status_code == 409
+
+
+async def test_concurrent_session_number_generation_uniqueness():
+    """Verify concurrent next_session_number invocations produce distinct, shop-scoped session numbers."""
+    import asyncio
+    from app.core.database import get_session_factory
+    from app.repositories.cash_session_repo import CashSessionRepository
+    from app.repositories.sale_return_repo import SaleReturnRepository
+
+    factory = get_session_factory()
+
+    async def get_cs_num():
+        async with factory() as s:
+            repo = CashSessionRepository(s)
+            return await repo.next_session_number(shop_id=42)
+
+    async def get_ret_num():
+        async with factory() as s:
+            repo = SaleReturnRepository(s)
+            return await repo.next_return_number(shop_id=42)
+
+    tasks_cs = [get_cs_num() for _ in range(50)]
+    cs_numbers = await asyncio.gather(*tasks_cs)
+    assert len(cs_numbers) == 50
+    assert len(set(cs_numbers)) == 50, "Duplicate session numbers generated concurrently!"
+    for num in cs_numbers:
+        assert num.startswith("CS-0042-")
+
+    tasks_ret = [get_ret_num() for _ in range(50)]
+    ret_numbers = await asyncio.gather(*tasks_ret)
+    assert len(ret_numbers) == 50
+    assert len(set(ret_numbers)) == 50, "Duplicate return numbers generated concurrently!"
+    for num in ret_numbers:
+        assert num.startswith("RET-0042-")

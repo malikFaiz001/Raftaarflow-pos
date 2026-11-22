@@ -1,6 +1,8 @@
 """Repository for cash_sessions and cash_movements tables."""
 
+from datetime import datetime, timezone
 from decimal import Decimal
+import secrets
 from typing import Dict, List, Optional
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -90,8 +92,16 @@ class CashSessionRepository:
         expected = session_obj.opening_float + sales_cash - refunds_cash + pay_in - pay_out
         return expected
 
-    async def next_session_number(self) -> str:
-        stmt = select(func.count(CashSession.id))
-        res = await self.session.execute(stmt)
-        count = (res.scalar_one() or 0) + 1
-        return f"CS-{count:06d}"
+    async def next_session_number(self, shop_id: Optional[int] = None) -> str:
+        date_str = datetime.now(timezone.utc).strftime("%Y%m%d")
+        rand_suffix = secrets.token_hex(3).upper()
+        if shop_id is not None:
+            stmt = select(func.count(CashSession.id)).where(CashSession.shop_id == shop_id)
+            res = await self.session.execute(stmt)
+            count = (res.scalar_one() or 0) + 1
+            return f"CS-{shop_id:04d}-{date_str}-{count:04d}-{rand_suffix}"
+        else:
+            stmt = select(func.count(CashSession.id))
+            res = await self.session.execute(stmt)
+            count = (res.scalar_one() or 0) + 1
+            return f"CS-{date_str}-{count:06d}-{rand_suffix}"

@@ -39,7 +39,7 @@ class CashSessionService:
         if active:
             raise ConflictException(f"Cash session {active.session_number} is already open for this shop")
 
-        session_number = await self.repo.next_session_number()
+        session_number = await self.repo.next_session_number(shop_id=shop_id)
         new_session = CashSession(
             shop_id=shop_id,
             cashier_id=cashier_id,
