@@ -697,7 +697,7 @@ export default function RegisterScreen({ navigation }) {
       {/* Official Top App Header */}
       <AppHeader subtitle="REGISTER 01" />
       <SyncStatusBar />
-      <AnnouncementBar message="Raftaar Flow POS · PKR" />
+      <AnnouncementBar message="Raftar Flow POS · PKR" icon="" />
 
       {/* Screen Title & Search Section */}
       <View style={[styles.topSection, { backgroundColor: colors.background }]}>
@@ -1229,7 +1229,7 @@ export default function RegisterScreen({ navigation }) {
           onRetry={() => {
             const keyToRetry = checkoutTimeout.activeKey;
             setCheckoutTimeout(null);
-            handleCheckout(keyToRetry);
+            executeCheckout();
           }}
           onCancel={() => setCheckoutTimeout(null)}
         />
@@ -1540,17 +1540,17 @@ const styles = StyleSheet.create({
   printBtnContent: { flexDirection: 'row', alignItems: 'center' },
   printBtnText: { fontSize: 16, fontWeight: '800' },
   cashDrawerHeaderBtn: {
-    backgroundColor: '#EEF2FF',
+    backgroundColor: '#ECFDF5',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
+    borderColor: '#A7F3D0',
   },
   cashDrawerHeaderBtnText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#4338CA',
+    color: '#047857',
   },
   cashCalcBox: {
     borderRadius: 14,

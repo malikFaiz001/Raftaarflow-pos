@@ -14,7 +14,6 @@ import { useTheme } from '../theme/ThemeContext';
 import { categoryService } from '../services/api';
 import { mapApiError } from '../services/apiError';
 import { offlineDb } from '../services/offlineDb';
-import KeyboardAwareForm from './KeyboardAwareForm';
 import { InlineFieldValidation } from './states';
 
 /**
@@ -246,7 +245,12 @@ export default function AddCategoryModal({
     >
       <View style={[styles.overlay, { backgroundColor: 'rgba(0, 0, 0, 0.65)' }]}>
         <View style={[styles.card, { backgroundColor: cardBg, borderColor: colors.border }]}>
-          <KeyboardAwareForm contentContainerStyle={{ paddingBottom: 8 }} testID="add-category-form">
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: 12 }}
+            testID="add-category-form"
+          >
             {/* Header */}
             <View style={styles.header}>
               <View>
@@ -422,7 +426,7 @@ export default function AddCategoryModal({
                 )}
               </TouchableOpacity>
             </View>
-          </KeyboardAwareForm>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -434,11 +438,12 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: 16,
   },
   card: {
-    width: '100%',
-    maxWidth: 420,
+    width: '90%',
+    maxWidth: 440,
+    maxHeight: '85%',
     borderRadius: 20,
     borderWidth: 1,
     padding: 20,

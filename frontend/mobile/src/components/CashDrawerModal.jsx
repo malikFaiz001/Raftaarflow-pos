@@ -9,6 +9,7 @@ import {
   StyleSheet,
   ActivityIndicator,
   Platform,
+  ScrollView,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { cashSessionService } from '../services/api';
@@ -209,9 +210,14 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
             )}
           </View>
 
-          <KeyboardAwareForm style={styles.contentArea} testID="cash-drawer-form">
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: 12 }}
+            testID="cash-drawer-form"
+          >
             {loading ? (
-              <ActivityIndicator size="large" color="#4F46E5" style={{ marginVertical: 32 }} />
+              <ActivityIndicator size="large" color="#10A37F" style={{ marginVertical: 32 }} />
             ) : activeTab === 'status' && currentSession ? (
               <View style={styles.statusView}>
                 <View style={styles.statRow}>
@@ -367,7 +373,7 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
                 </TouchableOpacity>
               </View>
             )}
-          </KeyboardAwareForm>
+          </ScrollView>
 
           <TouchableOpacity
             style={[styles.closeBtn, { minHeight: 48, justifyContent: 'center' }]}
@@ -412,9 +418,10 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   modalBox: {
-    width: '100%',
+    width: '90%',
     maxWidth: 440,
-    borderRadius: 16,
+    maxHeight: '85%',
+    borderRadius: 20,
     padding: 20,
     elevation: 6,
   },
@@ -436,7 +443,7 @@ const styles = StyleSheet.create({
   },
   activeTab: {
     borderBottomWidth: 2,
-    borderBottomColor: '#4F46E5',
+    borderBottomColor: '#10A37F',
   },
   tabText: {
     fontSize: 14,
@@ -444,11 +451,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   activeTabText: {
-    color: '#4F46E5',
+    color: '#10A37F',
     fontWeight: '700',
   },
   contentArea: {
-    maxHeight: 320,
+    width: '100%',
   },
   statRow: {
     flexDirection: 'row',
@@ -467,7 +474,7 @@ const styles = StyleSheet.create({
     color: '#1E293B',
   },
   expectedRow: {
-    backgroundColor: '#EEF2FF',
+    backgroundColor: '#ECFDF5',
     padding: 10,
     borderRadius: 8,
     marginTop: 10,
@@ -475,12 +482,12 @@ const styles = StyleSheet.create({
   expectedLabel: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#312E81',
+    color: '#065F46',
   },
   expectedValue: {
     fontSize: 15,
     fontWeight: '800',
-    color: '#4338CA',
+    color: '#047857',
   },
   formGroup: {
     marginBottom: 12,
@@ -529,7 +536,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   primaryBtn: {
-    backgroundColor: '#4F46E5',
+    backgroundColor: '#10A37F',
     paddingVertical: 12,
     borderRadius: 8,
     alignItems: 'center',

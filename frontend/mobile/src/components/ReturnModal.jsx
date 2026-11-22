@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   Switch,
   Platform,
+  ScrollView,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { returnService } from '../services/api';
@@ -125,7 +126,12 @@ export const ReturnModal = ({ visible, sale, onClose, onSuccess }) => {
             Receipt #{sale.sale_number} • Total: PKR {parseFloat(sale.total_amount).toFixed(2)}
           </Text>
 
-          <KeyboardAwareForm style={styles.itemsList} testID="return-form">
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: 12 }}
+            testID="return-form"
+          >
             {items.map((item) => {
               const retInfo = returnItems[item.id];
               const maxQty = parseFloat(item.quantity);
@@ -217,7 +223,7 @@ export const ReturnModal = ({ visible, sale, onClose, onSuccess }) => {
                 )}
               </TouchableOpacity>
             </View>
-          </KeyboardAwareForm>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -233,10 +239,10 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   modalBox: {
-    width: '100%',
-    maxWidth: 480,
-    maxHeight: '90%',
-    borderRadius: 16,
+    width: '90%',
+    maxWidth: 440,
+    maxHeight: '85%',
+    borderRadius: 20,
     padding: 20,
     elevation: 6,
   },
