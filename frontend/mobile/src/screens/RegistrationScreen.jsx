@@ -10,19 +10,22 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  Image,
+  StatusBar,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import { mapApiError } from '../services/apiError';
-import RaftarFlowLogo from '../components/RaftarFlowLogo';
+import BrandBottomWave from '../components/BrandBottomWave';
+import BitnekaFooter from '../components/BitnekaFooter';
 import AnnouncementBar from '../components/AnnouncementBar';
 import { InlineFieldValidation } from '../components/states';
 
 export default function RegistrationScreen() {
   const { register } = useAuth();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const navigation = useNavigation();
 
   const [name, setName] = useState('');
@@ -137,31 +140,33 @@ export default function RegistrationScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.background : '#FFFFFF' }]}>
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardView}
       >
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: 220 }]}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Header */}
+          {/* Header: Seamless Logo with zero sticker framing */}
           <View style={styles.brandContainer}>
-            <View style={styles.logoBadgeContainer}>
-              <RaftarFlowLogo size={72} variant="icon" showBackground={false} />
-            </View>
-            <Text style={[styles.brandTitle, { color: colors.text }]}>Raftar Flow</Text>
-            <Text style={[styles.brandSubtitle, { color: colors.primary }]}>CREATE YOUR ACCOUNT</Text>
+            <Image
+              source={require('../../assets/raftar-flow-logo.png')}
+              style={styles.logoImage}
+              resizeMode="contain"
+              accessibilityLabel="Raftar Flow"
+            />
           </View>
 
           {/* Announcement Bar */}
           <View style={{ marginBottom: 16 }}>
-            <AnnouncementBar message="Raftaar Flow POS • Offline-first • Multi-tenant Active" />
+            <AnnouncementBar message="Raftar Flow POS • Offline-first • Multi-tenant Active" />
           </View>
 
           {/* Form Card */}
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View style={[styles.card, { backgroundColor: isDark ? colors.surface : '#FFFFFF', borderColor: isDark ? colors.border : '#E2E8F0' }]}>
             <Text style={[styles.cardHeader, { color: colors.text }]}>Create Your Account</Text>
             <Text style={[styles.cardDesc, { color: colors.textSecondary }]}>
               Set up your shop and start selling with fast, secure checkout.
@@ -377,15 +382,13 @@ export default function RegistrationScreen() {
               </Text>
             </TouchableOpacity>
           </View>
-
-          {/* Footer Info */}
-          <View style={styles.footer}>
-            <Text style={[styles.footerText, { color: colors.textSecondary }]}>
-              Raftaar Flow POS • Simple retail for Pakistani shops
-            </Text>
-          </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Two-Tone Sweeping Wave with Global Bitneka Attribution */}
+      <BrandBottomWave height={190}>
+        <BitnekaFooter variant="onDark" />
+      </BrandBottomWave>
     </SafeAreaView>
   );
 }
@@ -404,10 +407,13 @@ const styles = StyleSheet.create({
   },
   brandContainer: {
     alignItems: 'center',
-    marginBottom: 24,
+    marginBottom: 20,
+    marginTop: 8,
   },
-  logoBadgeContainer: {
-    marginBottom: 10,
+  logoImage: {
+    width: 210,
+    height: 75,
+    alignSelf: 'center',
   },
   brandTitle: {
     fontSize: 28,

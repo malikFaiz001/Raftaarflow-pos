@@ -32,6 +32,7 @@ import { SyncStatusBar } from '../components/SyncStatusBar';
 import { ReceiveStockModal } from '../components/ReceiveStockModal';
 import { groupProductFamilies } from '../utils/productGrouping';
 import KeyboardAwareForm from '../components/KeyboardAwareForm';
+import BitnekaFooter from '../components/BitnekaFooter';
 import {
   EmptyState,
   NoResultsState,
@@ -1185,47 +1186,50 @@ export default function InventoryScreen() {
             )
           }
           ListFooterComponent={
-            totalPages > 1 ? (
-              <View style={styles.paginationRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.pageBtn,
-                    { borderColor: colors.border, backgroundColor: colors.surfaceSubtle },
-                    currentPage <= 1 && { opacity: 0.4 },
-                  ]}
-                  disabled={currentPage <= 1}
-                  onPress={() => {
-                    const prev = Math.max(1, currentPage - 1);
-                    setCurrentPage(prev);
-                    fetchProducts(prev);
-                  }}
-                  accessibilityLabel="Previous Page"
-                >
-                  <Text style={[styles.pageBtnText, { color: colors.text }]}>‹ Previous</Text>
-                </TouchableOpacity>
+            <View>
+              {totalPages > 1 && (
+                <View style={styles.paginationRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.pageBtn,
+                      { borderColor: colors.border, backgroundColor: colors.surfaceSubtle },
+                      currentPage <= 1 && { opacity: 0.4 },
+                    ]}
+                    disabled={currentPage <= 1}
+                    onPress={() => {
+                      const prev = Math.max(1, currentPage - 1);
+                      setCurrentPage(prev);
+                      fetchProducts(prev);
+                    }}
+                    accessibilityLabel="Previous Page"
+                  >
+                    <Text style={[styles.pageBtnText, { color: colors.text }]}>‹ Previous</Text>
+                  </TouchableOpacity>
 
-                <Text style={[styles.pageIndicatorText, { color: colors.textSecondary }]}>
-                  Page {currentPage} of {totalPages} ({totalProducts} items)
-                </Text>
+                  <Text style={[styles.pageIndicatorText, { color: colors.textSecondary }]}>
+                    Page {currentPage} of {totalPages} ({totalProducts} items)
+                  </Text>
 
-                <TouchableOpacity
-                  style={[
-                    styles.pageBtn,
-                    { borderColor: colors.border, backgroundColor: colors.surfaceSubtle },
-                    currentPage >= totalPages && { opacity: 0.4 },
-                  ]}
-                  disabled={currentPage >= totalPages}
-                  onPress={() => {
-                    const next = Math.min(totalPages, currentPage + 1);
-                    setCurrentPage(next);
-                    fetchProducts(next);
-                  }}
-                  accessibilityLabel="Next Page"
-                >
-                  <Text style={[styles.pageBtnText, { color: colors.text }]}>Next ›</Text>
-                </TouchableOpacity>
-              </View>
-            ) : null
+                  <TouchableOpacity
+                    style={[
+                      styles.pageBtn,
+                      { borderColor: colors.border, backgroundColor: colors.surfaceSubtle },
+                      currentPage >= totalPages && { opacity: 0.4 },
+                    ]}
+                    disabled={currentPage >= totalPages}
+                    onPress={() => {
+                      const next = Math.min(totalPages, currentPage + 1);
+                      setCurrentPage(next);
+                      fetchProducts(next);
+                    }}
+                    accessibilityLabel="Next Page"
+                  >
+                    <Text style={[styles.pageBtnText, { color: colors.text }]}>Next ›</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+              <BitnekaFooter variant="onLight" style={{ marginVertical: 20 }} />
+            </View>
           }
         />
       )}

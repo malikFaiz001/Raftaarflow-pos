@@ -26,16 +26,8 @@ const RAFTAR_LOGO = require('./assets/raftar-flow-logo.png');
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
-// Crash-safe react-native-svg resolution
-let SvgComponent: any = null;
-let PathComponent: any = null;
-try {
-  const RNSvg = require('react-native-svg');
-  SvgComponent = RNSvg.default || RNSvg.Svg;
-  PathComponent = RNSvg.Path;
-} catch {
-  // Graceful fallback to pure React Native View geometry
-}
+import BrandBottomWave from './src/components/BrandBottomWave';
+import BitnekaFooter from './src/components/BitnekaFooter';
 
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
@@ -165,41 +157,12 @@ function LaunchSplashScreen() {
       </Animated.View>
 
       {/* Two-Tone Sweeping Wave Footer Container (Brochure Design) */}
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.waveContainer,
-          {
-            transform: [{ translateY: waveTranslateY }],
-          },
-        ]}
-      >
-        {SvgComponent && PathComponent ? (
-          <SvgComponent width="100%" height="100%" viewBox="0 0 375 240" preserveAspectRatio="none">
-            {/* Layer 1 (Back Ribbon — Vibrant Emerald Green #10A37F) */}
-            <PathComponent
-              d="M0,68 C110,125 255,95 375,18 L375,240 L0,240 Z"
-              fill="#10A37F"
-            />
-            {/* Layer 2 (Front Base — Deep Brand Navy #0F2942) */}
-            <PathComponent
-              d="M0,96 C115,152 260,122 375,48 L375,240 L0,240 Z"
-              fill="#0F2942"
-            />
-          </SvgComponent>
-        ) : (
-          <View style={StyleSheet.absoluteFill}>
-            <View style={styles.fallbackEmeraldLayer} />
-            <View style={styles.fallbackNavyLayer} />
-            <View style={styles.fallbackNavyBase} />
-          </View>
-        )}
-
-        {/* Subtle Brand Footer Tagline inside the Navy Wave */}
-        <View style={[styles.footerTextContainer, { paddingBottom: Math.max(16, insets.bottom + 16) }]}>
-          <Text style={styles.footerTagline}>FAST  •  SAFE  •  RELIABLE</Text>
+      <BrandBottomWave animatedTranslateY={waveTranslateY}>
+        <Text style={styles.footerTagline}>FAST  •  SAFE  •  RELIABLE</Text>
+        <View style={{ marginTop: 6 }}>
+          <BitnekaFooter variant="onDark" />
         </View>
-      </Animated.View>
+      </BrandBottomWave>
     </View>
   );
 }
@@ -289,22 +252,6 @@ const styles = StyleSheet.create({
   splashSpinner: {
     marginTop: 28,
   },
-  waveContainer: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: '32%',
-    overflow: 'hidden',
-  },
-  footerTextContainer: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   footerTagline: {
     color: 'rgba(255, 255, 255, 0.75)',
     fontSize: 12,
@@ -312,35 +259,5 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
     textAlign: 'center',
     textTransform: 'uppercase',
-  },
-  fallbackEmeraldLayer: {
-    position: 'absolute',
-    top: 20,
-    left: -40,
-    right: -40,
-    height: 260,
-    backgroundColor: '#10A37F',
-    borderTopLeftRadius: 220,
-    borderTopRightRadius: 80,
-    transform: [{ rotate: '-6deg' }, { scaleX: 1.25 }],
-  },
-  fallbackNavyLayer: {
-    position: 'absolute',
-    top: 48,
-    left: -40,
-    right: -40,
-    height: 260,
-    backgroundColor: '#0F2942',
-    borderTopLeftRadius: 220,
-    borderTopRightRadius: 80,
-    transform: [{ rotate: '-6deg' }, { scaleX: 1.25 }],
-  },
-  fallbackNavyBase: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: '40%',
-    backgroundColor: '#0F2942',
   },
 });

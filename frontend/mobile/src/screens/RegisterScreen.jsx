@@ -995,6 +995,12 @@ export default function RegisterScreen({ navigation }) {
                     PKR {Math.max(0, (parseFloat(cashReceived) || totalPrice) - totalPrice).toFixed(2)}
                   </Text>
                 </View>
+
+                <View style={styles.receiptDashedLine} />
+
+                <Text style={styles.receiptFooterText}>WWW.BITNEKA.COM</Text>
+                <Text style={styles.receiptSubFooterText}>Product by Bitneka Technologies</Text>
+                <Text style={styles.receiptSubFooterText}>Cell: +923330200750</Text>
               </View>
 
               {/* Back to Cart Action */}
@@ -1510,6 +1516,22 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
     fontSize: 11,
     color: '#1E293B',
+  },
+  receiptFooterText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#0F172A',
+    textAlign: 'center',
+    marginTop: 4,
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+  },
+  receiptSubFooterText: {
+    fontSize: 8,
+    fontWeight: '600',
+    color: '#64748B',
+    textAlign: 'center',
+    marginTop: 2,
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
   },
   backToCartRow: { marginVertical: 10 },
   backToCartText: { fontSize: 13, fontWeight: '700' },

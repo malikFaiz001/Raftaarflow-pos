@@ -10,6 +10,8 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  Image,
+  StatusBar,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -17,12 +19,13 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import { mapApiError } from '../services/apiError';
-import RaftarFlowLogo from '../components/RaftarFlowLogo';
+import BrandBottomWave from '../components/BrandBottomWave';
+import BitnekaFooter from '../components/BitnekaFooter';
 import { TooManyAttemptsState, InlineFieldValidation } from '../components/states';
 
 export default function LoginScreen() {
   const { login } = useAuth();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const navigation = useNavigation();
   const route = useRoute();
 
@@ -95,26 +98,28 @@ export default function LoginScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.background : '#FFFFFF' }]}>
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardView}
       >
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: 220 }]}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Brand Header */}
+          {/* Brand Header: Seamless Logo with zero sticker framing */}
           <View style={styles.brandContainer}>
-            <View style={{ marginBottom: 12 }}>
-              <RaftarFlowLogo size={84} variant="icon" showBackground={false} isDark={colors.mode === 'dark'} />
-            </View>
-            <Text style={[styles.brandTitle, { color: colors.text }]}>Raftar Flow</Text>
-            <Text style={[styles.brandSubtitle, { color: colors.primary, letterSpacing: 2 }]}>CASHIER TERMINAL</Text>
+            <Image
+              source={require('../../assets/raftar-flow-logo.png')}
+              style={styles.logoImage}
+              resizeMode="contain"
+              accessibilityLabel="Raftar Flow"
+            />
           </View>
 
           {/* Login Card */}
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View style={[styles.card, { backgroundColor: isDark ? colors.surface : '#FFFFFF', borderColor: isDark ? colors.border : '#E2E8F0' }]}>
             <Text style={[styles.cardHeader, { color: colors.text }]}>Sign in to your shift</Text>
             <Text style={[styles.cardDesc, { color: colors.textSecondary }]}>
               Enter your individual cashier credentials to begin transactions.
@@ -265,15 +270,13 @@ export default function LoginScreen() {
               </Text>
             </TouchableOpacity>
           </View>
-
-          {/* Footer Info */}
-          <View style={styles.footer}>
-            <Text style={[styles.footerText, { color: colors.textSecondary }]}>
-              Raftaar Flow POS • Single Cashier Security
-            </Text>
-          </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Two-Tone Sweeping Wave with Global Bitneka Attribution */}
+      <BrandBottomWave height={190}>
+        <BitnekaFooter variant="onDark" />
+      </BrandBottomWave>
     </SafeAreaView>
   );
 }
@@ -292,23 +295,13 @@ const styles = StyleSheet.create({
   },
   brandContainer: {
     alignItems: 'center',
-    marginBottom: 32,
+    marginBottom: 20,
+    marginTop: 8,
   },
-  logoBadge: {
-    width: 64,
-    height: 64,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    elevation: 4,
-  },
-  logoIcon: {
-    fontSize: 32,
-    color: '#FFFFFF',
+  logoImage: {
+    width: 210,
+    height: 75,
+    alignSelf: 'center',
   },
   brandTitle: {
     fontSize: 28,

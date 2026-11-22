@@ -10,6 +10,7 @@ import { mapApiError } from '../services/apiError';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import AppHeader from '../components/AppHeader';
+import BitnekaFooter from '../components/BitnekaFooter';
 import { SkeletonShimmer, ErrorState, OldDataState, SessionExpiredSheet } from '../components/states';
 
 // Hardcoded weekly data for the chart to match the screenshot
@@ -204,6 +205,7 @@ export default function AnalysisScreen() {
           </View>
         </View>
 
+        <BitnekaFooter variant="onLight" style={{ marginVertical: 20 }} />
         <View style={{ height: 24 }} />
       </ScrollView>
       )}
