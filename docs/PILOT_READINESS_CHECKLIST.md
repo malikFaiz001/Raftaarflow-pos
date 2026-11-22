@@ -12,7 +12,7 @@ The following test suites have been verified with 100% pass rate locally:
 
 | Test Layer | Verified Test Count | Key Areas Covered |
 | :--- | :--- | :--- |
-| **Backend Integration & Unit** | **238 passed** (0 failed) | ADR-0004 Security Definer function, tenant isolation, category hierarchy (2 levels max), product variants, pack quantity, DB-backed login lockout, reverse proxy spoofing prevention, CLI password reset & token revocation, idempotency, money precision. |
+| **Backend Integration & Unit** | **240 passed** (0 failed) | ADR-0004 Security Definer function, tenant isolation, category hierarchy (2 levels max), product variants, pack quantity, DB-backed login lockout, reverse proxy spoofing prevention, CLI password reset & token revocation, idempotency, money precision, logo_url URI scheme validation, collision-safe session/return numbers. |
 | **Frontend Mobile (Jest)** | **134 passed** (0 failed) | UI-states kit (skeletons, empty, error/retry, saving state, session expired sheet), offline catalog search, outbox sync worker, partial sync error handling, variant selection modal, confirm dialogs, accessibility labels & minimum touch targets, outbox data persistence across session logout. |
 | **Migration Rehearsals** | **2 drills passed** | 1. Fresh install from zero on `lumapos_scratch_fresh`.<br>2. Upgrade path from live backup on `lumapos_scratch_v4` with depth trigger validation. |
 
@@ -76,7 +76,7 @@ The following tests **MUST** be performed by an engineer with physical hardware 
 
 | Gate | Requirement | Status |
 | :--- | :--- | :--- |
-| **G1** | All 238 backend tests pass against disposable test DB | **PASS** |
+| **G1** | All 240 backend tests pass against disposable test DB | **PASS** |
 | **G2** | All 134 frontend mobile tests pass | **PASS** |
 | **G3** | Zero direct updates to `products.stock` allowed (ADR-0004 intact) | **PASS** |
 | **G4** | Migration rehearsal succeeds on restored scratch database | **PASS** |
