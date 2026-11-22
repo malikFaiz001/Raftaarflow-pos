@@ -63,6 +63,16 @@ async def app_exception_handler(request: Request, exc: AppException) -> JSONResp
     )
 
 
+# Global unhandled exception handler: prevents internal tracebacks or secrets from leaking to clients
+@app.exception_handler(Exception)
+async def generic_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("Unhandled internal server exception on %s", request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An internal server error occurred. Please try again later."},
+    )
+
+
 # Security headers middleware
 @app.middleware("http")
 async def security_headers_middleware(request: Request, call_next):

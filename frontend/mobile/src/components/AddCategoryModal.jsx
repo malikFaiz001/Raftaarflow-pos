@@ -15,6 +15,7 @@ import { categoryService } from '../services/api';
 import { mapApiError } from '../services/apiError';
 import { offlineDb } from '../services/offlineDb';
 import KeyboardAwareForm from './KeyboardAwareForm';
+import { InlineFieldValidation } from './states';
 
 /**
  * AddCategoryModal: Combobox typeahead modal for Main Category and Sub Category.
@@ -264,11 +265,7 @@ export default function AddCategoryModal({
             </View>
 
             {/* Inline Error Message */}
-            {errorMsg ? (
-              <View style={[styles.errorBox, { backgroundColor: errorBoxBg }]}>
-                <Text style={styles.errorText}>{errorMsg}</Text>
-              </View>
-            ) : null}
+            <InlineFieldValidation error={errorMsg} />
 
             {/* Main Category Combobox */}
             <Text style={[styles.label, { color: colors.text }]}>Main Category *</Text>

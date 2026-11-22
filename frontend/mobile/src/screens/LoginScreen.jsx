@@ -7,17 +7,18 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
 } from 'react-native';
+import Toast from 'react-native-toast-message';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import { mapApiError } from '../services/apiError';
 import RaftarFlowLogo from '../components/RaftarFlowLogo';
+import { TooManyAttemptsState, InlineFieldValidation } from '../components/states';
 
 export default function LoginScreen() {
   const { login } = useAuth();
@@ -27,6 +28,9 @@ export default function LoginScreen() {
 
   const [username, setUsername] = useState(route.params?.registeredUsername || '');
   const [password, setPassword] = useState('');
+  const [usernameError, setUsernameError] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [lockoutSeconds, setLockoutSeconds] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
@@ -45,8 +49,23 @@ export default function LoginScreen() {
   const togglePasswordVisibility = () => setPasswordVisible((visible) => !visible);
 
   const handleLogin = async () => {
+    let hasError = false;
     const trimmedUsername = username.trim().toLowerCase();
-    if (!trimmedUsername || !password) {
+    if (!trimmedUsername) {
+      setUsernameError('Username is required.');
+      hasError = true;
+    } else {
+      setUsernameError('');
+    }
+
+    if (!password) {
+      setPasswordError('Password is required.');
+      hasError = true;
+    } else {
+      setPasswordError('');
+    }
+
+    if (hasError) {
       setErrorMessage('Please enter both your username and password.');
       return;
     }
@@ -56,6 +75,10 @@ export default function LoginScreen() {
     try {
       await login(trimmedUsername, password, rememberMe);
     } catch (err) {
+      if (err?.response?.status === 429) {
+        const retrySec = Number(err?.response?.data?.detail?.retry_after_seconds || err?.response?.headers?.['retry-after'] || 60);
+        setLockoutSeconds(retrySec);
+      }
       const { userMessage } = mapApiError(err);
       setErrorMessage(userMessage);
     } finally {
@@ -64,14 +87,11 @@ export default function LoginScreen() {
   };
 
   const handleForgotPassword = () => {
-    // Forgot Password: no backend password-recovery workflow exists yet.
-    // Report the backend requirements separately for approval.
-    Alert.alert(
-      'Forgot Password',
-      'A backend password-recovery workflow is not yet available. ' +
-      'Please contact your system administrator to reset your credentials.',
-      [{ text: 'OK', style: 'cancel' }]
-    );
+    Toast.show({
+      type: 'info',
+      text1: 'Forgot Password',
+      text2: 'Please contact your system administrator to reset your credentials.',
+    });
   };
 
   return (
@@ -106,7 +126,7 @@ export default function LoginScreen() {
                 styles.input,
                 {
                   backgroundColor: colors.input,
-                  borderColor: colors.border,
+                  borderColor: usernameError ? '#EF4444' : colors.border,
                   color: colors.text,
                 },
               ]}
@@ -115,15 +135,22 @@ export default function LoginScreen() {
               autoCapitalize="none"
               autoCorrect={false}
               value={username}
-              onChangeText={setUsername}
-              editable={!submitting}
+              onChangeText={(val) => {
+                setUsername(val);
+                if (usernameError) setUsernameError('');
+              }}
+              editable={!submitting && lockoutSeconds === 0}
             />
+            <InlineFieldValidation error={usernameError} />
 
             <Text style={[styles.label, { color: colors.text }]}>Password</Text>
             <View
               style={[
                 styles.passwordInputContainer,
-                { backgroundColor: colors.input, borderColor: colors.border },
+                {
+                  backgroundColor: colors.input,
+                  borderColor: passwordError ? '#EF4444' : colors.border,
+                },
               ]}
             >
               <TextInput
@@ -136,8 +163,11 @@ export default function LoginScreen() {
                 autoComplete="password"
                 textContentType="password"
                 value={password}
-                onChangeText={setPassword}
-                editable={!submitting}
+                onChangeText={(val) => {
+                  setPassword(val);
+                  if (passwordError) setPasswordError('');
+                }}
+                editable={!submitting && lockoutSeconds === 0}
                 accessibilityLabel="Password"
               />
               <TouchableOpacity
@@ -152,6 +182,7 @@ export default function LoginScreen() {
                 <Text style={styles.passwordToggleText}>{passwordVisible ? '🙈' : '👁'}</Text>
               </TouchableOpacity>
             </View>
+            <InlineFieldValidation error={passwordError} />
             {/* Remember Me row */}
             <View style={styles.rememberMeRow}>
               <TouchableOpacity
@@ -200,14 +231,21 @@ export default function LoginScreen() {
               </View>
             )}
 
+            {lockoutSeconds > 0 ? (
+              <TooManyAttemptsState
+                secondsRemaining={lockoutSeconds}
+                onCooldownFinish={() => setLockoutSeconds(0)}
+              />
+            ) : null}
+
             <TouchableOpacity
               style={[
                 styles.loginBtn,
                 { backgroundColor: colors.primary },
-                submitting && styles.loginBtnDisabled,
+                (submitting || lockoutSeconds > 0) && styles.loginBtnDisabled,
               ]}
               onPress={handleLogin}
-              disabled={submitting}
+              disabled={submitting || lockoutSeconds > 0}
             >
               {submitting ? (
                 <ActivityIndicator color={colors.onPrimary} />
@@ -249,8 +287,8 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'center',
     padding: 24,
+    paddingBottom: 48,
   },
   brandContainer: {
     alignItems: 'center',

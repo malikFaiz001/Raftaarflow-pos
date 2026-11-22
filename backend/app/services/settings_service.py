@@ -1,14 +1,17 @@
 """Service layer for Shop Settings operations."""
+from datetime import datetime, timezone, timedelta
 import io
 import os
 import uuid
 from fastapi import HTTPException
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ResourceNotFoundException
+from app.models.sale import Sale
 from app.models.shop import Shop
 from app.repositories.settings_repo import SettingsRepository
-from app.schemas.settings import ShopSettingsResponse, ShopSettingsUpdate
+from app.schemas.settings import RetentionStatusResponse, ShopSettingsResponse, ShopSettingsUpdate
 from app.storage import path_for
 
 
@@ -38,9 +41,88 @@ class SettingsService:
             settings.tax_info = data.tax_info
         if data.timezone is not None:
             settings.timezone = data.timezone
+        if data.retention_days is not None:
+            settings.retention_days = data.retention_days
+        if data.retention_auto_purge is not None:
+            settings.retention_auto_purge = data.retention_auto_purge
+
+        # Synchronize retention settings with shops table to prevent state drift
+        shop = await self.session.get(Shop, shop_id)
+        if shop is not None:
+            if data.retention_days is not None:
+                shop.retention_days = data.retention_days
+            if data.retention_auto_purge is not None:
+                shop.retention_auto_purge = data.retention_auto_purge
 
         updated = await self.repo.update_settings(settings)
         return ShopSettingsResponse.model_validate(updated)
+
+    async def get_retention_status(self, shop_id: int) -> RetentionStatusResponse:
+        settings = await self.repo.get_settings(shop_id)
+        if not settings:
+            raise ResourceNotFoundException("Shop settings not found")
+
+        retention_days = settings.retention_days or 90
+        retention_auto_purge = bool(settings.retention_auto_purge)
+
+        # Check oldest sale in shop
+        stmt = (
+            select(func.min(Sale.created_at))
+            .where(Sale.shop_id == shop_id)
+        )
+        res = await self.session.execute(stmt)
+        oldest_sale = res.scalar_one_or_none()
+
+        # Count sales older than retention_days
+        now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(days=retention_days)
+        warning_cutoff = now - timedelta(days=max(1, retention_days - 5))
+
+        count_stmt = (
+            select(func.count(Sale.id))
+            .where(Sale.shop_id == shop_id, Sale.created_at <= cutoff)
+        )
+        c_res = await self.session.execute(count_stmt)
+        eligible_count = int(c_res.scalar_one() or 0)
+
+        warning_stmt = (
+            select(func.count(Sale.id))
+            .where(Sale.shop_id == shop_id, Sale.created_at <= warning_cutoff)
+        )
+        w_res = await self.session.execute(warning_stmt)
+        warning_eligible_count = int(w_res.scalar_one() or 0)
+
+        warning_active = warning_eligible_count > 0
+
+        # Check if acknowledged within the last 24 hours
+        acknowledged = False
+        if settings.retention_warning_acknowledged_at:
+            time_diff = (now - settings.retention_warning_acknowledged_at).total_seconds()
+            if time_diff < 86400:
+                acknowledged = True
+
+        days_until_eligible = None
+        if oldest_sale:
+            days_old = (now - oldest_sale).days
+            days_until_eligible = max(0, retention_days - days_old)
+
+        return RetentionStatusResponse(
+            retention_days=retention_days,
+            retention_auto_purge=retention_auto_purge,
+            warning_active=warning_active and not acknowledged,
+            days_until_eligible=days_until_eligible,
+            oldest_record_date=oldest_sale,
+            eligible_sales_count=eligible_count,
+            warning_acknowledged=acknowledged,
+        )
+
+    async def acknowledge_retention_warning(self, shop_id: int) -> bool:
+        settings = await self.repo.get_settings(shop_id)
+        if not settings:
+            raise ResourceNotFoundException("Shop settings not found")
+        settings.retention_warning_acknowledged_at = datetime.now(timezone.utc)
+        await self.repo.update_settings(settings)
+        return True
 
     async def upload_logo(
         self, shop_id: int, raw_bytes: bytes, content_type: str, filename: str

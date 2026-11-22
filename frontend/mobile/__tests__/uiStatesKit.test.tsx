@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { Text, ActivityIndicator } from 'react-native';
+import { Text, ActivityIndicator, TouchableOpacity } from 'react-native';
 import {
   EmptyState,
   NoResultsState,
@@ -326,6 +326,49 @@ describe('UI States Kit Components', () => {
     });
     root = activeRenderer!.root;
     expect(root.findByProps({ testID: 'test-skel-card' })).toBeTruthy();
+  });
+
+  it('prevents duplicate submissions on rapid multiple taps when isSaving/isSubmitting is true', async () => {
+    const mockSaveApi = jest.fn().mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    function SaveButton() {
+      const [isSaving, setIsSaving] = React.useState(false);
+      const isSavingRef = React.useRef(false);
+
+      const handlePress = async () => {
+        if (isSavingRef.current) return;
+        isSavingRef.current = true;
+        setIsSaving(true);
+        try {
+          await mockSaveApi();
+        } finally {
+          isSavingRef.current = false;
+          setIsSaving(false);
+        }
+      };
+      return (
+        <TouchableOpacity testID="save-button" onPress={handlePress} disabled={isSaving}>
+          <Text>{isSaving ? 'Saving...' : 'Save'}</Text>
+        </TouchableOpacity>
+      );
+    }
+
+    act(() => {
+      activeRenderer = ReactTestRenderer.create(<SaveButton />);
+    });
+
+    const btn = activeRenderer!.root.findByProps({ testID: 'save-button' });
+
+    // Simulate 5 rapid consecutive taps within the same tick
+    await act(async () => {
+      btn.props.onPress();
+      btn.props.onPress();
+      btn.props.onPress();
+      btn.props.onPress();
+      btn.props.onPress();
+    });
+
+    expect(mockSaveApi).toHaveBeenCalledTimes(1);
   });
 });
 

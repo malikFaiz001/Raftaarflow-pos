@@ -25,12 +25,21 @@ import { useAuth } from '../context/AuthContext';
 import AppHeader from '../components/AppHeader';
 import SkeletonCard from '../components/SkeletonCard';
 import AddCategoryModal from '../components/AddCategoryModal';
-import ConfirmationModal from '../components/ConfirmationModal';
+import ConfirmDialog from '../components/ConfirmDialog';
 import CategoryFilterBar from '../components/CategoryFilterBar';
 import CategoryChipSelector from '../components/CategoryChipSelector';
 import { SyncStatusBar } from '../components/SyncStatusBar';
 import { ReceiveStockModal } from '../components/ReceiveStockModal';
 import KeyboardAwareForm from '../components/KeyboardAwareForm';
+import {
+  EmptyState,
+  NoResultsState,
+  SkeletonShimmer,
+  ErrorState,
+  UnsavedChangesDialog,
+  UndoSnackbar,
+  InlineFieldValidation,
+} from '../components/states';
 
 const getIcon = (category) => {
   switch (category?.toLowerCase()) {
@@ -92,6 +101,14 @@ export default function InventoryScreen() {
   // Permanent Delete confirmation modal state (Section 1)
   const [deleteTargetProduct, setDeleteTargetProduct] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  // UI-states kit integration
+  const [fetchError, setFetchError] = useState(null);
+  const [undoArchiveProduct, setUndoArchiveProduct] = useState(null);
+  const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);
+  const [unsavedTarget, setUnsavedTarget] = useState('add');
+  const [addFormErrors, setAddFormErrors] = useState({});
+  const [editFormErrors, setEditFormErrors] = useState({});
 
   // Expanded variant cards in list (Section 2.3)
   const [expandedProductIds, setExpandedProductIds] = useState({});
@@ -178,6 +195,7 @@ export default function InventoryScreen() {
 
   const fetchProducts = useCallback(async (pageToLoad = currentPage) => {
     try {
+      setFetchError(null);
       const activeOnly = catalogTab === 'active';
       const res = await productService.getProducts({
         low_stock: lowStockFilter ? true : undefined,
@@ -200,7 +218,9 @@ export default function InventoryScreen() {
         setTotalProducts(tabFiltered.length);
       }
     } catch (e) {
-      Toast.show({ type: 'error', text1: 'Connection Error', text2: mapApiError(e).userMessage });
+      const msg = mapApiError(e).userMessage;
+      setFetchError(msg);
+      Toast.show({ type: 'error', text1: 'Connection Error', text2: msg });
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -382,20 +402,62 @@ export default function InventoryScreen() {
     });
   };
 
+  const handleRequestCloseAddModal = () => {
+    const isDirty = Boolean(
+      formData.name.trim() ||
+      formData.brand?.trim() ||
+      formData.category_id ||
+      formData.sale_price ||
+      (formData.variants && formData.variants.length > 0)
+    );
+    if (isDirty) {
+      setUnsavedTarget('add');
+      setShowUnsavedDialog(true);
+    } else {
+      setIsAddModalOpen(false);
+      setFormData(initialFormState);
+      setAddFormErrors({});
+    }
+  };
+
+  const handleRequestCloseEditModal = () => {
+    if (!editingProduct) {
+      setIsEditModalOpen(false);
+      return;
+    }
+    const isDirty = Boolean(
+      editFormData.name !== editingProduct.name ||
+      (editFormData.brand || '') !== (editingProduct.brand || '') ||
+      editFormData.sale_price !== String(editingProduct.sale_price) ||
+      editFormData.cost_price !== String(editingProduct.cost_price || '0')
+    );
+    if (isDirty) {
+      setUnsavedTarget('edit');
+      setShowUnsavedDialog(true);
+    } else {
+      setIsEditModalOpen(false);
+      setEditingProduct(null);
+      setEditFormErrors({});
+    }
+  };
+
   const handleAddProduct = async () => {
     const { name, category_id, stock, cost_price, sale_price, unit, sku, min_stock, description, variants } = formData;
+    const errors = {};
+    if (!name.trim()) errors.name = 'Product name is required.';
+    if (!category_id) errors.category_id = 'Please select a category.';
+    const hasV = variants && variants.length > 0;
+    if (!hasV && !sale_price) errors.sale_price = 'Default sale price is required.';
 
-    if (!name.trim()) return Toast.show({ type: 'error', text1: 'Missing Field', text2: 'Product name is required.' });
-    if (!category_id) return Toast.show({ type: 'error', text1: 'Missing Field', text2: 'Please select a category.' });
+    if (Object.keys(errors).length > 0) {
+      setAddFormErrors(errors);
+      return Toast.show({ type: 'error', text1: 'Validation Error', text2: 'Please fill in required fields.' });
+    }
+    setAddFormErrors({});
 
     const parsedCatId = parseInt(category_id, 10);
     if (isNaN(parsedCatId)) {
       return Toast.show({ type: 'error', text1: 'Invalid Category', text2: 'Please select a valid category from the list.' });
-    }
-
-    const hasV = variants && variants.length > 0;
-    if (!hasV && !sale_price) {
-      return Toast.show({ type: 'error', text1: 'Missing Field', text2: 'Default sale price is required.' });
     }
 
     if (hasV) {
@@ -557,9 +619,16 @@ export default function InventoryScreen() {
     if (!editingProduct) return;
     const { name, brand, category_id, cost_price, sale_price, unit, sku, min_stock, description } = editFormData;
 
-    if (!name.trim()) return Toast.show({ type: 'error', text1: 'Missing Field', text2: 'Product name is required.' });
-    if (!category_id) return Toast.show({ type: 'error', text1: 'Missing Field', text2: 'Please select a category.' });
-    if (!sale_price) return Toast.show({ type: 'error', text1: 'Missing Field', text2: 'Default sale price is required.' });
+    const errors = {};
+    if (!name.trim()) errors.name = 'Product name is required.';
+    if (!category_id) errors.category_id = 'Please select a category.';
+    if (!sale_price) errors.sale_price = 'Default sale price is required.';
+
+    if (Object.keys(errors).length > 0) {
+      setEditFormErrors(errors);
+      return Toast.show({ type: 'error', text1: 'Validation Error', text2: 'Please fill in required fields.' });
+    }
+    setEditFormErrors({});
 
     setIsUpdating(true);
     try {
@@ -594,14 +663,16 @@ export default function InventoryScreen() {
 
   const handleConfirmArchive = async () => {
     if (!archiveTargetProduct) return;
+    const target = archiveTargetProduct;
     try {
       setIsArchiving(true);
-      await productService.archiveProduct(archiveTargetProduct.id);
+      await productService.archiveProduct(target.id);
       setIsEditModalOpen(false);
       setEditingProduct(null);
       setArchiveTargetProduct(null);
       fetchProducts();
-      Toast.show({ type: 'success', text1: 'Archived', text2: `${archiveTargetProduct.name} archived.` });
+      setUndoArchiveProduct(target);
+      Toast.show({ type: 'success', text1: 'Archived', text2: `${target.name} archived.` });
     } catch (err) {
       Toast.show({ type: 'error', text1: 'Error', text2: mapApiError(err).userMessage });
     } finally {
@@ -1027,15 +1098,10 @@ export default function InventoryScreen() {
       <SyncStatusBar />
 
       {/* Main List with Skeleton Loading */}
-      {loading ? (
-        <ScrollView contentContainerStyle={styles.loadingContainer} showsVerticalScrollIndicator={false}>
-          <SkeletonCard type="kpi" />
-          <SkeletonCard type="kpi" />
-          <SkeletonCard type="kpi" />
-          <SkeletonCard type="row" />
-          <SkeletonCard type="row" />
-          <SkeletonCard type="row" />
-        </ScrollView>
+      {loading && !refreshing ? (
+        <SkeletonShimmer lines={6} card={true} style={{ padding: 16 }} />
+      ) : fetchError ? (
+        <ErrorState message={fetchError} onRetry={() => fetchProducts()} />
       ) : (
         <FlatList
           data={filteredProducts}
@@ -1048,13 +1114,16 @@ export default function InventoryScreen() {
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
           }
           ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Text style={{ fontSize: 40, marginBottom: 8 }}>📦</Text>
-              <Text style={[styles.emptyTitle, { color: colors.text }]}>No Products Found</Text>
-              <Text style={[styles.emptySub, { color: colors.textSecondary }]}>
-                {search ? 'Try clearing your search query.' : 'Add your first product to get started.'}
-              </Text>
-            </View>
+            search ? (
+              <NoResultsState query={search} onClear={() => setSearch('')} />
+            ) : (
+              <EmptyState
+                title="No Products Found"
+                message="Add your first product to get started."
+                actionLabel="+ Add Product"
+                onAction={() => setIsAddModalOpen(true)}
+              />
+            )
           }
           ListFooterComponent={
             totalPages > 1 ? (
@@ -1107,7 +1176,7 @@ export default function InventoryScreen() {
         visible={isAddModalOpen}
         animationType="slide"
         presentationStyle="pageSheet"
-        onRequestClose={() => setIsAddModalOpen(false)}
+        onRequestClose={handleRequestCloseAddModal}
       >
         <View style={[styles.modalContainer, { backgroundColor: colors.surface }]}>
           <KeyboardAwareForm
@@ -1122,7 +1191,7 @@ export default function InventoryScreen() {
                 </Text>
               </View>
               <TouchableOpacity
-                onPress={() => setIsAddModalOpen(false)}
+                onPress={handleRequestCloseAddModal}
                 style={[styles.closeBtn, { backgroundColor: colors.surfaceMuted }]}
               >
                 <Text style={{ fontSize: 16, color: colors.textSecondary }}>✕</Text>
@@ -1133,13 +1202,17 @@ export default function InventoryScreen() {
             <TextInput
               style={[
                 styles.input,
-                { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
+                { backgroundColor: colors.input, borderColor: addFormErrors.name ? '#EF4444' : colors.border, color: colors.text },
               ]}
               placeholder="e.g. Panadol 500mg"
               placeholderTextColor={colors.textSecondary}
               value={formData.name}
-              onChangeText={(t) => setFormData((prev) => ({ ...prev, name: t }))}
+              onChangeText={(t) => {
+                setFormData((prev) => ({ ...prev, name: t }));
+                if (addFormErrors.name) setAddFormErrors((prev) => ({ ...prev, name: '' }));
+              }}
             />
+            <InlineFieldValidation error={addFormErrors.name} />
 
             <Text style={[styles.label, { color: colors.text }]}>Brand (optional)</Text>
             <TextInput
@@ -1400,14 +1473,22 @@ export default function InventoryScreen() {
                 <TextInput
                   style={[
                     styles.input,
-                    { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
+                    {
+                      backgroundColor: colors.input,
+                      borderColor: addFormErrors.sale_price ? '#EF4444' : colors.border,
+                      color: colors.text,
+                    },
                   ]}
                   placeholder="0.00"
                   placeholderTextColor={colors.textSecondary}
                   keyboardType="numeric"
                   value={formData.sale_price}
-                  onChangeText={(t) => setFormData((prev) => ({ ...prev, sale_price: t }))}
+                  onChangeText={(t) => {
+                    setFormData((prev) => ({ ...prev, sale_price: t }));
+                    if (addFormErrors.sale_price) setAddFormErrors((prev) => ({ ...prev, sale_price: '' }));
+                  }}
                 />
+                <InlineFieldValidation error={addFormErrors.sale_price} />
               </>
             )}
 
@@ -1505,7 +1586,7 @@ export default function InventoryScreen() {
         visible={isEditModalOpen}
         animationType="slide"
         presentationStyle="pageSheet"
-        onRequestClose={() => setIsEditModalOpen(false)}
+        onRequestClose={handleRequestCloseEditModal}
       >
         <View style={[styles.modalContainer, { backgroundColor: colors.surface }]}>
           <KeyboardAwareForm
@@ -1520,7 +1601,7 @@ export default function InventoryScreen() {
                 </Text>
               </View>
               <TouchableOpacity
-                onPress={() => setIsEditModalOpen(false)}
+                onPress={handleRequestCloseEditModal}
                 style={[styles.closeBtn, { backgroundColor: colors.surfaceMuted }]}
                 accessibilityRole="button"
                 accessibilityLabel="Close Edit Modal"
@@ -1533,13 +1614,17 @@ export default function InventoryScreen() {
             <TextInput
               style={[
                 styles.input,
-                { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
+                { backgroundColor: colors.input, borderColor: editFormErrors.name ? '#EF4444' : colors.border, color: colors.text },
               ]}
               placeholder="e.g. Panadol 500mg"
               placeholderTextColor={colors.textSecondary}
               value={editFormData.name}
-              onChangeText={(t) => setEditFormData((prev) => ({ ...prev, name: t }))}
+              onChangeText={(t) => {
+                setEditFormData((prev) => ({ ...prev, name: t }));
+                if (editFormErrors.name) setEditFormErrors((prev) => ({ ...prev, name: '' }));
+              }}
             />
+            <InlineFieldValidation error={editFormErrors.name} />
 
             <Text style={[styles.label, { color: colors.text }]}>Brand (optional)</Text>
             <TextInput
@@ -1653,14 +1738,18 @@ export default function InventoryScreen() {
             <TextInput
               style={[
                 styles.input,
-                { backgroundColor: colors.input, borderColor: colors.border, color: colors.text },
+                { backgroundColor: colors.input, borderColor: editFormErrors.sale_price ? '#EF4444' : colors.border, color: colors.text },
               ]}
               placeholder="0.00"
               placeholderTextColor={colors.textSecondary}
               keyboardType="numeric"
               value={editFormData.sale_price}
-              onChangeText={(t) => setEditFormData((prev) => ({ ...prev, sale_price: t }))}
+              onChangeText={(t) => {
+                setEditFormData((prev) => ({ ...prev, sale_price: t }));
+                if (editFormErrors.sale_price) setEditFormErrors((prev) => ({ ...prev, sale_price: '' }));
+              }}
             />
+            <InlineFieldValidation error={editFormErrors.sale_price} />
 
             {/* Real-time Profit Indicator in Edit Modal */}
             {(() => {
@@ -2029,7 +2118,7 @@ export default function InventoryScreen() {
       />
 
       {/* Archive Confirmation Modal */}
-      <ConfirmationModal
+      <ConfirmDialog
         visible={!!archiveTargetProduct}
         title="Archive Product"
         message={
@@ -2045,7 +2134,7 @@ export default function InventoryScreen() {
       />
 
       {/* Permanent Delete Confirmation Modal (Section 1) */}
-      <ConfirmationModal
+      <ConfirmDialog
         visible={!!deleteTargetProduct}
         title="Permanently Delete Product?"
         message={
@@ -2059,6 +2148,37 @@ export default function InventoryScreen() {
         onConfirm={handleConfirmPermanentDelete}
         onCancel={() => setDeleteTargetProduct(null)}
       />
+
+      {/* Unsaved Changes Confirmation Dialog */}
+      <UnsavedChangesDialog
+        visible={showUnsavedDialog}
+        onDiscard={() => {
+          setShowUnsavedDialog(false);
+          if (unsavedTarget === 'add') {
+            setIsAddModalOpen(false);
+            setFormData(initialFormState);
+            setAddFormErrors({});
+          } else {
+            setIsEditModalOpen(false);
+            setEditingProduct(null);
+            setEditFormErrors({});
+          }
+        }}
+        onKeepEditing={() => setShowUnsavedDialog(false)}
+      />
+
+      {/* Undo Archive Snackbar */}
+      {undoArchiveProduct && (
+        <UndoSnackbar
+          message={`"${undoArchiveProduct.name}" archived`}
+          onUndo={() => {
+            const target = undoArchiveProduct;
+            setUndoArchiveProduct(null);
+            handleRestoreProduct(target);
+          }}
+          onDismiss={() => setUndoArchiveProduct(null)}
+        />
+      )}
     </SafeAreaView>
   );
 }

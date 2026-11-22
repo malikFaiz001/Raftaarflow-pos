@@ -69,10 +69,16 @@ export const resolveApiBaseUrl = () => {
   // Production safety: only explicit build-time configuration is honored in
   // production; the developer override file is never consulted so a stale
   // local IP can never be shipped to a device.
+  // Additionally, enforce HTTPS-only in release: cleartext HTTP is strictly prohibited.
   if (!isDev) {
     if (!configuredUrl) {
       throw new Error(
         'Production API_BASE_URL is not configured. Set process.env.API_BASE_URL or configure native build parameters.',
+      );
+    }
+    if (!configuredUrl.toLowerCase().startsWith('https://')) {
+      throw new Error(
+        'Security Violation: Production API_BASE_URL must use HTTPS ("https://"). Cleartext HTTP is prohibited in release builds: "' + configuredUrl + '"',
       );
     }
     configResolvedUrl = validateAndNormalizeUrl(configuredUrl);

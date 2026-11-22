@@ -3,6 +3,16 @@
 import asyncio
 import os
 from pathlib import Path
+
+# Fix test configuration: sanitize ambient DEBUG if inherited as a non-boolean (e.g. DEBUG=WARN from external tooling)
+_ambient_debug = os.environ.get("DEBUG")
+if _ambient_debug and _ambient_debug.strip().lower() not in (
+    "true", "1", "yes", "on", "false", "0", "no", "off"
+):
+    if "LOG_LEVEL" not in os.environ:
+        os.environ["LOG_LEVEL"] = _ambient_debug
+    os.environ["DEBUG"] = "true"
+
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -90,7 +100,10 @@ def setup_disposable_test_database():
 
 @pytest.fixture(autouse=True)
 def cleanup_per_test():
-    """Ensure engine pool connections are cleanly disposed between tests and tables cleaned."""
+    """Ensure engine pool connections are cleanly disposed between tests, tables cleaned, and auth rate limits reset."""
+    from app.services.auth_service import AuthService
+    AuthService.reset_rate_limits()
+
     async def clean():
         admin_engine = create_async_engine(settings.database_admin_url, isolation_level="AUTOCOMMIT")
         async with admin_engine.connect() as conn:

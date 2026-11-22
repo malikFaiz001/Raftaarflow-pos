@@ -3,7 +3,7 @@
 from datetime import datetime
 from decimal import Decimal
 from typing import List, Optional
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.common import MoneyAmount
 
@@ -18,8 +18,24 @@ class CashSessionOpenRequest(BaseModel):
 class CashSessionCloseRequest(BaseModel):
     """Payload to close an active cash drawer session and count cash."""
 
-    closing_counted_cash: MoneyAmount = Field(..., description="Actual cash physically counted in the drawer (>= 0.00)")
+    closing_counted_cash: Optional[MoneyAmount] = Field(
+        default=None,
+        description="Actual cash physically counted in the drawer (>= 0.00)"
+    )
+    closing_count: Optional[MoneyAmount] = Field(
+        default=None,
+        description="Alias for closing_counted_cash sent by mobile clients"
+    )
     notes: Optional[str] = Field(default=None, max_length=500, description="Optional closing notes")
+
+    @model_validator(mode="after")
+    def validate_and_resolve_count(self) -> "CashSessionCloseRequest":
+        if self.closing_counted_cash is None:
+            if self.closing_count is not None:
+                self.closing_counted_cash = self.closing_count
+            else:
+                raise ValueError("closing_counted_cash or closing_count is required")
+        return self
 
 
 class CashMovementRequest(BaseModel):

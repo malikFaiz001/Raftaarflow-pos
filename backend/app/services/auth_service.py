@@ -26,10 +26,15 @@ from app.repositories.cashier_repo import CashierRepository
 from app.schemas.auth import CashierResponse, LogoutResponse, TokenResponse
 from app.schemas.shop import ShopResponse
 
-# In-memory login attempt tracker for rate limiting / brute-force protection
+# In-memory login & registration attempt tracker for rate limiting / brute-force protection
+# Keyed by (username, client_ip) so strangers cannot lock out shopkeepers from other networks.
 _login_attempts: dict[str, dict] = {}
+_registration_attempts: dict[str, list[float]] = {}
+
 MAX_FAILED_LOGIN_ATTEMPTS = 5
 LOGIN_LOCKOUT_SECONDS = 60
+MAX_REGISTRATIONS_PER_IP = 10
+REGISTRATION_WINDOW_SECONDS = 3600
 
 
 class AuthService:
@@ -39,19 +44,23 @@ class AuthService:
 
     @classmethod
     def reset_rate_limits(cls) -> None:
-        """Clear all active login rate limits and lockouts (primarily for testing)."""
+        """Clear all active login rate limits, lockouts, and registration throttles."""
         _login_attempts.clear()
+        _registration_attempts.clear()
 
-    async def login(self, username: str, password: str) -> TokenResponse:
+    async def login(self, username: str, password: str, client_ip: str = "127.0.0.1") -> TokenResponse:
         """Authenticate cashier credentials and issue signed JWT access token.
         
-        Enforces rate limiting: 5 failed attempts locks out the account for 60 seconds.
+        Enforces rate limiting keyed by (username, client_ip):
+        5 failed attempts from an IP locks out that IP-username combination for 60 seconds.
+        Does not reveal whether a username exists to prevent account enumeration.
         """
         uname = username.strip().lower()
+        key = f"{uname}:{client_ip}"
         now = datetime.now(timezone.utc).timestamp()
 
         # Check existing lockout
-        record = _login_attempts.get(uname)
+        record = _login_attempts.get(key)
         if record and record.get("locked_until"):
             if now < record["locked_until"]:
                 remaining = max(1, int(record["locked_until"] - now))
@@ -61,11 +70,12 @@ class AuthService:
                 )
             else:
                 # Lockout expired, clear record
-                _login_attempts.pop(uname, None)
+                _login_attempts.pop(key, None)
 
         cashier = await self.repo.get_by_username(username)
+        # Uniform validation: do not leak whether username exists or password was wrong
         if cashier is None or not verify_password(password, cashier.password_hash):
-            rec = _login_attempts.setdefault(uname, {"attempts": 0, "locked_until": None})
+            rec = _login_attempts.setdefault(key, {"attempts": 0, "locked_until": None})
             rec["attempts"] += 1
             if rec["attempts"] >= MAX_FAILED_LOGIN_ATTEMPTS:
                 rec["locked_until"] = now + LOGIN_LOCKOUT_SECONDS
@@ -84,8 +94,8 @@ class AuthService:
         if not cashier.shop.is_active:
             raise AuthenticationException("Shop account is inactive")
 
-        # Successful login: clear any failed attempts
-        _login_attempts.pop(uname, None)
+        # Successful login: clear any failed attempts for this (username, IP) pair
+        _login_attempts.pop(key, None)
 
         # Update last login timestamp
         await self.repo.update_last_login(cashier.id)
@@ -113,8 +123,22 @@ class AuthService:
         password: str,
         shop_name: Optional[str] = None,
         logo_url: Optional[str] = None,
+        client_ip: str = "127.0.0.1",
     ) -> CashierResponse:
-        """Register a new cashier account with open self-registration."""
+        """Register a new cashier account with open self-registration, rate-limited by client IP."""
+        now = datetime.now(timezone.utc).timestamp()
+        reg_times = _registration_attempts.get(client_ip, [])
+        reg_times = [t for t in reg_times if now - t < REGISTRATION_WINDOW_SECONDS]
+        if len(reg_times) >= MAX_REGISTRATIONS_PER_IP:
+            oldest = reg_times[0]
+            retry_after = max(1, int(REGISTRATION_WINDOW_SECONDS - (now - oldest)))
+            raise RateLimitException(
+                f"Too many registration requests from this network. Please try again in {retry_after} seconds.",
+                retry_after_seconds=retry_after,
+            )
+        reg_times.append(now)
+        _registration_attempts[client_ip] = reg_times
+
         normalized_username = username.strip().lower()
         trimmed_name = name.strip()
 

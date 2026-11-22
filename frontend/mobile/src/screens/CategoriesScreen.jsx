@@ -16,13 +16,16 @@ import { categoryService } from '../services/api';
 import { mapApiError } from '../services/apiError';
 import { useTheme } from '../theme/ThemeContext';
 import Toast from 'react-native-toast-message';
-import ConfirmationModal from '../components/ConfirmationModal';
+import ConfirmDialog from '../components/ConfirmDialog';
 import AddCategoryModal from '../components/AddCategoryModal';
+import { EmptyState, ErrorState, SkeletonShimmer, NoResultsState, InlineFieldValidation } from '../components/states';
 
 export default function CategoriesScreen() {
   const { colors, isDark } = useTheme();
   const [categories, setCategories] = useState([]);
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(null);
 
   // Add category modal
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -31,6 +34,7 @@ export default function CategoriesScreen() {
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [editingCategory, setEditingCategory] = useState(null);
   const [editName, setEditName] = useState('');
+  const [editNameError, setEditNameError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
   // Delete & Archive modal state
@@ -40,10 +44,14 @@ export default function CategoriesScreen() {
 
   const loadCategories = useCallback(async () => {
     try {
+      setLoading(true);
+      setFetchError(null);
       const data = await categoryService.getCategories({ tree: true });
       setCategories(data);
     } catch (e) {
-      Toast.show({ type: 'error', text1: 'Error', text2: mapApiError(e).userMessage });
+      const msg = mapApiError(e).userMessage;
+      setFetchError(msg);
+      Toast.show({ type: 'error', text1: 'Error', text2: msg });
     } finally {
       setLoading(false);
     }
@@ -56,15 +64,26 @@ export default function CategoriesScreen() {
   const openEditModal = (cat) => {
     setEditingCategory(cat);
     setEditName(cat.name);
+    setEditNameError('');
     setEditModalVisible(true);
   };
 
   const handleSaveEdit = async () => {
-    if (!editName.trim() || !editingCategory) return;
+    const trimmed = editName.trim();
+    if (!trimmed) {
+      setEditNameError('Category name cannot be blank.');
+      return;
+    }
+    if (trimmed.length > 100) {
+      setEditNameError('Category name must be 100 characters or fewer.');
+      return;
+    }
+    setEditNameError('');
+    if (!editingCategory) return;
     setIsSaving(true);
     try {
-      await categoryService.updateCategory(editingCategory.id, editName.trim());
-      Toast.show({ type: 'success', text1: 'Category Updated', text2: `Renamed to "${editName.trim()}".` });
+      await categoryService.updateCategory(editingCategory.id, trimmed);
+      Toast.show({ type: 'success', text1: 'Category Updated', text2: `Renamed to "${trimmed}".` });
       setEditModalVisible(false);
       setEditingCategory(null);
       loadCategories();
@@ -74,6 +93,16 @@ export default function CategoriesScreen() {
       setIsSaving(false);
     }
   };
+
+  const filteredCategories = React.useMemo(() => {
+    if (!searchQuery.trim()) return categories;
+    const q = searchQuery.toLowerCase().trim();
+    return categories.filter((cat) => {
+      const matchMain = cat.name?.toLowerCase().includes(q);
+      const matchChild = Array.isArray(cat.children) && cat.children.some((c) => c.name?.toLowerCase().includes(q));
+      return matchMain || matchChild;
+    });
+  }, [categories, searchQuery]);
 
   const handleDeleteRequest = (cat) => {
     const hasSubs = Array.isArray(cat.children) && cat.children.length > 0;
@@ -221,20 +250,44 @@ export default function CategoriesScreen() {
         </TouchableOpacity>
       </View>
 
+      {/* Search Bar */}
+      <View style={{ paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+        <TextInput
+          style={{ height: 40, backgroundColor: colors.input, borderRadius: 8, paddingHorizontal: 12, color: colors.text, borderWidth: 1, borderColor: colors.border }}
+          placeholder="Filter categories..."
+          placeholderTextColor={colors.textSecondary}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          clearButtonMode="while-editing"
+        />
+      </View>
+
       <View style={styles.contentContainer}>
         {loading ? (
-          <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
+          <SkeletonShimmer lines={5} style={{ padding: 16 }} />
+        ) : fetchError ? (
+          <ErrorState message={fetchError} onRetry={loadCategories} />
         ) : (
           <FlatList
-            data={categories}
+            data={filteredCategories}
             keyExtractor={(item) => String(item.id)}
             renderItem={renderCategoryTree}
             contentContainerStyle={styles.list}
             showsVerticalScrollIndicator={false}
             ListEmptyComponent={
-              <Text style={[styles.emptyText, { color: colors.textMuted }]}>
-                No categories found. Tap "+ Add Category" to create your first hierarchy!
-              </Text>
+              searchQuery.trim() ? (
+                <NoResultsState
+                  query={searchQuery}
+                  onClear={() => setSearchQuery('')}
+                />
+              ) : (
+                <EmptyState
+                  title="No Categories Found"
+                  message='Tap "+ Add Category" to create your first hierarchy!'
+                  actionLabel="+ Add Category"
+                  onAction={() => setIsAddModalOpen(true)}
+                />
+              )
             }
           />
         )}
@@ -260,13 +313,24 @@ export default function CategoriesScreen() {
           <View style={[styles.modalContent, { backgroundColor: colors.card, borderColor: colors.cardBorder, borderWidth: 1 }]}>
             <Text style={[styles.modalTitle, { color: colors.text }]}>Edit Category Name</Text>
             <TextInput
-              style={[styles.input, { backgroundColor: colors.input, borderColor: colors.border, color: colors.text }]}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.input,
+                  borderColor: editNameError ? '#EF4444' : colors.border,
+                  color: colors.text,
+                },
+              ]}
               placeholder="e.g. Beverages"
               placeholderTextColor={colors.textSecondary}
               value={editName}
-              onChangeText={setEditName}
+              onChangeText={(t) => {
+                setEditName(t);
+                if (editNameError) setEditNameError('');
+              }}
               autoFocus
             />
+            <InlineFieldValidation error={editNameError} />
             <View style={styles.modalActions}>
               <TouchableOpacity
                 style={[styles.modalBtn, styles.cancelBtn, { backgroundColor: colors.surfaceSubtle }]}
@@ -287,8 +351,8 @@ export default function CategoriesScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Confirmation Modal (Delete or Archive) */}
-      <ConfirmationModal
+      {/* Confirmation Dialog (Delete or Archive) */}
+      <ConfirmDialog
         visible={!!categoryPendingAction}
         title={actionType === 'archive' ? 'Archive Category' : 'Delete Category'}
         message={

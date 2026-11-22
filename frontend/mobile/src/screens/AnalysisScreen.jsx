@@ -6,8 +6,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { formatMoney, analysisService } from '../services/api';
+import { mapApiError } from '../services/apiError';
 import { useTheme } from '../theme/ThemeContext';
 import AppHeader from '../components/AppHeader';
+import { SkeletonShimmer, ErrorState, OldDataState } from '../components/states';
 
 // Hardcoded weekly data for the chart to match the screenshot
 const WEEKLY_DATA = [
@@ -38,16 +40,22 @@ export default function AnalysisScreen() {
   const [data, setData] = useState(MOCK_ANALYSIS);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [fetchError, setFetchError] = useState(null);
+  const [lastUpdated, setLastUpdated] = useState(new Date().toISOString());
 
   // Fetch live aggregated metrics from backend
   const loadAnalysis = useCallback(async () => {
     try {
       setLoading(true);
+      setFetchError(null);
       const res = await analysisService.getAnalysis();
       if (res) {
         setData(res);
+        setLastUpdated(new Date().toISOString());
       }
     } catch (err) {
+      const msg = mapApiError(err).userMessage;
+      setFetchError(msg);
       console.warn('Could not load analysis:', err.message);
     } finally {
       setLoading(false);
@@ -71,17 +79,23 @@ export default function AnalysisScreen() {
       {/* Official Top App Header */}
       <AppHeader subtitle="REGISTER 01" />
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
-      >
-        {/* Title Section */}
-        <View style={styles.titleSection}>
-          <Text style={[styles.sectionEyebrow, { color: colors.primary }]}>BUSINESS PERFORMANCE</Text>
-          <Text style={[styles.sectionTitle, { color: colors.text }]}>Monthly Analysis</Text>
-          <Text style={[styles.sectionDesc, { color: colors.textSecondary }]}>Sales and product performance for May 2025.</Text>
-        </View>
+      {loading && !refreshing && !data ? (
+        <SkeletonShimmer lines={6} card={true} style={{ padding: 16 }} />
+      ) : fetchError && !data ? (
+        <ErrorState message={fetchError} onRetry={loadAnalysis} />
+      ) : (
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+        >
+          {/* Title Section */}
+          <View style={styles.titleSection}>
+            <Text style={[styles.sectionEyebrow, { color: colors.primary }]}>BUSINESS PERFORMANCE</Text>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>Monthly Analysis</Text>
+            <Text style={[styles.sectionDesc, { color: colors.textSecondary }]}>Sales and product performance for May 2025.</Text>
+            <OldDataState timestamp={lastUpdated} />
+          </View>
 
         {/* Top Stat Cards */}
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
@@ -186,6 +200,7 @@ export default function AnalysisScreen() {
 
         <View style={{ height: 24 }} />
       </ScrollView>
+      )}
     </SafeAreaView>
   );
 }

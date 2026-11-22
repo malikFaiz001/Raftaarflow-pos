@@ -26,8 +26,8 @@ let isSyncing = false;
  */
 export const calculateBackoffDelayMs = (retryCount = 0, baseMs = 1000, maxMs = 30000) => {
   const delay = Math.min(maxMs, baseMs * Math.pow(2, Math.max(0, retryCount)));
-  const jitterFactor = 1 + (Math.random() * 0.4 - 0.2); // ±20% jitter
-  return Math.max(0, Math.round(delay * jitterFactor));
+  const jitter = delay * 0.2 * (Math.random() - 0.5);
+  return Math.max(baseMs, Math.round(delay + jitter));
 };
 
 export const syncWorker = {

@@ -14,12 +14,15 @@ import Toast from 'react-native-toast-message';
 import { cashSessionService } from '../services/api';
 import { useTheme } from '../theme/ThemeContext';
 import KeyboardAwareForm from './KeyboardAwareForm';
+import ConfirmDialog from './ConfirmDialog';
 
 export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
   const { colors } = useTheme();
   const [currentSession, setCurrentSession] = useState(null);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('status'); // 'status' | 'open' | 'movement' | 'close'
+  const [discrepancyConfirmVisible, setDiscrepancyConfirmVisible] = useState(false);
+  const [pendingCloseCount, setPendingCloseCount] = useState(null);
 
   // Form states
   const [openingFloat, setOpeningFloat] = useState('');
@@ -105,13 +108,7 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
     }
   };
 
-  const handleCloseSession = async () => {
-    const countNum = parseFloat(closingCount);
-    if (isNaN(countNum) || countNum < 0) {
-      Toast.show({ type: 'error', text1: 'Invalid Count', text2: 'Please enter the actual counted cash in the drawer.' });
-      return;
-    }
-
+  const executeCloseSession = async (countNum) => {
     try {
       setLoading(true);
       const closed = await cashSessionService.closeSession(
@@ -142,6 +139,22 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleCloseSession = async () => {
+    const countNum = parseFloat(closingCount);
+    if (isNaN(countNum) || countNum < 0) {
+      Toast.show({ type: 'error', text1: 'Invalid Count', text2: 'Please enter the actual counted cash in the drawer.' });
+      return;
+    }
+    const expected = parseFloat(currentSession?.expected_cash || 0);
+    const diff = Math.abs(countNum - expected);
+    if (diff > 0.01) {
+      setPendingCloseCount(countNum);
+      setDiscrepancyConfirmVisible(true);
+      return;
+    }
+    await executeCloseSession(countNum);
   };
 
   return (
@@ -253,7 +266,11 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
                     onChangeText={setNotes}
                   />
                 </View>
-                <TouchableOpacity style={styles.primaryBtn} onPress={handleOpenSession}>
+                <TouchableOpacity
+                  style={[styles.primaryBtn, loading && { opacity: 0.6 }]}
+                  onPress={handleOpenSession}
+                  disabled={loading}
+                >
                   <Text style={styles.primaryBtnText}>Open Cash Drawer</Text>
                 </TouchableOpacity>
               </View>
@@ -301,7 +318,11 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
                   />
                 </View>
 
-                <TouchableOpacity style={styles.primaryBtn} onPress={handleRecordMovement}>
+                <TouchableOpacity
+                  style={[styles.primaryBtn, loading && { opacity: 0.6 }]}
+                  onPress={handleRecordMovement}
+                  disabled={loading}
+                >
                   <Text style={styles.primaryBtnText}>Record Movement</Text>
                 </TouchableOpacity>
               </View>
@@ -338,8 +359,9 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
                 </View>
 
                 <TouchableOpacity
-                  style={[styles.primaryBtn, { backgroundColor: '#DC2626' }]}
+                  style={[styles.primaryBtn, { backgroundColor: '#DC2626' }, loading && { opacity: 0.6 }]}
                   onPress={handleCloseSession}
+                  disabled={loading}
                 >
                   <Text style={styles.primaryBtnText}>Reconcile & Close Drawer</Text>
                 </TouchableOpacity>
@@ -352,6 +374,26 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
           </TouchableOpacity>
         </View>
       </View>
+
+      <ConfirmDialog
+        visible={discrepancyConfirmVisible}
+        title="Reconcile Cash Discrepancy?"
+        message={`Expected cash in drawer is PKR ${parseFloat(currentSession?.expected_cash || 0).toFixed(2)}, but you counted PKR ${pendingCloseCount ? pendingCloseCount.toFixed(2) : '0.00'}.\n\nAre you sure you want to close this drawer session with this discrepancy recorded in audit history?`}
+        confirmLabel="Confirm & Close"
+        variant="warning"
+        isConfirming={loading}
+        onCancel={() => {
+          setDiscrepancyConfirmVisible(false);
+          setPendingCloseCount(null);
+        }}
+        onConfirm={async () => {
+          const count = pendingCloseCount;
+          setDiscrepancyConfirmVisible(false);
+          if (count !== null) {
+            await executeCloseSession(count);
+          }
+        }}
+      />
     </Modal>
   );
 };

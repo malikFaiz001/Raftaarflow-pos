@@ -2,7 +2,7 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException
 
 from app.api.deps import AuthenticatedCashier, DBSession
-from app.schemas.settings import ShopSettingsResponse, ShopSettingsUpdate
+from app.schemas.settings import RetentionStatusResponse, ShopSettingsResponse, ShopSettingsUpdate
 from app.services.settings_service import SettingsService
 from app.storage import is_allowed_content_type, secure_filename, path_for, MAX_FILE_SIZE
 
@@ -27,7 +27,7 @@ async def get_settings(
     "",
     response_model=ShopSettingsResponse,
     summary="Update Store Settings",
-    description="Update store configuration (shop name, address, phone, tax info, timezone).",
+    description="Update store configuration (shop name, address, phone, tax info, timezone, retention).",
 )
 async def update_settings(
     settings_in: ShopSettingsUpdate,
@@ -36,6 +36,34 @@ async def update_settings(
 ) -> ShopSettingsResponse:
     service = SettingsService(session)
     return await service.update_settings(shop_id=current_cashier.shop_id, data=settings_in)
+
+
+@router.get(
+    "/retention",
+    response_model=RetentionStatusResponse,
+    summary="Get Data Retention Status",
+    description="Get current data retention policy and 5-day warning check for current shop.",
+)
+async def get_retention_status(
+    session: DBSession,
+    current_cashier: AuthenticatedCashier,
+) -> RetentionStatusResponse:
+    service = SettingsService(session)
+    return await service.get_retention_status(shop_id=current_cashier.shop_id)
+
+
+@router.post(
+    "/retention/acknowledge",
+    summary="Acknowledge Retention Warning",
+    description="Acknowledge the 5-day data retention warning banner.",
+)
+async def acknowledge_retention_warning(
+    session: DBSession,
+    current_cashier: AuthenticatedCashier,
+) -> dict:
+    service = SettingsService(session)
+    await service.acknowledge_retention_warning(shop_id=current_cashier.shop_id)
+    return {"status": "acknowledged"}
 
 
 import re

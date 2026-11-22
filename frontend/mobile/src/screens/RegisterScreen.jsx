@@ -30,11 +30,20 @@ import { SyncStatusBar } from '../components/SyncStatusBar';
 import { CashDrawerModal } from '../components/CashDrawerModal';
 import AnnouncementBar from '../components/AnnouncementBar';
 import VariantSelectionModal from '../components/VariantSelectionModal';
-import ConfirmationModal from '../components/ConfirmationModal';
+import ConfirmDialog from '../components/ConfirmDialog';
 import CategoryFilterBar from '../components/CategoryFilterBar';
 import { offlineDb } from '../services/offlineDb';
 import CartStore from '../store/cartStore';
 import { groupProductFamilies } from '../utils/productGrouping';
+import {
+  EmptyState,
+  NoResultsState,
+  SkeletonShimmer,
+  ErrorState,
+  TimeoutState,
+  SessionExpiredSheet,
+  UndoSnackbar,
+} from '../components/states';
 
 export default function RegisterScreen({ navigation }) {
   const { cashier } = useAuth();
@@ -53,6 +62,12 @@ export default function RegisterScreen({ navigation }) {
 
   // Idempotency key state: lazy lifecycle (null when idle; generated on checkout attempt)
   const [idempotencyKey, setIdempotencyKey] = useState(null);
+
+  // UI-states kit state
+  const [fetchError, setFetchError] = useState(null);
+  const [undoRemovedCartLine, setUndoRemovedCartLine] = useState(null);
+  const [checkoutTimeout, setCheckoutTimeout] = useState(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   // Shop settings for print preview
   const [shopSettings, setShopSettings] = useState({
@@ -99,6 +114,7 @@ export default function RegisterScreen({ navigation }) {
 
   const loadProducts = useCallback(async () => {
     try {
+      setFetchError(null);
       const data = await productService.getProducts({ parents_only: true });
       setProducts(data);
       offlineDb.cacheCatalog(data, categories);
@@ -121,7 +137,9 @@ export default function RegisterScreen({ navigation }) {
         setProducts(cached);
         Toast.show({ type: 'info', text1: 'Offline Mode', text2: 'Loaded cached product catalog.' });
       } else {
-        Toast.show({ type: 'error', text1: 'Error', text2: mapApiError(e).userMessage });
+        const msg = mapApiError(e).userMessage;
+        setFetchError(msg);
+        Toast.show({ type: 'error', text1: 'Error', text2: msg });
       }
     } finally {
       setLoading(false);
@@ -253,10 +271,15 @@ export default function RegisterScreen({ navigation }) {
   const updateQty = (product, delta) => {
     if (idempotencyKey) setIdempotencyKey(null);
     setCart((prev) => {
+      const prevLine = prev[product.id];
       const { nextCart, error } = CartStore.addItem(prev, product, delta);
       if (error) {
         Toast.show({ type: 'error', text1: 'Cart Notice', text2: error });
         return prev;
+      }
+      if (prevLine && !nextCart[product.id]) {
+        // Line was completely removed from cart -> offer Undo!
+        setUndoRemovedCartLine({ product, qty: prevLine.qty, finalPrice: prevLine.finalPrice });
       }
       return nextCart;
     });
@@ -391,6 +414,19 @@ export default function RegisterScreen({ navigation }) {
       // Refresh inventory stock levels
       loadProducts();
     } catch (e) {
+      if (e?.response?.status === 401 || e?.status === 401) {
+        setSessionExpired(true);
+        return;
+      }
+      const isTimeout =
+        e?.code === 'ECONNABORTED' ||
+        (e?.message && e.message.toLowerCase().includes('timeout')) ||
+        e?.response?.status === 504 ||
+        e?.status === 504;
+      if (isTimeout) {
+        setCheckoutTimeout({ activeKey });
+        return;
+      }
       const rawDetail = e?.response?.data?.detail || e?.data?.detail || e?.message || '';
       if (rawDetail.includes('is archived and cannot be sold') || e?.response?.status === 409 || e?.status === 409) {
         if (rawDetail.includes('is archived and cannot be sold')) {
@@ -724,17 +760,10 @@ export default function RegisterScreen({ navigation }) {
       )}
       {/* Products Grid with Skeleton Loading */}
       <View style={styles.contentContainer}>
-        {loading ? (
-          <View style={styles.skeletonGrid}>
-            <View style={styles.skeletonRow}>
-              <SkeletonCard type="product" style={{ flex: 1 }} />
-              <SkeletonCard type="product" style={{ flex: 1 }} />
-            </View>
-            <View style={styles.skeletonRow}>
-              <SkeletonCard type="product" style={{ flex: 1 }} />
-              <SkeletonCard type="product" style={{ flex: 1 }} />
-            </View>
-          </View>
+        {loading && !refreshing ? (
+          <SkeletonShimmer lines={6} card={true} style={{ padding: 16 }} />
+        ) : fetchError && (!products || products.length === 0) ? (
+          <ErrorState message={fetchError} onRetry={loadProducts} />
         ) : (
           <FlatList
             data={visibleProducts}
@@ -745,13 +774,22 @@ export default function RegisterScreen({ navigation }) {
             columnWrapperStyle={styles.row}
             showsVerticalScrollIndicator={false}
             ListEmptyComponent={
-              <View style={styles.emptyContainer}>
-                <Text style={{ fontSize: 40, marginBottom: 8 }}>📦</Text>
-                <Text style={[styles.emptyTitle, { color: colors.text }]}>No products found</Text>
-                <Text style={[styles.emptySub, { color: colors.textMuted }]}>
-                  Try clearing search or changing category.
-                </Text>
-              </View>
+              query || category !== 'All' ? (
+                <NoResultsState
+                  query={query || category}
+                  onClear={() => {
+                    setQuery('');
+                    setCategory('All');
+                  }}
+                />
+              ) : (
+                <EmptyState
+                  title="No Products Found"
+                  message="Your inventory catalog is currently empty."
+                  actionLabel="Go to Inventory"
+                  onAction={() => navigation.navigate('Inventory')}
+                />
+              )
             }
           />
         )}
@@ -1131,7 +1169,7 @@ export default function RegisterScreen({ navigation }) {
       />
 
       {/* Archived Product Conflict Modal (Graceful handling of 409 stale cart items) */}
-      <ConfirmationModal
+      <ConfirmDialog
         visible={!!archivedItemConflict}
         title="Unavailable Product"
         message={`${archivedItemConflict?.message || 'A product in your cart has been archived and cannot be sold.'}\n\nWould you like to remove this item from your cart? Other items will be preserved.`}
@@ -1162,6 +1200,45 @@ export default function RegisterScreen({ navigation }) {
           loadProducts();
         }}
       />
+
+      {/* Checkout Timeout State Modal */}
+      {checkoutTimeout && (
+        <TimeoutState
+          onRetry={() => {
+            const keyToRetry = checkoutTimeout.activeKey;
+            setCheckoutTimeout(null);
+            handleCheckout(keyToRetry);
+          }}
+          onCancel={() => setCheckoutTimeout(null)}
+        />
+      )}
+
+      {/* Session Expired Sheet (Cart preserved) */}
+      <SessionExpiredSheet
+        visible={sessionExpired}
+        onLoginSuccess={() => setSessionExpired(false)}
+        onDismiss={() => setSessionExpired(false)}
+      />
+
+      {/* Undo Removed Cart Line */}
+      {undoRemovedCartLine && (
+        <UndoSnackbar
+          message={`Removed "${undoRemovedCartLine.product.name}" from cart`}
+          onUndo={() => {
+            const line = undoRemovedCartLine;
+            setUndoRemovedCartLine(null);
+            setCart((prev) => ({
+              ...prev,
+              [line.product.id]: {
+                item: line.product,
+                qty: line.qty,
+                finalPrice: line.finalPrice,
+              },
+            }));
+          }}
+          onDismiss={() => setUndoRemovedCartLine(null)}
+        />
+      )}
     </SafeAreaView>
   );
 }

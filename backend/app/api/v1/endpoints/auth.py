@@ -1,6 +1,6 @@
 """Cashier authentication endpoints."""
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.api.deps import AuthenticatedCashier, CurrentToken, DBSession
@@ -27,7 +27,12 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 async def register(
     register_in: CashierRegisterRequest,
     session: DBSession,
+    request: Request,
 ) -> CashierResponse:
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        client_ip = forwarded.split(",")[0].strip()
     service = AuthService(session)
     return await service.register_cashier(
         name=register_in.name,
@@ -35,6 +40,7 @@ async def register(
         password=register_in.password,
         shop_name=register_in.shop_name,
         logo_url=register_in.logo_url,
+        client_ip=client_ip,
     )
 
 
@@ -48,9 +54,14 @@ async def register(
 async def login(
     login_in: CashierLoginRequest,
     session: DBSession,
+    request: Request,
 ) -> TokenResponse:
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        client_ip = forwarded.split(",")[0].strip()
     service = AuthService(session)
-    return await service.login(username=login_in.username, password=login_in.password)
+    return await service.login(username=login_in.username, password=login_in.password, client_ip=client_ip)
 
 
 @router.get(

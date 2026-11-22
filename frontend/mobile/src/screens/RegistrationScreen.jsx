@@ -17,6 +17,8 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import { mapApiError } from '../services/apiError';
 import RaftarFlowLogo from '../components/RaftarFlowLogo';
+import AnnouncementBar from '../components/AnnouncementBar';
+import { InlineFieldValidation } from '../components/states';
 
 export default function RegistrationScreen() {
   const { register } = useAuth();
@@ -29,6 +31,11 @@ export default function RegistrationScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [shopName, setShopName] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
+
+  const [nameError, setNameError] = useState('');
+  const [usernameError, setUsernameError] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [confirmPasswordError, setConfirmPasswordError] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -48,39 +55,53 @@ export default function RegistrationScreen() {
     setConfirmPasswordVisible((visible) => !visible);
 
   const validateForm = useCallback(() => {
+    let isValid = true;
     const trimmedName = name.trim();
     const trimmedUsername = username.trim();
 
     if (!trimmedName) {
-      setErrorMessage('Please enter your full name.');
-      return false;
+      setNameError('Full name is required.');
+      isValid = false;
+    } else {
+      setNameError('');
     }
+
     if (!trimmedUsername) {
-      setErrorMessage('Please enter a username.');
-      return false;
+      setUsernameError('Username is required.');
+      isValid = false;
+    } else if (trimmedUsername.includes(' ')) {
+      setUsernameError('Username cannot contain spaces.');
+      isValid = false;
+    } else {
+      setUsernameError('');
     }
-    if (trimmedUsername.includes(' ')) {
-      setErrorMessage('Username cannot contain spaces.');
-      return false;
-    }
+
     if (!password) {
-      setErrorMessage('Please enter a password.');
-      return false;
+      setPasswordError('Password is required.');
+      isValid = false;
+    } else if (password.length < 8) {
+      setPasswordError('Password must be at least 8 characters.');
+      isValid = false;
+    } else {
+      setPasswordError('');
     }
-    if (password.length < 8) {
-      setErrorMessage('Password must be at least 8 characters.');
-      return false;
-    }
+
     if (!confirmPassword) {
-      setErrorMessage('Please confirm your password.');
-      return false;
+      setConfirmPasswordError('Please confirm your password.');
+      isValid = false;
+    } else if (password !== confirmPassword) {
+      setConfirmPasswordError('Passwords do not match.');
+      isValid = false;
+    } else {
+      setConfirmPasswordError('');
     }
-    if (password !== confirmPassword) {
-      setErrorMessage('Passwords do not match.');
-      return false;
+
+    if (!isValid) {
+      setErrorMessage('Please fix the errors indicated below.');
+    } else {
+      setErrorMessage('');
     }
-    setErrorMessage('');
-    return true;
+    return isValid;
   }, [name, username, password, confirmPassword]);
 
   const handleRegister = async () => {
@@ -134,6 +155,11 @@ export default function RegistrationScreen() {
             <Text style={[styles.brandSubtitle, { color: colors.primary }]}>CREATE YOUR ACCOUNT</Text>
           </View>
 
+          {/* Announcement Bar */}
+          <View style={{ marginBottom: 16 }}>
+            <AnnouncementBar message="Raftaar Flow POS • Offline-first • Multi-tenant Active" />
+          </View>
+
           {/* Form Card */}
           <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Text style={[styles.cardHeader, { color: colors.text }]}>Create Your Account</Text>
@@ -148,7 +174,7 @@ export default function RegistrationScreen() {
                 styles.input,
                 {
                   backgroundColor: colors.input,
-                  borderColor: colors.border,
+                  borderColor: nameError ? '#EF4444' : colors.border,
                   color: colors.text,
                 },
               ]}
@@ -156,10 +182,14 @@ export default function RegistrationScreen() {
               placeholderTextColor={colors.textSecondary}
               autoCapitalize="words"
               value={name}
-              onChangeText={setName}
+              onChangeText={(val) => {
+                setName(val);
+                if (nameError) setNameError('');
+              }}
               editable={!submitting}
               accessibilityLabel="Your Name"
             />
+            <InlineFieldValidation error={nameError} />
 
             {/* Username (Required, unique) */}
             <Text style={[styles.label, { color: colors.text }]}>Username *</Text>
@@ -168,7 +198,7 @@ export default function RegistrationScreen() {
                 styles.input,
                 {
                   backgroundColor: colors.input,
-                  borderColor: colors.border,
+                  borderColor: usernameError ? '#EF4444' : colors.border,
                   color: colors.text,
                 },
               ]}
@@ -177,17 +207,24 @@ export default function RegistrationScreen() {
               autoCapitalize="none"
               autoCorrect={false}
               value={username}
-              onChangeText={setUsername}
+              onChangeText={(val) => {
+                setUsername(val);
+                if (usernameError) setUsernameError('');
+              }}
               editable={!submitting}
               accessibilityLabel="Username"
             />
+            <InlineFieldValidation error={usernameError} />
 
             {/* Password (Required) */}
             <Text style={[styles.label, { color: colors.text }]}>Password (min 8 characters) *</Text>
             <View
               style={[
                 styles.passwordInputContainer,
-                { backgroundColor: colors.input, borderColor: colors.border },
+                {
+                  backgroundColor: colors.input,
+                  borderColor: passwordError ? '#EF4444' : colors.border,
+                },
               ]}
             >
               <TextInput
@@ -196,7 +233,10 @@ export default function RegistrationScreen() {
                 placeholderTextColor={colors.textSecondary}
                 secureTextEntry={!passwordVisible}
                 value={password}
-                onChangeText={setPassword}
+                onChangeText={(val) => {
+                  setPassword(val);
+                  if (passwordError) setPasswordError('');
+                }}
                 editable={!submitting}
                 accessibilityLabel="Password"
               />
@@ -212,13 +252,17 @@ export default function RegistrationScreen() {
                 <Text style={styles.passwordToggleText}>{passwordVisible ? '🙈' : '👁'}</Text>
               </TouchableOpacity>
             </View>
+            <InlineFieldValidation error={passwordError} />
 
             {/* Confirm Password (Required) */}
             <Text style={[styles.label, { color: colors.text }]}>Confirm Password *</Text>
             <View
               style={[
                 styles.passwordInputContainer,
-                { backgroundColor: colors.input, borderColor: colors.border },
+                {
+                  backgroundColor: colors.input,
+                  borderColor: confirmPasswordError ? '#EF4444' : colors.border,
+                },
               ]}
             >
               <TextInput
@@ -227,7 +271,10 @@ export default function RegistrationScreen() {
                 placeholderTextColor={colors.textSecondary}
                 secureTextEntry={!confirmPasswordVisible}
                 value={confirmPassword}
-                onChangeText={setConfirmPassword}
+                onChangeText={(val) => {
+                  setConfirmPassword(val);
+                  if (confirmPasswordError) setConfirmPasswordError('');
+                }}
                 editable={!submitting}
                 accessibilityLabel="Confirm password"
               />
@@ -243,6 +290,7 @@ export default function RegistrationScreen() {
                 <Text style={styles.passwordToggleText}>{confirmPasswordVisible ? '🙈' : '👁'}</Text>
               </TouchableOpacity>
             </View>
+            <InlineFieldValidation error={confirmPasswordError} />
 
             {/* Shop Name (Optional) */}
             <Text style={[styles.label, { color: colors.text }]}>Shop Name (Optional)</Text>
@@ -351,8 +399,8 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'center',
     padding: 24,
+    paddingBottom: 64,
   },
   brandContainer: {
     alignItems: 'center',

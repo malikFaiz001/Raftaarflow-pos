@@ -15,13 +15,14 @@ import {
 import Toast from 'react-native-toast-message';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { salesService, formatMoney } from '../services/api';
+import { salesService, formatMoney, api, csvExportService } from '../services/api';
 import { mapApiError } from '../services/apiError';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import AppHeader from '../components/AppHeader';
 import { SyncStatusBar } from '../components/SyncStatusBar';
 import { ReturnModal } from '../components/ReturnModal';
+import { EmptyState, NoResultsState, SkeletonShimmer, ErrorState } from '../components/states';
 
 export default function SalesHistoryScreen() {
   const { cashier } = useAuth();
@@ -32,6 +33,7 @@ export default function SalesHistoryScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [offset, setOffset] = useState(0);
+  const [fetchError, setFetchError] = useState(null);
   const LIMIT = 20;
 
   // Selected sale for detail modal
@@ -43,6 +45,7 @@ export default function SalesHistoryScreen() {
 
   const fetchSales = useCallback(async (reset = false) => {
     try {
+      setFetchError(null);
       const currentOffset = reset ? 0 : offset;
       const params = { limit: LIMIT, offset: currentOffset };
       if (searchQuery.trim()) {
@@ -58,7 +61,9 @@ export default function SalesHistoryScreen() {
       }
       setHasMore(data.length === LIMIT);
     } catch (err) {
-      Toast.show({ type: 'error', text1: 'Sales History Error', text2: mapApiError(err).userMessage });
+      const msg = mapApiError(err).userMessage;
+      setFetchError(msg);
+      Toast.show({ type: 'error', text1: 'Sales History Error', text2: msg });
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -96,6 +101,32 @@ export default function SalesHistoryScreen() {
       setDetailModalVisible(false);
     } finally {
       setLoadingDetail(false);
+    }
+  };
+
+  const handleExportCsv = async () => {
+    try {
+      Toast.show({ type: 'info', text1: 'Exporting...', text2: 'Preparing sales CSV export.' });
+      const dateStr = new Date().toISOString().split('T')[0];
+      const filename = `RaftaarFlow_Sales_${dateStr}.csv`;
+      const { savedLocation, share } = await csvExportService.exportAndSaveCsv('/sales/export/csv', filename);
+      if (savedLocation) {
+        Toast.show({
+          type: 'success',
+          text1: 'Sales CSV Saved',
+          text2: `Saved to ${savedLocation}`,
+          visibilityTime: 4000,
+        });
+      } else {
+        Toast.show({
+          type: 'success',
+          text1: 'Sales CSV Ready',
+          text2: 'Select app to save or share CSV.',
+        });
+        await share();
+      }
+    } catch (err) {
+      Toast.show({ type: 'error', text1: 'Export Failed', text2: mapApiError(err).userMessage });
     }
   };
 
@@ -198,25 +229,37 @@ export default function SalesHistoryScreen() {
             <Text style={{ color: colors.textSecondary, fontWeight: '700' }}>✕</Text>
           </TouchableOpacity>
         ) : null}
+        <TouchableOpacity
+          style={[styles.exportBtn, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}
+          onPress={handleExportCsv}
+          accessibilityLabel="Export Sales CSV"
+        >
+          <Text style={{ fontSize: 13, fontWeight: '700', color: colors.primary }}>📥 CSV</Text>
+        </TouchableOpacity>
       </View>
 
       {/* Main List */}
       <View style={styles.content}>
         {loading && !refreshing ? (
-          <View style={styles.centerContainer}>
-            <ActivityIndicator size="large" color={colors.primary} />
-            <Text style={[styles.loadingText, { color: colors.textSecondary }]}>
-              Loading sales history...
-            </Text>
-          </View>
+          <SkeletonShimmer lines={5} card={true} style={{ padding: 16 }} />
+        ) : fetchError ? (
+          <ErrorState message={fetchError} onRetry={() => fetchSales(true)} />
         ) : sales.length === 0 ? (
-          <View style={styles.centerContainer}>
-            <Text style={styles.emptyIcon}>🧾</Text>
-            <Text style={[styles.emptyTitle, { color: colors.text }]}>No Sales Yet</Text>
-            <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
-              Completed cashier checkouts will appear here.
-            </Text>
-          </View>
+          searchQuery.trim() ? (
+            <NoResultsState
+              query={searchQuery}
+              onClear={() => {
+                setSearchQuery('');
+                setLoading(true);
+                fetchSales(true);
+              }}
+            />
+          ) : (
+            <EmptyState
+              title="No Sales Yet"
+              message="Completed cashier checkouts will appear here."
+            />
+          )
         ) : (
           <FlatList
             data={sales}
@@ -245,9 +288,8 @@ export default function SalesHistoryScreen() {
         <View style={[styles.modalOverlay, { backgroundColor: colors.overlay }]}>
           <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
             {loadingDetail || !saleDetail ? (
-              <View style={{ padding: 40, alignItems: 'center' }}>
-                <ActivityIndicator size="large" color={colors.primary} />
-                <Text style={{ marginTop: 12, color: colors.textSecondary }}>Fetching sale details...</Text>
+              <View style={{ padding: 24 }}>
+                <SkeletonShimmer lines={4} />
               </View>
             ) : (
               <ScrollView showsVerticalScrollIndicator={false}>
@@ -302,12 +344,19 @@ export default function SalesHistoryScreen() {
                     style={[styles.lineItemRow, { borderBottomColor: colors.border }]}
                   >
                     <View style={{ flex: 1 }}>
-                      <Text style={[styles.lineItemName, { color: colors.text }]}>{it.item_name}</Text>
+                      <Text style={[styles.lineItemName, { color: colors.text }]}>
+                        {it.item_name} {it.variant_name_snapshot ? `(${it.variant_name_snapshot})` : ''}
+                      </Text>
                       <Text style={[styles.lineItemSub, { color: colors.textSecondary }]}>
                         {it.quantity} × {formatMoney(it.unit_sale_price_snapshot)}
                         {it.category_name_snapshot ? ` • ${it.category_name_snapshot}` : ''}
                         {it.is_custom ? ' (Custom)' : ''}
                       </Text>
+                      {it.bill_description ? (
+                        <Text style={[styles.lineItemSub, { color: '#0284C7', fontStyle: 'italic', marginTop: 2 }]}>
+                          Note: {it.bill_description}
+                        </Text>
+                      ) : null}
                     </View>
                     <Text style={[styles.lineItemTotal, { color: colors.text }]}>
                       {formatMoney(it.line_total)}
@@ -505,6 +554,13 @@ const styles = StyleSheet.create({
   },
   clearSearchBtn: {
     padding: 6,
+  },
+  exportBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginLeft: 8,
   },
   returnActionBtn: {
     paddingVertical: 14,

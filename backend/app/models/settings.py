@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from typing import Optional
-from sqlalchemy import CheckConstraint, DateTime, SmallInteger, String, Text, func, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Integer, SmallInteger, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -50,6 +50,22 @@ class ShopSettings(Base):
         nullable=False,
         default="Asia/Karachi",
         server_default=text("'Asia/Karachi'"),
+    )
+    retention_days: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=90,
+        server_default=text("90"),
+    )
+    retention_auto_purge: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("FALSE"),
+    )
+    retention_warning_acknowledged_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

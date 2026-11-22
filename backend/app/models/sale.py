@@ -174,6 +174,18 @@ class SaleItem(Base):
         String(100),
         nullable=True,
     )
+    variant_name_snapshot: Mapped[Optional[str]] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+    product_description_snapshot: Mapped[Optional[str]] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+    bill_description: Mapped[Optional[str]] = mapped_column(
+        String(500),
+        nullable=True,
+    )
     quantity: Mapped[Decimal] = mapped_column(
         Numeric(12, 3),
         nullable=False,
