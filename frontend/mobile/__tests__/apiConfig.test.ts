@@ -116,6 +116,22 @@ describe('apiConfig resolveApiBaseUrl', () => {
     global.__DEV__ = true;
   });
 
+  it('production enforces HTTPS-only and prohibits cleartext HTTP', () => {
+    process.env.NODE_ENV = 'production';
+    // @ts-ignore
+    global.__DEV__ = false;
+    process.env.API_BASE_URL = 'http://api.raftaarflow.com';
+    expect(() => resolveApiBaseUrl()).toThrow(
+      'Security Violation: Production API_BASE_URL must use HTTPS'
+    );
+
+    process.env.API_BASE_URL = 'https://api.raftaarflow.com';
+    expect(resolveApiBaseUrl()).toBe('https://api.raftaarflow.com');
+
+    // @ts-ignore
+    global.__DEV__ = true;
+  });
+
   it('getApiConfigDiagnostics reports host and source without credentials', () => {
     process.env.API_BASE_URL = 'http://127.0.0.1:8000';
     const diag = getApiConfigDiagnostics();

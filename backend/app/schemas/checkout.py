@@ -19,6 +19,20 @@ class CartItemRequest(BaseModel):
     unit_cost_price: Optional[MoneyAmount] = Field(default=None, description="Unit cost price (for custom items)")
     cost_unknown: bool = Field(default=False, description="Flag indicating cost is unknown (custom items)")
     is_custom: bool = Field(default=False, description="True for uncataloged items / services")
+    bill_description: Optional[str] = Field(default=None, max_length=500, description="Optional bill-specific description (<= 50 words)")
+
+    @field_validator("bill_description")
+    @classmethod
+    def validate_bill_description(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        trimmed = v.strip()
+        if not trimmed:
+            return None
+        words = trimmed.split()
+        if len(words) > 50:
+            raise ValueError(f"Bill description exceeds 50 words maximum (got {len(words)} words)")
+        return trimmed
 
     @field_validator("item_name")
     @classmethod
@@ -85,6 +99,9 @@ class SaleItemResponse(BaseModel):
     unit_sale_price_snapshot: Decimal
     unit_cost_price_snapshot: Optional[Decimal] = None
     cost_unknown: bool
+    bill_description: Optional[str] = None
+    product_description_snapshot: Optional[str] = None
+    variant_name_snapshot: Optional[str] = None
     line_total: Decimal
     line_cost: Optional[Decimal] = None
     line_gross_profit: Optional[Decimal] = None
@@ -134,3 +151,13 @@ class SaleDetailResponse(SaleResponse):
     items: List[SaleItemResponse] = []
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class PaginatedSalesResponse(BaseModel):
+    """Paginated list of sales."""
+
+    items: List[SaleResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int

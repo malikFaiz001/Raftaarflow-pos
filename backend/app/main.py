@@ -29,12 +29,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     await close_database_engine()
 
 
+settings.validate_production_invariants()
+is_production = settings.app_env.strip().lower() == "production"
+
 app = FastAPI(
     title=settings.app_name,
-    description="LumaPOS Point-of-Sale Backend Service (FastAPI / Modular Monolith)",
+    description="Raftaar Flow POS Backend Service (FastAPI / Modular Monolith)",
     version="0.2.0",
     debug=settings.debug,
     lifespan=lifespan,
+    docs_url=None if is_production else "/docs",
+    redoc_url=None if is_production else "/redoc",
+    openapi_url=None if is_production else "/openapi.json",
 )
 
 # Cross-Origin Resource Sharing (CORS) Middleware
@@ -51,12 +57,37 @@ app.add_middleware(
 @app.exception_handler(AppException)
 async def app_exception_handler(request: Request, exc: AppException) -> JSONResponse:
     logger.warning("Application exception on %s: %s (Status %d)", request.url.path, exc.message, exc.status_code)
-    headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+    headers = {}
+    if exc.status_code == 401:
+        headers["WWW-Authenticate"] = "Bearer"
+    if exc.status_code == 429 and hasattr(exc, "retry_after_seconds"):
+        headers["Retry-After"] = str(exc.retry_after_seconds)
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": exc.detail},
-        headers=headers,
+        headers=headers if headers else None,
     )
+
+
+# Global unhandled exception handler: prevents internal tracebacks or secrets from leaking to clients
+@app.exception_handler(Exception)
+async def generic_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("Unhandled internal server exception on %s", request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An internal server error occurred. Please try again later."},
+    )
+
+
+# Security headers middleware
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["X-XSS-Protection"] = "1; mode=block"
+    return response
 
 
 # Unversioned infrastructure liveness health check (does NOT depend on database)

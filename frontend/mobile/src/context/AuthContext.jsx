@@ -2,6 +2,7 @@
 import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
 import { authService, setUnauthorizedHandler } from '../services/api';
 import { storage } from '../services/storage';
+import { offlineDb } from '../services/offlineDb';
 
 const AuthContext = createContext({
   cashier: null,
@@ -29,10 +30,16 @@ export const AuthProvider = ({ children }) => {
           try {
             const profile = await authService.getCurrentCashier();
             setCashier(profile);
-            setShop(profile.shop || null);
+            const shopObj = profile.shop || null;
+            setShop(shopObj);
+            const shopId = profile.shop_id || shopObj?.id;
+            if (shopId) {
+              await offlineDb.setActiveShop(shopId);
+            }
           } catch (e) {
             console.warn('Session verification failed, clearing stale auth:', e.message);
             await storage.clearAuth();
+            offlineDb.clearSession();
             setCashier(null);
             setShop(null);
           }
@@ -49,6 +56,7 @@ export const AuthProvider = ({ children }) => {
     // Register 401 unauthorized listener
     setUnauthorizedHandler(async () => {
       await storage.clearAuth();
+      offlineDb.clearSession();
       setCashier(null);
       setShop(null);
     });
@@ -57,7 +65,12 @@ export const AuthProvider = ({ children }) => {
   const login = async (username, password, rememberMe = false) => {
     const data = await authService.login(username, password, rememberMe);
     setCashier(data.cashier);
-    setShop(data.shop || data.cashier?.shop || null);
+    const shopObj = data.shop || data.cashier?.shop || null;
+    setShop(shopObj);
+    const shopId = data.cashier?.shop_id || shopObj?.id;
+    if (shopId) {
+      await offlineDb.setActiveShop(shopId);
+    }
     return data;
   };
 
@@ -68,7 +81,12 @@ export const AuthProvider = ({ children }) => {
   const registerFirst = async (username, password) => {
     const data = await authService.registerFirst(username, password);
     setCashier(data.cashier);
-    setShop(data.shop || data.cashier?.shop || null);
+    const shopObj = data.shop || data.cashier?.shop || null;
+    setShop(shopObj);
+    const shopId = data.cashier?.shop_id || shopObj?.id;
+    if (shopId) {
+      await offlineDb.setActiveShop(shopId);
+    }
     return data;
   };
 
@@ -76,6 +94,7 @@ export const AuthProvider = ({ children }) => {
     try {
       await authService.logout();
     } finally {
+      offlineDb.clearSession();
       setCashier(null);
       setShop(null);
     }

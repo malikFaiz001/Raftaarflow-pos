@@ -42,6 +42,9 @@ class StockMutationService:
         if product is None:
             raise ResourceNotFoundException(f"Product with ID {product_id} not found")
 
+        if product.has_variants:
+            raise ValidationException("Parent product stock cannot be adjusted directly; adjust variants instead.")
+
         quantity_delta = new_stock - product.stock
 
         # Zero-Delta handling (STEP-01): strictly idempotent, no DML emitted

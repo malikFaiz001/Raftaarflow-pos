@@ -145,55 +145,60 @@ async def test_category_main_and_sub_creation_and_duplicate_validation():
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # 1. Main category required: empty or blank rejected
-        res_empty = await client.post("/api/v1/categories", json={"main_category": "   ", "sub_category": "Cola"})
+        res_empty = await client.post("/api/v1/categories/resolve", json={"main_category": "   ", "sub_category": "Cola"})
         assert res_empty.status_code == 422
 
-        res_no_main = await client.post("/api/v1/categories", json={"sub_category": "Only Sub"})
+        res_no_main = await client.post("/api/v1/categories/resolve", json={"main_category": "", "sub_category": "Only Sub"})
         assert res_no_main.status_code == 422
 
-        # 2. Category creation succeeds with main + sub
+        # 2. Category creation succeeds with main + sub via /resolve
         res_beverage_water = await client.post(
-            "/api/v1/categories",
+            "/api/v1/categories/resolve",
             json={"main_category": "Beverages", "sub_category": "Water"},
         )
-        assert res_beverage_water.status_code == 201
+        assert res_beverage_water.status_code == 200
         data_bw = res_beverage_water.json()
-        assert data_bw["name"] == "Beverages > Water"
-        assert data_bw["main_category"] == "Beverages"
-        assert data_bw["sub_category"] == "Water"
+        assert data_bw["main"]["name"] == "Beverages"
+        assert data_bw["sub"]["name"] == "Water"
+        assert data_bw["sub"]["parent_id"] == data_bw["main"]["id"]
+        assert data_bw["already_existed"] is False
 
-        # 3. Duplicate category combination rejected case-insensitively and whitespace-normalized
+        # 3. Duplicate resolution returns already_existed=True
         res_dup = await client.post(
-            "/api/v1/categories",
+            "/api/v1/categories/resolve",
             json={"main_category": "  beverages  ", "sub_category": "  water  "},
         )
-        assert res_dup.status_code == 409
-        assert "This category combination already exists." in res_dup.json()["detail"]
+        assert res_dup.status_code == 200
+        assert res_dup.json()["already_existed"] is True
+        assert res_dup.json()["main"]["id"] == data_bw["main"]["id"]
+        assert res_dup.json()["sub"]["id"] == data_bw["sub"]["id"]
 
         # 4. Different subcategories under same main category are allowed
         res_beverage_soda = await client.post(
-            "/api/v1/categories",
+            "/api/v1/categories/resolve",
             json={"main_category": "Beverages", "sub_category": "Soda"},
         )
-        assert res_beverage_soda.status_code == 201
-        assert res_beverage_soda.json()["name"] == "Beverages > Soda"
+        assert res_beverage_soda.status_code == 200
+        assert res_beverage_soda.json()["sub"]["name"] == "Soda"
+        assert res_beverage_soda.json()["sub"]["parent_id"] == data_bw["main"]["id"]
 
         # 5. Main category without subcategory is allowed
         res_beverage_only = await client.post(
-            "/api/v1/categories",
+            "/api/v1/categories/resolve",
             json={"main_category": "Beverages", "sub_category": ""},
         )
-        assert res_beverage_only.status_code == 201
-        assert res_beverage_only.json()["name"] == "Beverages"
-        assert res_beverage_only.json()["sub_category"] is None
+        assert res_beverage_only.status_code == 200
+        assert res_beverage_only.json()["main"]["name"] == "Beverages"
+        assert res_beverage_only.json()["sub"] is None
+        assert res_beverage_only.json()["already_existed"] is True
 
-        # 6. Duplicate main category without subcategory rejected case-insensitively
-        res_dup_main = await client.post(
+        # 6. Duplicate subcategory under same parent rejected via direct create
+        res_dup_direct = await client.post(
             "/api/v1/categories",
-            json={"main_category": "beverages"},
+            json={"name": "soda", "parent_id": data_bw["main"]["id"]},
         )
-        assert res_dup_main.status_code == 409
-        assert "This category combination already exists." in res_dup_main.json()["detail"]
+        assert res_dup_direct.status_code == 409
+        assert "already exists" in res_dup_direct.json()["detail"].lower()
 
 
 async def test_product_category_mandatory_enforcement():
@@ -233,24 +238,26 @@ async def test_category_internal_whitespace_normalization():
     """Verify repeated internal whitespace is collapsed and duplicate combination rejected."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        # Create with repeated internal spaces
+        # Create with repeated internal spaces via /resolve
         res1 = await client.post(
-            "/api/v1/categories",
+            "/api/v1/categories/resolve",
             json={"main_category": "Fresh   Juices", "sub_category": "Orange   Pulp"},
         )
-        assert res1.status_code == 201
+        assert res1.status_code == 200
         data = res1.json()
-        assert data["name"] == "Fresh Juices > Orange Pulp"
-        assert data["main_category"] == "Fresh Juices"
-        assert data["sub_category"] == "Orange Pulp"
+        assert data["main"]["name"] == "Fresh Juices"
+        assert data["sub"]["name"] == "Orange Pulp"
+        assert data["already_existed"] is False
 
-        # Duplicate attempt with single space must be rejected
+        # Duplicate attempt with single space must be recognized as existing
         res2 = await client.post(
-            "/api/v1/categories",
+            "/api/v1/categories/resolve",
             json={"main_category": "Fresh Juices", "sub_category": "Orange Pulp"},
         )
-        assert res2.status_code == 409
-        assert "already exists" in res2.json()["detail"].lower()
+        assert res2.status_code == 200
+        assert res2.json()["already_existed"] is True
+        assert res2.json()["main"]["id"] == data["main"]["id"]
+        assert res2.json()["sub"]["id"] == data["sub"]["id"]
 
 
 async def test_category_product_count_and_inactive_assignment_protection():

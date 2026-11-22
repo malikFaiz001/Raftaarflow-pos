@@ -95,27 +95,30 @@ class AnalyticsService:
         profit_margin = float((gross_profit / gross_sales) * 100) if gross_sales > 0 else 0.0
         gross_profit_is_complete = not has_unknown
 
-        # 4. Low stock products count (0 < stock <= min_stock)
+        # 4. Low stock products count (0 < stock <= min_stock, excluding parent families)
         low_stock_stmt = select(func.count(Product.id)).where(
             Product.shop_id == shop_id,
             Product.is_active == True,
+            Product.has_variants == False,
             Product.stock <= Product.min_stock,
             Product.stock > 0,
         )
         low_stock_count = int((await self.session.execute(low_stock_stmt)).scalar() or 0)
 
-        # 5. Out of stock products count (stock <= 0)
+        # 5. Out of stock products count (stock <= 0, excluding parent families)
         out_of_stock_stmt = select(func.count(Product.id)).where(
             Product.shop_id == shop_id,
             Product.is_active == True,
+            Product.has_variants == False,
             Product.stock <= 0,
         )
         out_of_stock_count = int((await self.session.execute(out_of_stock_stmt)).scalar() or 0)
 
-        # 6. Active inventory valuation at cost
+        # 6. Active inventory valuation at cost (excluding parent families)
         valuation_stmt = select(func.coalesce(func.sum(Product.stock * Product.cost_price), Decimal("0.00"))).where(
             Product.shop_id == shop_id,
             Product.is_active == True,
+            Product.has_variants == False,
             Product.stock > 0,
         )
         inventory_valuation = Decimal(str((await self.session.execute(valuation_stmt)).scalar() or "0.00"))

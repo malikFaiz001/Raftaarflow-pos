@@ -8,13 +8,15 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  Alert,
   Switch,
-  ScrollView,
+  Platform,
 } from 'react-native';
+import Toast from 'react-native-toast-message';
 import { returnService } from '../services/api';
+import { offlineDb } from '../services/offlineDb';
 import { generateUUID } from '../utils/uuid';
 import { useTheme } from '../theme/ThemeContext';
+import KeyboardAwareForm from './KeyboardAwareForm';
 
 export const ReturnModal = ({ visible, sale, onClose, onSuccess }) => {
   const { colors } = useTheme();
@@ -32,7 +34,7 @@ export const ReturnModal = ({ visible, sale, onClose, onSuccess }) => {
       delete updated[itemId];
       setReturnItems(updated);
     } else if (val > maxQty) {
-      Alert.alert('Invalid Quantity', `Cannot return more than originally purchased (${maxQty}).`);
+      Toast.show({ type: 'error', text1: 'Invalid Quantity', text2: `Cannot return more than originally purchased (${maxQty}).` });
     } else {
       setReturnItems({
         ...returnItems,
@@ -71,7 +73,7 @@ export const ReturnModal = ({ visible, sale, onClose, onSuccess }) => {
     );
 
     if (selectedItemIds.length === 0) {
-      Alert.alert('No Items Selected', 'Please enter a return quantity for at least one item.');
+      Toast.show({ type: 'error', text1: 'No Items Selected', text2: 'Please enter a return quantity for at least one item.' });
       return;
     }
 
@@ -89,15 +91,16 @@ export const ReturnModal = ({ visible, sale, onClose, onSuccess }) => {
     try {
       setLoading(true);
       const res = await returnService.createReturn(payload);
-      Alert.alert(
-        'Return Processed',
-        `Refund of PKR ${parseFloat(res.refund_total).toFixed(2)} processed successfully.`
-      );
+      Toast.show({
+        type: 'success',
+        text1: 'Return Processed',
+        text2: `Refund of PKR ${parseFloat(res.refund_total).toFixed(2)} processed successfully.`,
+      });
       onSuccess?.();
       handleClose();
     } catch (err) {
       const msg = err?.response?.data?.detail || err?.message || 'Failed to process return';
-      Alert.alert('Return Error', msg);
+      Toast.show({ type: 'error', text1: 'Return Error', text2: msg });
     } finally {
       setLoading(false);
     }
@@ -122,7 +125,7 @@ export const ReturnModal = ({ visible, sale, onClose, onSuccess }) => {
             Receipt #{sale.sale_number} • Total: PKR {parseFloat(sale.total_amount).toFixed(2)}
           </Text>
 
-          <ScrollView style={styles.itemsList}>
+          <KeyboardAwareForm style={styles.itemsList} testID="return-form">
             {items.map((item) => {
               const retInfo = returnItems[item.id];
               const maxQty = parseFloat(item.quantity);
@@ -170,45 +173,51 @@ export const ReturnModal = ({ visible, sale, onClose, onSuccess }) => {
                 </View>
               );
             })}
-          </ScrollView>
 
-          <View style={styles.formGroup}>
-            <Text style={[styles.label, { color: colors.text || '#0F172A' }]}>Return Reason</Text>
-            <TextInput
-              style={[styles.input, { borderColor: colors.border || '#CBD5E1', color: colors.text }]}
-              placeholder="e.g. Defective, Wrong item, Changed mind"
-              placeholderTextColor="#94A3B8"
-              value={reason}
-              onChangeText={setReason}
-            />
-          </View>
+            <View style={styles.formGroup}>
+              <Text style={[styles.label, { color: colors.text || '#0F172A' }]}>Return Reason</Text>
+              <TextInput
+                style={[styles.input, { borderColor: colors.border || '#CBD5E1', color: colors.text }]}
+                placeholder="e.g. Defective, Wrong item, Changed mind"
+                placeholderTextColor="#94A3B8"
+                value={reason}
+                onChangeText={setReason}
+              />
+            </View>
 
-          <View style={styles.refundBanner}>
-            <Text style={styles.refundLabel}>Estimated Refund Total:</Text>
-            <Text style={styles.refundAmount}>PKR {estimatedRefund.toFixed(2)}</Text>
-          </View>
+            <View style={styles.refundBanner}>
+              <Text style={styles.refundLabel}>Estimated Refund Total:</Text>
+              <Text style={styles.refundAmount}>PKR {estimatedRefund.toFixed(2)}</Text>
+            </View>
 
-          <View style={styles.buttonRow}>
-            <TouchableOpacity
-              style={[styles.btn, styles.cancelBtn]}
-              onPress={handleClose}
-              disabled={loading}
-            >
-              <Text style={styles.cancelBtnText}>Cancel</Text>
-            </TouchableOpacity>
+            {!offlineDb.getMetadata().isOnline && (
+              <Text style={{ color: '#F59E0B', fontSize: 12, marginBottom: 10, textAlign: 'center', fontWeight: '600' }}>
+                Processing returns requires an active internet connection.
+              </Text>
+            )}
 
-            <TouchableOpacity
-              style={[styles.btn, styles.submitBtn]}
-              onPress={handleSubmit}
-              disabled={loading}
-            >
-              {loading ? (
-                <ActivityIndicator color="#FFFFFF" size="small" />
-              ) : (
-                <Text style={styles.submitBtnText}>Confirm Refund</Text>
-              )}
-            </TouchableOpacity>
-          </View>
+            <View style={styles.buttonRow}>
+              <TouchableOpacity
+                style={[styles.btn, styles.cancelBtn]}
+                onPress={handleClose}
+                disabled={loading}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.btn, styles.submitBtn, !offlineDb.getMetadata().isOnline && { opacity: 0.5 }]}
+                onPress={handleSubmit}
+                disabled={loading || !offlineDb.getMetadata().isOnline}
+              >
+                {loading ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.submitBtnText}>Confirm Refund</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </KeyboardAwareForm>
         </View>
       </View>
     </Modal>
@@ -241,7 +250,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   itemsList: {
-    maxHeight: 280,
+    maxHeight: 380,
     marginBottom: 12,
   },
   itemCard: {

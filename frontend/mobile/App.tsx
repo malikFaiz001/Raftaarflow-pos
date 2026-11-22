@@ -1,5 +1,13 @@
 // App.tsx
 import React, { useEffect, useRef } from 'react';
+
+// Suppress console output in production builds to prevent credential/state leakage
+if (typeof __DEV__ !== 'undefined' && !__DEV__) {
+  console.log = () => {};
+  console.info = () => {};
+  console.debug = () => {};
+}
+
 import { NavigationContainer, DefaultTheme, DarkTheme, Theme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -33,9 +41,6 @@ const renderSalesIcon = ({ color }: { color: string }) => (
 );
 const renderAnalysisIcon = ({ color }: { color: string }) => (
   <Text style={{ color, fontSize: 18 }}>📊</Text>
-);
-const renderProfileIcon = ({ color }: { color: string }) => (
-  <Text style={{ color, fontSize: 18 }}>⚙️</Text>
 );
 
 function MainTabs() {
@@ -79,11 +84,6 @@ function MainTabs() {
         name="Analysis"
         component={AnalysisScreen}
         options={{ tabBarIcon: renderAnalysisIcon }}
-      />
-      <Tab.Screen
-        name="Profile"
-        component={ProfileScreen}
-        options={{ tabBarIcon: renderProfileIcon }}
       />
     </Tab.Navigator>
   );

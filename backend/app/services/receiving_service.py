@@ -48,6 +48,9 @@ class ReceivingService:
         if product is None:
             raise ResourceNotFoundException(f"Product with ID {data.product_id} not found in this shop")
 
+        if product.has_variants:
+            raise ValidationException("Parent product cannot receive stock directly; receive into variants instead.")
+
         if not product.is_active:
             raise ConflictException(f"Product '{product.name}' is archived. Please restore it before receiving stock.")
 

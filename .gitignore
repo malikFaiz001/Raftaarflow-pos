@@ -56,6 +56,10 @@ backups/
 **/venv/
 full_test_summary.txt
 test_summary.txt
+output.txt
+**/output.txt
+backend/scratch_*.*
+scratch_*.*
 frontend/mobile/src/screens/gen_reg_1.py
 scratch/
 uploads/

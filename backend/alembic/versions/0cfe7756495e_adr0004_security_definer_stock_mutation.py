@@ -182,5 +182,5 @@ def downgrade() -> None:
     op.execute("GRANT UPDATE ON public.products TO lumapos_app")
 
     # 3. Drop function
-    op.execute("REVOKE EXECUTE ON FUNCTION public.fn_mutate_product_stock FROM lumapos_app")
+    op.execute("REVOKE EXECUTE ON FUNCTION public.fn_mutate_product_stock(INT, INT, VARCHAR, VARCHAR, VARCHAR, VARCHAR) FROM lumapos_app")
     op.execute("DROP FUNCTION IF EXISTS public.fn_mutate_product_stock(INT, INT, VARCHAR, VARCHAR, VARCHAR, VARCHAR)")

@@ -8,10 +8,38 @@ param(
     [string]$DbHost = "127.0.0.1",
     [int]$DbPort = 5433,
     [string]$TargetDb = "lumapos_scratch_restore",
-    [string]$DbUser = "lumapos_admin"
+    [string]$DbUser = "lumapos_admin",
+    [string]$DbPassword = ""
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($DbPassword) {
+    $env:PGPASSWORD = $DbPassword
+}
+
+# If PGPASSWORD is not set in environment or parameter, fail fast
+if (-not $env:PGPASSWORD) {
+    Write-Error "Database password not provided. Pass -DbPassword or set PGPASSWORD in the environment."
+    exit 1
+}
+
+# CRITICAL SAFETY GUARD: Prevent accidental restore over live/system databases
+if ($TargetDb -notmatch '^[A-Za-z0-9_]+$') {
+    Write-Error "CRITICAL SAFETY VIOLATION: TargetDb '$TargetDb' contains invalid characters. Must match ^[A-Za-z0-9_]+$"
+    exit 1
+}
+
+$lowerTarget = $TargetDb.ToLower()
+if ($lowerTarget -eq "lumapos" -or $lowerTarget -eq "postgres") {
+    Write-Error "CRITICAL SAFETY VIOLATION: TargetDb cannot be '$TargetDb'. Protection of live ('lumapos') and system ('postgres') databases is strictly enforced."
+    exit 1
+}
+
+if ($lowerTarget -notmatch "scratch" -and $lowerTarget -notmatch "test") {
+    Write-Error "CRITICAL SAFETY VIOLATION: TargetDb '$TargetDb' must contain 'scratch' or 'test'. Refusing to operate on non-disposable databases."
+    exit 1
+}
 
 # Locate PostgreSQL binaries
 $PgRestorePath = "C:\Program Files\PostgreSQL\18\bin\pg_restore.exe"
@@ -53,12 +81,12 @@ if (Test-Path $HashFile) {
 
 # 2. Re-create disposable target scratch database safely
 Write-Host "`n[Step 2/4] Initializing Disposable Target Database ($TargetDb)..." -ForegroundColor Yellow
-& $PsqlPath -h $DbHost -p $DbPort -U $DbUser -d postgres -c "DROP DATABASE IF EXISTS $TargetDb;" | Out-Null
-& $PsqlPath -h $DbHost -p $DbPort -U $DbUser -d postgres -c "CREATE DATABASE $TargetDb OWNER $DbUser;" | Out-Null
+& $PsqlPath -h $DbHost -p $DbPort -U $DbUser -d postgres -w -c "DROP DATABASE IF EXISTS $TargetDb;" | Out-Null
+& $PsqlPath -h $DbHost -p $DbPort -U $DbUser -d postgres -w -c "CREATE DATABASE $TargetDb OWNER $DbUser;" | Out-Null
 
 # 3. Restore dump into target scratch database
 Write-Host "`n[Step 3/4] Restoring Dump via pg_restore..." -ForegroundColor Yellow
-& $PgRestorePath -h $DbHost -p $DbPort -U $DbUser -d $TargetDb --no-owner --role=$DbUser $DumpFile
+& $PgRestorePath -h $DbHost -p $DbPort -U $DbUser -d $TargetDb -w --no-owner --role=$DbUser $DumpFile
 
 # 4. Integrity Verification Drill: Verify Tables & ADR-0004 function
 Write-Host "`n[Step 4/4] Executing Schema & Integrity Verification Drill..." -ForegroundColor Yellow
@@ -77,7 +105,7 @@ FROM (
 "@
 
 Write-Host "`n--- Restored Table Row Counts ---" -ForegroundColor Cyan
-& $PsqlPath -h $DbHost -p $DbPort -U $DbUser -d $TargetDb -c $VerificationSql
+& $PsqlPath -h $DbHost -p $DbPort -U $DbUser -d $TargetDb -w -c $VerificationSql
 
 # Verify ADR-0004 stored function existence and privileges
 $FnCheckSql = @"
@@ -92,6 +120,6 @@ WHERE p.proname = 'fn_mutate_product_stock';
 "@
 
 Write-Host "`n--- ADR-0004 Function Privileges ---" -ForegroundColor Cyan
-& $PsqlPath -h $DbHost -p $DbPort -U $DbUser -d $TargetDb -c $FnCheckSql
+& $PsqlPath -h $DbHost -p $DbPort -U $DbUser -d $TargetDb -w -c $FnCheckSql
 
 Write-Host "`nRestore Drill Successfully Completed! All Invariants Verified." -ForegroundColor Green

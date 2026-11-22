@@ -1,13 +1,73 @@
 """Endpoints for sales returns and refunds."""
 
+import csv
+import io
 from typing import List, Optional
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 
 from app.api.deps import AuthenticatedCashier, DBSession
 from app.schemas.sale_return import SaleReturnCreate, SaleReturnResponse
 from app.services.return_service import ReturnService
 
 router = APIRouter(prefix="/returns", tags=["Returns & Refunds"])
+
+
+def _sanitize_csv(val) -> str:
+    if val is None:
+        return ""
+    s = str(val)
+    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{s}"
+    return s
+
+
+@router.get(
+    "/export/csv",
+    summary="Export Returns to CSV",
+    description="Export historical returns for current shop with formula injection mitigation.",
+)
+async def export_returns_csv(
+    session: DBSession,
+    current_cashier: AuthenticatedCashier,
+) -> Response:
+    service = ReturnService(session)
+    # Bounded batched pagination to prevent unbounded single memory queries
+    batch_size = 500
+    offset = 0
+    returns = []
+    while True:
+        batch = await service.list_returns(
+            shop_id=current_cashier.shop_id,
+            limit=batch_size,
+            offset=offset,
+        )
+        if not batch:
+            break
+        returns.extend(batch)
+        if len(batch) < batch_size or len(returns) >= 5000:
+            break
+        offset += batch_size
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "Return Number", "Original Sale ID", "Total Refund Amount",
+        "Reason", "Cashier", "Date"
+    ])
+    for r in returns:
+        writer.writerow([
+            _sanitize_csv(r.return_number),
+            _sanitize_csv(r.original_sale_id),
+            _sanitize_csv(r.total_refund_amount),
+            _sanitize_csv(r.reason or ""),
+            _sanitize_csv(r.cashier_username or ""),
+            _sanitize_csv(r.created_at.isoformat() if r.created_at else ""),
+        ])
+    csv_bytes = output.getvalue().encode("utf-8-sig")
+    return Response(
+        content=csv_bytes,
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="returns_export.csv"'},
+    )
 
 
 @router.post(

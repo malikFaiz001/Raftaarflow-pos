@@ -1,0 +1,11 @@
+[Unit]
+Description=Raftaar Flow POS Daily Database Backup
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=lumapos
+EnvironmentFile=/etc/lumapos/lumapos.env
+ExecStart=/opt/lumapos/deploy/backup_db.sh
+StandardOutput=journal
+StandardError=journal

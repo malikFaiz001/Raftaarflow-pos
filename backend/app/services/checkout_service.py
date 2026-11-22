@@ -21,6 +21,7 @@ from app.services.idempotency_service import IdempotencyService
 from app.schemas.checkout import (
     CartItemRequest,
     CheckoutRequest,
+    PaginatedSalesResponse,
     SaleDetailResponse,
     SaleItemResponse,
     SaleResponse,
@@ -127,7 +128,7 @@ class CheckoutService:
         if distinct_pids:
             stmt = (
                 select(Product)
-                .options(selectinload(Product.category))
+                .options(selectinload(Product.category), selectinload(Product.parent))
                 .where(Product.id.in_(distinct_pids), Product.shop_id == cashier.shop_id)
                 .order_by(Product.id.asc())
                 .with_for_update()
@@ -140,11 +141,15 @@ class CheckoutService:
                 if pid not in locked_products:
                     raise ResourceNotFoundException(f"Catalog product with ID {pid} not found")
 
-        # 3. Check archival status and aggregate stock availability
+        # 3. Check archival status, variant rules, and aggregate stock availability
         requested_stock_by_pid = defaultdict(Decimal)
         for it in catalog_items:
             product = locked_products[it.product_id]
+            if product.has_variants:
+                raise ValidationException("Parent product cannot be sold directly; choose a pack size/variant")
             if not product.is_active:
+                raise ConflictException(f"Product '{product.name}' is archived and cannot be sold")
+            if product.parent_id and product.parent and not product.parent.is_active:
                 raise ConflictException(f"Product '{product.name}' is archived and cannot be sold")
             requested_stock_by_pid[it.product_id] += it.quantity
 
@@ -178,9 +183,13 @@ class CheckoutService:
                 cost_unknown = False
                 line_cost = round(Decimal(str(qty)) * unit_cost, 2)
                 line_profit = line_total - line_cost
+                product_desc_snap = product.description
+                variant_name_snap = product.variant_name
             else:
                 sku_snapshot = None
                 category_name = None
+                product_desc_snap = None
+                variant_name_snap = None
                 if it.cost_unknown:
                     cost_unknown = True
                     unit_cost = None
@@ -211,6 +220,9 @@ class CheckoutService:
                 line_cost=line_cost,
                 line_gross_profit=line_profit,
                 is_custom=it.is_custom,
+                bill_description=it.bill_description,
+                product_description_snapshot=product_desc_snap,
+                variant_name_snapshot=variant_name_snap,
             )
             sale_items_to_create.append(sale_item)
 
@@ -243,6 +255,22 @@ class CheckoutService:
                     f"Financial assertion mismatch: client items count ({request.items_count}) does not match server-calculated count ({calc_items_count})"
                 )
 
+        # Cash tender financial validation: reject insufficient tender and change mismatch
+        effective_cash_received = request.cash_received
+        effective_change_due = request.change_due
+        if request.cash_received is not None:
+            if request.cash_received < total_amount:
+                raise ValidationException(
+                    f"Insufficient cash tendered: cash received ({request.cash_received}) is less than total payable ({total_amount})"
+                )
+            expected_change = request.cash_received - total_amount
+            if request.change_due is not None and request.change_due != expected_change:
+                raise ValidationException(
+                    f"Financial assertion mismatch: change due ({request.change_due}) does not equal cash received minus total payable ({expected_change})"
+                )
+            if effective_change_due is None:
+                effective_change_due = expected_change
+
         total_items_count = calc_items_count
 
         # 6. Generate non-truncating sale number (SEQ-01)
@@ -264,8 +292,8 @@ class CheckoutService:
             payload_hash=payload_hash,
             cashier_id=cashier.id,
             cashier_reference=cashier_actor,
-            cash_received=request.cash_received,
-            change_due=request.change_due,
+            cash_received=effective_cash_received,
+            change_due=effective_change_due,
             cash_session_id=request.cash_session_id,
         )
         sale.items.extend(sale_items_to_create)
@@ -307,6 +335,39 @@ class CheckoutService:
             sale_number=sale_number,
         )
         return [SaleResponse.model_validate(s) for s in sales]
+
+    async def paginate_sales(
+        self,
+        shop_id: int,
+        page: int = 1,
+        page_size: int = 50,
+        start_date: Optional[datetime] = None,
+        end_date: Optional[datetime] = None,
+        sale_number: Optional[str] = None,
+    ) -> PaginatedSalesResponse:
+        offset = max(0, (page - 1) * page_size)
+        total = await self.sale_repo.count_sales(
+            shop_id=shop_id,
+            start_date=start_date,
+            end_date=end_date,
+            sale_number=sale_number,
+        )
+        sales = await self.sale_repo.list_sales(
+            shop_id=shop_id,
+            limit=page_size,
+            offset=offset,
+            start_date=start_date,
+            end_date=end_date,
+            sale_number=sale_number,
+        )
+        total_pages = max(1, (total + page_size - 1) // page_size) if total > 0 else 1
+        return PaginatedSalesResponse(
+            items=[SaleResponse.model_validate(s) for s in sales],
+            total=total,
+            page=page,
+            page_size=page_size,
+            total_pages=total_pages,
+        )
 
     async def get_sale(self, shop_id: int, sale_id: int) -> SaleDetailResponse:
         """Retrieve detailed sale transaction with itemized line snapshots within current shop."""

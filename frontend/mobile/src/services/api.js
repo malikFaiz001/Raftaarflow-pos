@@ -1,5 +1,6 @@
-﻿// src/services/api.js
+// src/services/api.js
 import axios from 'axios';
+import { Platform, NativeModules, Share } from 'react-native';
 import { storage } from './storage';
 import { API_V1_URL } from '../config/apiConfig';
 import { mapApiError } from './apiError';
@@ -223,6 +224,16 @@ export const productService = {
     const { data } = await api.put('/products/' + id, { is_active: true });
     return data;
   },
+  /** Permanently delete an unused product (fails with 409 if historical records exist). */
+  deleteProduct: async (id) => {
+    const { data } = await api.delete('/products/' + id);
+    return data;
+  },
+  /** Add a variant to an existing parent product. */
+  addVariant: async (productId, variantData) => {
+    const { data } = await api.post(`/products/${productId}/variants`, variantData);
+    return data;
+  },
 };
 
 export const checkoutService = {
@@ -312,6 +323,7 @@ export const cashSessionService = {
   /** Close cash session with actual cash count and reconcile discrepancy (CASH-04). */
   closeSession: async (sessionId, closingCount, notes = null) => {
     const { data } = await api.post(`/cash-sessions/${sessionId}/close`, {
+      closing_counted_cash: closingCount,
       closing_count: closingCount,
       notes,
     });
@@ -330,8 +342,15 @@ export const cashSessionService = {
 };
 
 export const categoryService = {
-  getCategories: async () => {
-    const { data } = await api.get('/categories');
+  getCategories: async (params = {}) => {
+    const { data } = await api.get('/categories', { params });
+    return data;
+  },
+  resolveCategory: async (mainCategory, subCategory) => {
+    const { data } = await api.post('/categories/resolve', {
+      main_category: mainCategory,
+      sub_category: subCategory || undefined,
+    });
     return data;
   },
   createCategory: async (categoryInput) => {
@@ -372,5 +391,40 @@ export const analysisService = {
   getAnalysis: async (params = {}) => {
     const { data } = await api.get('/analysis', { params });
     return data;
+  },
+};
+
+export const csvExportService = {
+  /**
+   * Export CSV from backend and save directly to device Downloads or prompt Share sheet.
+   * Returns { content, savedLocation, share }
+   */
+  exportAndSaveCsv: async (endpoint, defaultFilename) => {
+    const res = await api.get(endpoint, { responseType: 'text' });
+    const csvContent = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+    let savedLocation = null;
+
+    if (Platform.OS === 'android' && NativeModules.FileSaver?.saveCsvToDownloads) {
+      try {
+        savedLocation = await NativeModules.FileSaver.saveCsvToDownloads(defaultFilename, csvContent);
+      } catch (nativeErr) {
+        console.warn('Native FileSaver failed, fallback to Share:', nativeErr);
+      }
+    }
+
+    return {
+      content: csvContent,
+      savedLocation,
+      share: async () => {
+        try {
+          await Share.share({
+            title: defaultFilename,
+            message: csvContent,
+          });
+        } catch (shareErr) {
+          console.warn('Share error:', shareErr);
+        }
+      },
+    };
   },
 };

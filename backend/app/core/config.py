@@ -59,6 +59,26 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 480  # 8 hours standard cashier shift
 
+    # Rate Limiting & Login Lockout Configuration (A2)
+    lockout_duration_seconds: int = 120  # Configurable lockout duration (default 120 seconds)
+    lockout_max_attempts: int = 5
+    registration_max_per_ip: int = 5
+    registration_window_seconds: int = 600
+    trusted_proxies: Union[List[str], str] = ["127.0.0.1", "::1"]
+
+    @field_validator("trusted_proxies", mode="before")
+    @classmethod
+    def parse_trusted_proxies(cls, value: Union[List[str], str]) -> List[str]:
+        if isinstance(value, str):
+            value = value.strip()
+            if value.startswith("[") and value.endswith("]"):
+                try:
+                    return json.loads(value)
+                except Exception:
+                    return [p.strip() for p in value[1:-1].split(",") if p.strip()]
+            return [p.strip() for p in value.split(",") if p.strip()]
+        return value
+
     @field_validator("allowed_origins", mode="before")
     @classmethod
     def parse_allowed_origins(cls, value: Union[List[str], str]) -> List[str]:
@@ -137,6 +157,40 @@ class Settings(BaseSettings):
         if not self.database_admin_url:
             return None
         return re.sub(r"://([^:@]+):([^@]+)@", r"://\1:***@", self.database_admin_url)
+
+    def validate_production_invariants(self) -> None:
+        """Validate production configuration before service startup (B1).
+        
+        Refuses to start if secrets contain placeholders, debug is on, or CORS is wildcarded.
+        """
+        if self.app_env.strip().lower() != "production":
+            return
+
+        errors = []
+        if self.debug:
+            errors.append("DEBUG must be False in production mode.")
+        if "CHANGE_IN_PRODUCTION" in self.jwt_secret_key:
+            errors.append("JWT_SECRET_KEY contains placeholder value. A secure random secret must be configured.")
+        if len(self.jwt_secret_key) < 32:
+            errors.append("JWT_SECRET_KEY must be at least 32 characters long in production mode.")
+        if "CHANGE_IN_PRODUCTION" in self.database_url:
+            errors.append("DATABASE_URL contains placeholder credentials.")
+        try:
+            from sqlalchemy.engine.url import make_url
+            db_url_obj = make_url(self.database_url)
+            if not db_url_obj.password:
+                errors.append("DATABASE_URL must contain a non-empty password in production mode.")
+        except Exception:
+            if "://" not in self.database_url or "@" not in self.database_url:
+                errors.append("DATABASE_URL must contain a valid connection string with credentials.")
+        if "*" in self.allowed_origins:
+            errors.append("ALLOWED_ORIGINS cannot contain '*' wildcard in production mode.")
+
+        if errors:
+            raise ValueError(
+                "[PRODUCTION SECURITY PREFLIGHT FAILED] Service cannot start in production mode:\n- "
+                + "\n- ".join(errors)
+            )
 
     model_config = SettingsConfigDict(
         env_file=(".env", str(_backend_env_file)),

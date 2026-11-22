@@ -1,6 +1,8 @@
 """Repository for sale_returns and sale_return_items tables."""
 
+from datetime import datetime, timezone
 from decimal import Decimal
+import secrets
 from typing import Dict, List, Optional
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -65,8 +67,16 @@ class SaleReturnRepository:
         res = await self.session.execute(stmt)
         return {row[0]: Decimal(str(row[1])) for row in res.all()}
 
-    async def next_return_number(self) -> str:
-        stmt = select(func.count(SaleReturn.id))
-        res = await self.session.execute(stmt)
-        count = (res.scalar_one() or 0) + 1
-        return f"RET-{count:06d}"
+    async def next_return_number(self, shop_id: Optional[int] = None) -> str:
+        date_str = datetime.now(timezone.utc).strftime("%Y%m%d")
+        rand_suffix = secrets.token_hex(3).upper()
+        if shop_id is not None:
+            stmt = select(func.count(SaleReturn.id)).where(SaleReturn.shop_id == shop_id)
+            res = await self.session.execute(stmt)
+            count = (res.scalar_one() or 0) + 1
+            return f"RET-{shop_id:04d}-{date_str}-{count:04d}-{rand_suffix}"
+        else:
+            stmt = select(func.count(SaleReturn.id))
+            res = await self.session.execute(stmt)
+            count = (res.scalar_one() or 0) + 1
+            return f"RET-{date_str}-{count:06d}-{rand_suffix}"

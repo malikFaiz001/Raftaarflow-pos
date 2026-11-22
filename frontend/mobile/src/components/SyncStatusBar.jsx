@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { syncWorker } from '../services/syncWorker';
+import { offlineDb } from '../services/offlineDb';
 import { useTheme } from '../theme/ThemeContext';
 
 export const SyncStatusBar = () => {
@@ -10,6 +11,7 @@ export const SyncStatusBar = () => {
     isOnline: true,
     syncInProgress: false,
     pendingCount: 0,
+    failedCount: 0,
     lastError: null,
   });
 
@@ -24,31 +26,44 @@ export const SyncStatusBar = () => {
     syncWorker.syncNow();
   };
 
-  // If online and zero pending, keep it minimal or hidden
-  if (syncState.isOnline && syncState.pendingCount === 0 && !syncState.syncInProgress) {
+  const handleRetryFailed = async () => {
+    await offlineDb.resetFailedItemsToPending();
+    syncWorker.syncNow();
+  };
+
+  // If online and zero pending and zero failed, keep it minimal or hidden
+  if (syncState.isOnline && syncState.pendingCount === 0 && (!syncState.failedCount || syncState.failedCount === 0) && !syncState.syncInProgress) {
     return null;
   }
 
   const isOffline = !syncState.isOnline;
   const isSyncing = syncState.syncInProgress;
+  const hasFailed = (syncState.failedCount || 0) > 0;
 
   let bannerBg = colors.card || '#1E293B';
   let bannerTextColor = '#FFFFFF';
   let statusText = '';
+  let buttonText = 'Sync Now';
+  let onButtonPress = handleSyncPress;
 
   if (isSyncing) {
     bannerBg = '#2563EB'; // Blue
     statusText = `Syncing ${syncState.pendingCount} pending transaction${syncState.pendingCount === 1 ? '' : 's'}...`;
+  } else if (hasFailed) {
+    bannerBg = '#B91C1C'; // Red / Needs attention
+    statusText = `Sync partial: ${syncState.pendingCount} synced, ${syncState.failedCount} need${syncState.failedCount === 1 ? 's' : ''} attention`;
+    buttonText = 'Retry Failed';
+    onButtonPress = handleRetryFailed;
   } else if (isOffline) {
     bannerBg = '#D97706'; // Amber / Orange
-    statusText = `Offline Mode • ${syncState.pendingCount} change${syncState.pendingCount === 1 ? '' : 's'} queued locally`;
+    statusText = `Offline Mode • Reconnecting with backoff • ${syncState.pendingCount} queued`;
   } else if (syncState.pendingCount > 0) {
     bannerBg = '#4F46E5'; // Indigo
     statusText = `${syncState.pendingCount} transaction${syncState.pendingCount === 1 ? '' : 's'} awaiting sync`;
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: bannerBg }]}>
+    <View style={[styles.container, { backgroundColor: bannerBg }]} testID="sync-status-bar">
       <View style={styles.textRow}>
         {isSyncing && <ActivityIndicator size="small" color="#FFFFFF" style={styles.spinner} />}
         <Text style={[styles.statusText, { color: bannerTextColor }]}>
@@ -56,13 +71,16 @@ export const SyncStatusBar = () => {
         </Text>
       </View>
 
-      {!isSyncing && syncState.pendingCount > 0 && (
+      {!isSyncing && (syncState.pendingCount > 0 || hasFailed) && (
         <TouchableOpacity
           style={styles.syncButton}
-          onPress={handleSyncPress}
+          onPress={onButtonPress}
           activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel={buttonText}
+          testID="sync-status-bar-action-btn"
         >
-          <Text style={styles.syncButtonText}>Sync Now</Text>
+          <Text style={styles.syncButtonText}>{buttonText}</Text>
         </TouchableOpacity>
       )}
     </View>

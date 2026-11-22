@@ -1,0 +1,40 @@
+[Unit]
+Description=Raftaar Flow POS Backend API Service
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=lumapos
+Group=lumapos
+WorkingDirectory=/opt/lumapos/backend
+
+# Environment file with mode 600
+EnvironmentFile=/etc/lumapos/lumapos.env
+
+# Execute uvicorn via pinned virtualenv
+# Binds only to localhost (127.0.0.1) behind reverse proxy
+ExecStart=/opt/lumapos/backend/.venv/bin/uvicorn app.main:app \
+    --host 127.0.0.1 \
+    --port 8000 \
+    --workers 2 \
+    --proxy-headers \
+    --forwarded-allow-ips=127.0.0.1 \
+    --no-access-log
+
+# Graceful restart and failure recovery
+Restart=on-failure
+RestartSec=5s
+KillSignal=SIGTERM
+TimeoutStopSec=30s
+
+# Security Hardening & Sandboxing
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/lumapos/uploads /var/log/lumapos
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

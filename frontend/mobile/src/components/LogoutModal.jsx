@@ -1,4 +1,12 @@
-import React, { useEffect, useRef } from 'react';
+/**
+ * LogoutModal: Custom confirmation modal for ending cashier shift and logging out.
+ *
+ * Props:
+ * - visible: boolean
+ * - onConfirm: () => void
+ * - onCancel: () => void
+ */
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Modal,
@@ -8,6 +16,7 @@ import {
   View,
 } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
+import { offlineDb } from '../services/offlineDb';
 
 /**
  * LogoutModal: Custom confirmation modal for ending cashier shift and logging out.
@@ -20,9 +29,13 @@ import { useTheme } from '../theme/ThemeContext';
 export default function LogoutModal({ visible, onConfirm, onCancel }) {
   const { isDark } = useTheme();
   const animation = useRef(new Animated.Value(0)).current;
+  const [pendingCount, setPendingCount] = useState(0);
 
   useEffect(() => {
     if (visible) {
+      const meta = offlineDb.getMetadata();
+      setPendingCount(meta?.pendingCount || 0);
+
       Animated.timing(animation, {
         toValue: 1,
         duration: 200,
@@ -40,6 +53,8 @@ export default function LogoutModal({ visible, onConfirm, onCancel }) {
   const messageColor = isDark ? '#94A3B8' : '#64748B';
   const cancelBg = isDark ? '#1E293B' : '#F1F5F9';
   const cancelTextColor = isDark ? '#E2E8F0' : '#1E293B';
+
+  const hasWarning = pendingCount > 0;
 
   return (
     <Modal
@@ -68,8 +83,13 @@ export default function LogoutModal({ visible, onConfirm, onCancel }) {
           ]}
         >
           {/* Centered Circular Icon Container */}
-          <View style={styles.iconCircle}>
-            <Text style={styles.iconText}>🚪</Text>
+          <View
+            style={[
+              styles.iconCircle,
+              { backgroundColor: hasWarning ? (isDark ? '#422006' : '#FEF3C7') : (isDark ? '#3D1D20' : '#FEE2E2') },
+            ]}
+          >
+            <Text style={styles.iconText}>{hasWarning ? '⚠️' : '🚪'}</Text>
           </View>
 
           {/* Title */}
@@ -79,6 +99,15 @@ export default function LogoutModal({ visible, onConfirm, onCancel }) {
           <Text style={[styles.message, { color: messageColor }]}>
             Are you sure you want to log out and end your shift?
           </Text>
+
+          {/* Unsynced Outbox Warning */}
+          {hasWarning && (
+            <View style={[styles.warningBox, { backgroundColor: isDark ? '#2E1D10' : '#FFFBEB', borderColor: isDark ? '#78350F' : '#FDE68A' }]}>
+              <Text style={[styles.warningText, { color: isDark ? '#FBBF24' : '#B45309' }]}>
+                Notice: {pendingCount} offline transaction{pendingCount > 1 ? 's are' : ' is'} waiting to sync. They remain safely stored on this device.
+              </Text>
+            </View>
+          )}
 
           {/* Side-by-Side Action Buttons */}
           <View style={styles.buttonRow}>
@@ -155,6 +184,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
     width: '100%',
+  },
+  warningBox: {
+    width: '100%',
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 20,
+  },
+  warningText: {
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+    fontWeight: '600',
   },
   cancelBtn: {
     flex: 1,

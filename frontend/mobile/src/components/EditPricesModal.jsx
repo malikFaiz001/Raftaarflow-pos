@@ -8,6 +8,8 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { formatMoney } from '../services/api';
 import { useTheme } from '../theme/ThemeContext';
@@ -27,9 +29,23 @@ export default function EditPricesModal({ visible, cart, onClose, onSave }) {
     }));
   };
 
+  const handleDescriptionChange = (id, text) => {
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    if (words.length > 50) {
+      return;
+    }
+    setLocalCart((prev) => ({
+      ...prev,
+      [id]: { ...prev[id], billDescription: text },
+    }));
+  };
+
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={[styles.modalBg, { backgroundColor: colors.overlay }]}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={[styles.modalBg, { backgroundColor: colors.overlay }]}
+      >
         <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
           <View style={styles.header}>
             <Text style={[styles.title, { color: colors.text }]}>Edit cart prices</Text>
@@ -44,7 +60,7 @@ export default function EditPricesModal({ visible, cart, onClose, onSave }) {
             Set the final agreed sale price for this customer.
           </Text>
 
-          <ScrollView style={{ maxHeight: 400, marginBottom: 16 }}>
+          <ScrollView style={{ maxHeight: 400, marginBottom: 16 }} keyboardShouldPersistTaps="handled">
             {Object.entries(localCart).map(([id, data]) => {
               const profit = data.finalPrice - Number(data.item.cost_price || 0);
               return (
@@ -93,6 +109,25 @@ export default function EditPricesModal({ visible, cart, onClose, onSave }) {
                       onChangeText={(t) => handlePriceChange(id, t)}
                     />
                   </View>
+
+                  <View
+                    style={[
+                      styles.descRow,
+                      {
+                        backgroundColor: colors.input,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <TextInput
+                      style={[styles.descInput, { color: colors.text }]}
+                      placeholder="Optional bill description (max 50 words)..."
+                      placeholderTextColor={colors.textSecondary}
+                      value={data.billDescription || ''}
+                      onChangeText={(t) => handleDescriptionChange(id, t)}
+                      maxLength={500}
+                    />
+                  </View>
                 </View>
               );
             })}
@@ -105,7 +140,7 @@ export default function EditPricesModal({ visible, cart, onClose, onSave }) {
             <Text style={[styles.submitText, { color: colors.onPrimary }]}>✓ Save Cart Prices</Text>
           </TouchableOpacity>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -148,6 +183,13 @@ const styles = StyleSheet.create({
   },
   currency: { fontSize: 15, fontWeight: '600', marginRight: 8 },
   priceInput: { flex: 1, paddingVertical: 14, fontSize: 16, fontWeight: '700' },
+  descRow: {
+    borderWidth: 1,
+    borderRadius: 12,
+    marginTop: 8,
+    paddingHorizontal: 12,
+  },
+  descInput: { paddingVertical: 10, fontSize: 13 },
   submitBtn: { borderRadius: 12, paddingVertical: 16, alignItems: 'center' },
   submitText: { fontSize: 16, fontWeight: '700' },
 });

@@ -1,13 +1,13 @@
 // src/screens/ProfileScreen.jsx
 import React, { useState, useCallback } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity,
-  ActivityIndicator, KeyboardAvoidingView, Platform, Image
+  View, Text, StyleSheet, TextInput, TouchableOpacity,
+  ActivityIndicator, Platform, Image
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { api, formatMoney } from '../services/api';
+import { api, formatMoney, csvExportService } from '../services/api';
 import { mapApiError } from '../services/apiError';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
@@ -15,6 +15,7 @@ import ThemeSelector from '../components/ThemeSelector';
 import AppHeader from '../components/AppHeader';
 import RaftarFlowLogo from '../components/RaftarFlowLogo';
 import LogoutModal from '../components/LogoutModal';
+import KeyboardAwareForm from '../components/KeyboardAwareForm';
 
 export default function ProfileScreen({ navigation }) {
   const { cashier, logout } = useAuth();
@@ -23,6 +24,7 @@ export default function ProfileScreen({ navigation }) {
   const [saving, setSaving] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [isLogoutModalVisible, setLogoutModalVisible] = useState(false);
+  const [retentionStatus, setRetentionStatus] = useState(null);
   const [formData, setFormData] = useState({
     shop_name: '',
     phone_number: '',
@@ -30,6 +32,7 @@ export default function ProfileScreen({ navigation }) {
     tax_info: '',
     timezone: 'Asia/Karachi',
     logo_url: '',
+    retention_days: '90',
   });
 
   // Fetch settings when screen is focused
@@ -49,11 +52,54 @@ export default function ProfileScreen({ navigation }) {
         tax_info: data.tax_info || '',
         timezone: data.timezone || 'Asia/Karachi',
         logo_url: data.logo_url || '',
+        retention_days: String(data.retention_days || 90),
       });
+
+      try {
+        const retRes = await api.get('/settings/retention');
+        setRetentionStatus(retRes.data);
+      } catch (_) {}
     } catch (e) {
       console.log('No settings found or error:', e.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleAcknowledgeWarning = async () => {
+    try {
+      await api.post('/settings/retention/acknowledge');
+      setRetentionStatus(prev => prev ? { ...prev, warning_active: false } : null);
+      Toast.show({ type: 'success', text1: 'Acknowledged', text2: 'Retention notice acknowledged.' });
+    } catch (e) {
+      Toast.show({ type: 'error', text1: 'Error', text2: mapApiError(e).userMessage });
+    }
+  };
+
+  const handleExportCsv = async (type) => {
+    try {
+      Toast.show({ type: 'info', text1: 'Exporting...', text2: `Preparing ${type} CSV export.` });
+      const endpoint = type === 'products' ? '/products/export/csv' : (type === 'returns' ? '/returns/export/csv' : '/sales/export/csv');
+      const dateStr = new Date().toISOString().split('T')[0];
+      const filename = `RaftaarFlow_${type.charAt(0).toUpperCase() + type.slice(1)}_${dateStr}.csv`;
+      const { savedLocation, share } = await csvExportService.exportAndSaveCsv(endpoint, filename);
+      if (savedLocation) {
+        Toast.show({
+          type: 'success',
+          text1: 'CSV Export Saved',
+          text2: `Saved to ${savedLocation}`,
+          visibilityTime: 4000,
+        });
+      } else {
+        Toast.show({
+          type: 'success',
+          text1: 'CSV Generated',
+          text2: 'Select app to save or share CSV.',
+        });
+        await share();
+      }
+    } catch (e) {
+      Toast.show({ type: 'error', text1: 'Export Failed', text2: mapApiError(e).userMessage });
     }
   };
 
@@ -66,6 +112,7 @@ export default function ProfileScreen({ navigation }) {
         shop_address: formData.shop_address,
         tax_info: formData.tax_info,
         timezone: formData.timezone,
+        retention_days: parseInt(formData.retention_days, 10) || 90,
       });
       Toast.show({ type: 'success', text1: 'Success', text2: 'Receipt settings saved successfully!' });
     } catch (e) {
@@ -108,16 +155,22 @@ export default function ProfileScreen({ navigation }) {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <AppHeader subtitle="REGISTER 01" />
 
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}>
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled">
+      <KeyboardAwareForm
+        contentContainerStyle={styles.scrollContent}
+        testID="profile-settings-form">
 
           {/* Title Section */}
           <View style={styles.titleSection}>
+            {navigation?.canGoBack?.() ? (
+              <TouchableOpacity
+                onPress={() => navigation.goBack()}
+                style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10, alignSelf: 'flex-start', paddingVertical: 4 }}
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
+              >
+                <Text style={{ fontSize: 16, color: colors.primary, fontWeight: '700' }}>← Back</Text>
+              </TouchableOpacity>
+            ) : null}
             <Text style={[styles.sectionEyebrow, { color: colors.primary }]}>CASHIER & BUSINESS</Text>
             <Text style={[styles.sectionTitle, { color: colors.text }]}>Shift & Settings</Text>
             <Text style={[styles.sectionDesc, { color: colors.textSecondary }]}>
@@ -153,6 +206,33 @@ export default function ProfileScreen({ navigation }) {
               )}
             </TouchableOpacity>
           </View>
+
+          {/* Retention 5-day warning banner */}
+          {retentionStatus?.warning_active && (
+            <View style={[styles.warningBanner, { backgroundColor: '#FEF3C7', borderColor: '#F59E0B' }]}>
+              <Text style={{ fontSize: 18, marginRight: 8 }}>⚠️</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.warningTitle, { color: '#92400E' }]}>Data Retention Notice</Text>
+                <Text style={[styles.warningText, { color: '#78350F' }]}>
+                  Records older than {retentionStatus.retention_days} days ({retentionStatus.eligible_sales_count || 0} sales) will become eligible for retention cleanup. You can export a CSV backup anytime.
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                  <TouchableOpacity
+                    style={[styles.warningBtn, { backgroundColor: '#F59E0B' }]}
+                    onPress={handleAcknowledgeWarning}
+                  >
+                    <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>Acknowledge</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.warningBtn, { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D97706' }]}
+                    onPress={() => handleExportCsv('sales')}
+                  >
+                    <Text style={{ color: '#92400E', fontSize: 12, fontWeight: '700' }}>Export Sales CSV</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          )}
 
           {/* Form Card */}
           <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
@@ -195,6 +275,19 @@ export default function ProfileScreen({ navigation }) {
               placeholderTextColor={colors.textMuted}
             />
 
+            <Text style={[styles.label, { color: colors.text }]}>Data Retention Period (Days)</Text>
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder, color: colors.text }]}
+              value={formData.retention_days}
+              onChangeText={t => handleChange('retention_days', t)}
+              placeholder="90"
+              placeholderTextColor={colors.textMuted}
+              keyboardType="number-pad"
+            />
+            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2, marginBottom: 12 }}>
+              Default: 90 days. Configure data retention duration for shop transactions.
+            </Text>
+
             {/* Save Button */}
             <TouchableOpacity
               style={[styles.saveBtn, { backgroundColor: colors.primary }, saving && { opacity: 0.7 }]}
@@ -214,6 +307,52 @@ export default function ProfileScreen({ navigation }) {
               <Text style={[styles.uploadTitle, { color: colors.text }]}>Upload Company Logo</Text>
               <Text style={[styles.uploadSub, { color: colors.textMuted }]}>Prints on every bill · PNG or JPG</Text>
             </TouchableOpacity>
+          </View>
+
+          {/* CSV Export & Financial Data Backup Card */}
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+            <Text style={[styles.cardTitle, { color: colors.text }]}>Data Export & Financial Backup</Text>
+            <Text style={[styles.uploadSub, { color: colors.textMuted, marginBottom: 14 }]}>
+              Export clean, tenant-scoped CSV spreadsheets with spreadsheet formula injection protection.
+            </Text>
+
+            <View style={{ gap: 10 }}>
+              <TouchableOpacity
+                style={[styles.exportBtn, { borderColor: colors.border, backgroundColor: colors.surfaceSubtle }]}
+                onPress={() => handleExportCsv('sales')}
+              >
+                <Text style={{ fontSize: 18 }}>📊</Text>
+                <View style={{ flex: 1, marginLeft: 10 }}>
+                  <Text style={[styles.exportBtnTitle, { color: colors.text }]}>Export Sales Transactions</Text>
+                  <Text style={[styles.exportBtnSub, { color: colors.textMuted }]}>CSV receipt ledger with amounts & lines</Text>
+                </View>
+                <Text style={{ color: colors.primary, fontWeight: '700' }}>Export ›</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.exportBtn, { borderColor: colors.border, backgroundColor: colors.surfaceSubtle }]}
+                onPress={() => handleExportCsv('products')}
+              >
+                <Text style={{ fontSize: 18 }}>📦</Text>
+                <View style={{ flex: 1, marginLeft: 10 }}>
+                  <Text style={[styles.exportBtnTitle, { color: colors.text }]}>Export Catalog & Inventory</Text>
+                  <Text style={[styles.exportBtnSub, { color: colors.textMuted }]}>All products, pack variants & stock levels</Text>
+                </View>
+                <Text style={{ color: colors.primary, fontWeight: '700' }}>Export ›</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.exportBtn, { borderColor: colors.border, backgroundColor: colors.surfaceSubtle }]}
+                onPress={() => handleExportCsv('returns')}
+              >
+                <Text style={{ fontSize: 18 }}>↩️</Text>
+                <View style={{ flex: 1, marginLeft: 10 }}>
+                  <Text style={[styles.exportBtnTitle, { color: colors.text }]}>Export Returns & Refunds</Text>
+                  <Text style={[styles.exportBtnSub, { color: colors.textMuted }]}>Refund audit trail and items returned</Text>
+                </View>
+                <Text style={{ color: colors.primary, fontWeight: '700' }}>Export ›</Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           {/* Live Preview Section */}
@@ -272,8 +411,7 @@ export default function ProfileScreen({ navigation }) {
           </View>
 
           <View style={{ height: 40 }} />
-        </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareForm>
       <LogoutModal
         visible={isLogoutModalVisible}
         onConfirm={confirmLogout}
@@ -353,5 +491,31 @@ const styles = StyleSheet.create({
   receiptTotalText: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 16, fontWeight: '700', color: '#0F172A' },
   receiptTotalAmount: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 18, fontWeight: '700', color: '#0F172A' },
 
-  receiptFooter: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 11, color: '#0F172A', fontWeight: '600', marginTop: 4 }
+  receiptFooter: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 11, color: '#0F172A', fontWeight: '600', marginTop: 4 },
+  warningBanner: {
+    flexDirection: 'row',
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 20,
+    alignItems: 'flex-start',
+  },
+  warningTitle: { fontSize: 14, fontWeight: '700', marginBottom: 2 },
+  warningText: { fontSize: 12, lineHeight: 16 },
+  warningBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exportBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  exportBtnTitle: { fontSize: 14, fontWeight: '700' },
+  exportBtnSub: { fontSize: 11, marginTop: 2 },
 });

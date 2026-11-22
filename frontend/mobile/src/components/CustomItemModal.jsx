@@ -1,21 +1,21 @@
 // src/components/CustomItemModal.jsx
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   Modal,
   View,
   Text,
   TextInput,
   TouchableOpacity,
-  KeyboardAvoidingView,
-  Platform,
   StyleSheet,
 } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
+import KeyboardAwareForm from './KeyboardAwareForm';
 
 export default function CustomItemModal({ visible, onClose, onAdd }) {
   const { colors } = useTheme();
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
+  const priceInputRef = useRef(null);
 
   const handleAdd = () => {
     if (!name.trim() || !price || isNaN(price)) return;
@@ -26,78 +26,83 @@ export default function CustomItemModal({ visible, onClose, onAdd }) {
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={[styles.modalBg, { backgroundColor: colors.overlay }]}
-      >
+      <View style={[styles.modalBg, { backgroundColor: colors.overlay }]}>
         <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
-          <View style={styles.header}>
-            <View style={[styles.iconBox, { backgroundColor: colors.surfaceMuted }]}>
-              <Text style={[styles.iconText, { color: colors.primary }]}>+</Text>
+          <KeyboardAwareForm contentContainerStyle={{ paddingBottom: 16 }} testID="custom-item-form">
+            <View style={styles.header}>
+              <View style={[styles.iconBox, { backgroundColor: colors.surfaceMuted }]}>
+                <Text style={[styles.iconText, { color: colors.primary }]}>+</Text>
+              </View>
+              <TouchableOpacity
+                onPress={onClose}
+                style={[styles.closeBtn, { backgroundColor: colors.surfaceMuted }]}
+              >
+                <Text style={{ fontSize: 16, color: colors.textSecondary }}>✕</Text>
+              </TouchableOpacity>
             </View>
-            <TouchableOpacity
-              onPress={onClose}
-              style={[styles.closeBtn, { backgroundColor: colors.surfaceMuted }]}
-            >
-              <Text style={{ fontSize: 16, color: colors.textSecondary }}>✕</Text>
-            </TouchableOpacity>
-          </View>
 
-          <Text style={[styles.title, { color: colors.text }]}>Add custom item</Text>
-          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-            For products not saved in your inventory.
-          </Text>
+            <Text style={[styles.title, { color: colors.text }]}>Add custom item</Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+              For products not saved in your inventory.
+            </Text>
 
-          <Text style={[styles.label, { color: colors.text }]}>Item name</Text>
-          <TextInput
-            style={[
-              styles.input,
-              {
-                backgroundColor: colors.input,
-                borderColor: colors.border,
-                color: colors.text,
-              },
-            ]}
-            placeholder="e.g. Repair service"
-            placeholderTextColor={colors.textSecondary}
-            value={name}
-            onChangeText={setName}
-          />
-
-          <Text style={[styles.label, { color: colors.text }]}>Price</Text>
-          <View
-            style={[
-              styles.priceRow,
-              {
-                backgroundColor: colors.input,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <Text style={[styles.currency, { color: colors.textSecondary }]}>Rs.</Text>
+            <Text style={[styles.label, { color: colors.text }]}>Item name</Text>
             <TextInput
-              style={[styles.priceInput, { color: colors.text }]}
-              placeholder="0.00"
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.input,
+                  borderColor: colors.border,
+                  color: colors.text,
+                },
+              ]}
+              placeholder="e.g. Repair service"
               placeholderTextColor={colors.textSecondary}
-              keyboardType="numeric"
-              value={price}
-              onChangeText={setPrice}
+              value={name}
+              onChangeText={setName}
+              returnKeyType="next"
+              onSubmitEditing={() => priceInputRef.current?.focus()}
+              blurOnSubmit={false}
             />
-          </View>
 
-          <TouchableOpacity
-            style={[
-              styles.submitBtn,
-              { backgroundColor: colors.primary },
-              (!name || !price) && { opacity: 0.5 },
-            ]}
-            onPress={handleAdd}
-            disabled={!name || !price}
-          >
-            <Text style={[styles.submitText, { color: colors.onPrimary }]}>+ Add to Cart</Text>
-          </TouchableOpacity>
+            <Text style={[styles.label, { color: colors.text }]}>Price</Text>
+            <View
+              style={[
+                styles.priceRow,
+                {
+                  backgroundColor: colors.input,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Text style={[styles.currency, { color: colors.textSecondary }]}>Rs.</Text>
+              <TextInput
+                ref={priceInputRef}
+                style={[styles.priceInput, { color: colors.text }]}
+                placeholder="0.00"
+                placeholderTextColor={colors.textSecondary}
+                keyboardType="numeric"
+                value={price}
+                onChangeText={setPrice}
+                returnKeyType="done"
+                onSubmitEditing={handleAdd}
+              />
+            </View>
+
+            <TouchableOpacity
+              style={[
+                styles.submitBtn,
+                { backgroundColor: colors.primary },
+                (!name || !price) && { opacity: 0.5 },
+              ]}
+              onPress={handleAdd}
+              disabled={!name || !price}
+            >
+              <Text style={[styles.submitText, { color: colors.onPrimary }]}>+ Add to Cart</Text>
+            </TouchableOpacity>
+          </KeyboardAwareForm>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }
