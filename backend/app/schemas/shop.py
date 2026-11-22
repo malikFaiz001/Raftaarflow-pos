@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ShopResponse(BaseModel):
@@ -33,3 +33,16 @@ class ShopUpdate(BaseModel):
     timezone: Optional[str] = Field(default=None, max_length=50)
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("logo_url")
+    @classmethod
+    def validate_logo_url(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        trimmed = v.strip()
+        if not trimmed:
+            return None
+        lowered = trimmed.lower()
+        if lowered.startswith("http://") or lowered.startswith("https://") or trimmed.startswith("/uploads/"):
+            return trimmed
+        raise ValueError("logo_url must start with http://, https://, or /uploads/")

@@ -74,6 +74,19 @@ class CashierRegisterRequest(BaseModel):
                 raise ValueError("Passwords do not match")
         return v
 
+    @field_validator("logo_url")
+    @classmethod
+    def validate_logo_url(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        trimmed = v.strip()
+        if not trimmed:
+            return None
+        lowered = trimmed.lower()
+        if lowered.startswith("http://") or lowered.startswith("https://") or trimmed.startswith("/uploads/"):
+            return trimmed
+        raise ValueError("logo_url must start with http://, https://, or /uploads/")
+
 
 # Ensure the schema is fully resolved before OpenAPI schema generation.
 CashierRegistrationRequest.model_rebuild(force=True)

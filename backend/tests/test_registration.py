@@ -20,6 +20,7 @@ async def cleanup_test_cashiers():
         "duplicate_user",
         "login_reg_user",
         "minimal_user",
+        "unsafe_logo_user",
     ]
     engine = create_async_engine(settings.database_admin_url, isolation_level="AUTOCOMMIT")
     async with engine.connect() as conn:
@@ -188,3 +189,31 @@ async def test_registration_and_immediate_login():
         me_data = me_res.json()
         assert me_data["username"] == "login_reg_user"
         assert me_data["name"] == "Asif Ali"
+
+
+@pytest.mark.asyncio
+async def test_registration_rejects_unsafe_logo_url():
+    """Verify registration rejects invalid or potentially malicious URI schemes in logo_url."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # 1. javascript: URI should be rejected with 422
+        bad_payload = {
+            "name": "Security Test",
+            "username": "unsafe_logo_user",
+            "password": "Password123!",
+            "confirm_password": "Password123!",
+            "logo_url": "javascript:alert(1)",
+        }
+        res = await client.post("/api/v1/auth/register", json=bad_payload)
+        assert res.status_code == 422
+        assert "logo_url" in str(res.json()["detail"]).lower()
+
+        # 2. Valid /uploads/ relative path should be accepted
+        good_payload = {
+            "name": "Security Test",
+            "username": "unsafe_logo_user",
+            "password": "Password123!",
+            "confirm_password": "Password123!",
+            "logo_url": "/uploads/valid_shop_logo.png",
+        }
+        res_good = await client.post("/api/v1/auth/register", json=good_payload)
+        assert res_good.status_code == 201
