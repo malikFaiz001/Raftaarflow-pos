@@ -1,4 +1,4 @@
-# ADR-0008: Hardware Keychain vs. SQLite for Mobile Token and Sensitive Storage
+# ADR-0009: Hardware Keychain vs. SQLite for Mobile Token and Sensitive Storage
 
 **Status:** Accepted  
 **Date:** 2026-11-23  

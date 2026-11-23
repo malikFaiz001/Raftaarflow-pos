@@ -1,4 +1,4 @@
-# ADR-0010: Product Variants as Self-Referencing Rows vs. Dedicated Variant Table
+# ADR-0011: Product Variants as Self-Referencing Rows vs. Dedicated Variant Table
 
 **Status:** Accepted (Reaffirming Phase 1 Specification)  
 **Date:** 2026-11-23  

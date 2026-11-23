@@ -8,7 +8,7 @@
 
 ## 1. Context and Problem Statement
 
-Raftaar Flow POS is targeted at small-to-medium retail and grocery shops in Pakistan (1 to 50 shops in Year 1). Each shop operates a single active checkout lane with ~300 transactions/day, up to ~2,000 product SKUs, and peak loads of 2–5 checkouts per minute across the entire merchant cluster. The application stack runs on a single VPS (2 vCPU, 4 GB RAM) hosting Nginx, FastAPI (4 Uvicorn workers), and a local PostgreSQL instance.
+Raftaar Flow POS is targeted at small-to-medium retail and grocery shops in Pakistan (1 to 50 shops in Year 1). Each shop operates a single active checkout lane with ~300 transactions/day, up to ~2,000 product SKUs, and peak loads of 2–5 checkouts per second across the entire merchant cluster. The application stack runs on a single VPS (2 vCPU, 4 GB RAM) hosting Nginx, FastAPI (4 Uvicorn workers), and a local PostgreSQL instance.
 
 Should Raftaar Flow POS introduce PostgreSQL read replicas, streaming replication, or multi-node clustering for Year 1?
 

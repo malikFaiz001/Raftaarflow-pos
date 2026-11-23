@@ -1,4 +1,4 @@
-# ADR-0006: Database-Backed Rate Limiting vs. Redis In-Memory Token Bucket
+# ADR-0007: Database-Backed Rate Limiting vs. Redis In-Memory Token Bucket
 
 **Status:** Accepted / Recommended for Pilot & 1–50 Shops  
 **Date:** 2026-11-23  

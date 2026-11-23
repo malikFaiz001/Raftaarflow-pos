@@ -1,4 +1,4 @@
-# ADR-0011: Periodic Polling vs. Real-Time Push Sync (WebSockets / SSE)
+# ADR-0012: Periodic Polling vs. Real-Time Push Sync (WebSockets / SSE)
 
 **Status:** Accepted  
 **Date:** 2026-11-23  

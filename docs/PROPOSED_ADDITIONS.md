@@ -12,20 +12,20 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **PROP-01** | Hardware Thermal Receipt Printing (ESC/POS) | Mobile Hardware | Low | 3 engineer-days | **Recommended for Phase 2** |
 | **PROP-02** | Automatic Cash Drawer Kick via RJ11 Pulse | Mobile Hardware | Low | 1 engineer-day | **Recommended for Phase 2** |
-| **PROP-03** | High-Volume Embedded SQLite Storage | Mobile Architecture | Medium | 4 engineer-days | **Recommended if catalog > 500 SKUs** |
+| **PROP-03** | High-Volume Embedded SQLite Storage | Mobile Architecture | Medium | 4 engineer-days | **Recommended if catalog > 5,000 SKUs** |
 | **PROP-04** | Integrated Camera Barcode Scanner | Mobile UI | Low | 2 engineer-days | **Optional / Secondary** |
 | **PROP-05** | PostgreSQL Trigram Indexing for Fuzzy Search | Backend Database | Low | 1 engineer-day | **Recommended for Phase 2** |
-| **PROP-06** | Scheduled Background Cleanup Worker | Backend Infrastructure | Low | 1.5 engineer-days | **Recommended before Multi-Tenant Scaling** |
+| **PROP-06** | Consolidated Scheduled Background Cleanup Worker | Backend Infrastructure | Low | 1.5 engineer-days | **Recommended before 50 Shops (Pilot Gate Item 6)** |
 | **PROP-07** | Self-Service OTP Password Reset (SMS/Email) | Backend Security | Medium | 3 engineer-days | **Defer until SMS Gateway Selected** |
 | **PROP-08** | Advanced Analytical Reports (Heatmap & Margins) | Backend / Mobile Reporting | Low | 3 engineer-days | **Defer to Phase 3** |
-| **PROP-09** | Native Asyncio / Systemd Background Task Runner | Backend Architecture | Low | 1.5 engineer-days | **Recommended before 50 Shops** |
+| **PROP-09** | [SUPERSEDED by PROP-06] Native Asyncio Task Runner | Backend Architecture | Low | 0 engineer-days | **Superseded by PROP-06** |
 | **PROP-10** | Nginx Connection & Burst Rate-Limiting Tuning | Infrastructure / Security | Low | 0.5 engineer-days | **Recommended before Pilot Launch** |
 | **PROP-11** | Continuous WAL Archiving & PITR with Rclone | Database Operations | Medium | 1.5 engineer-days | **Recommended before Pilot Launch** |
 | **PROP-12** | Explicit Startup Migration Guard & Health Assertion | Backend Reliability | Low | 1 engineer-day | **Recommended before Pilot Launch** |
 | **PROP-13** | Cash Drawer Movement Idempotency Key Enforcement | Backend Financial Integrity | Low | 1 engineer-day | **Recommended before Pilot Launch** |
 | **PROP-14** | Minimum Mobile App Version Enforcement Protocol | API Contract & Mobile | Low | 1 engineer-day | **Recommended before Pilot Launch** |
 | **PROP-15** | Mobile Diagnostic Ring Buffer & Log Export | Mobile Observability | Low | 1.5 engineer-days | **Recommended for Pilot Support** |
-| **PROP-16** | Automated Retention Pruning for Tokens & Audit Logs | Database Operations | Low | 1 engineer-day | **Recommended after Pilot (30 days)** |
+| **PROP-16** | [SUPERSEDED by PROP-06] Retention Pruning Worker | Database Operations | Low | 0 engineer-days | **Superseded by PROP-06** |
 
 ---
 
@@ -70,19 +70,19 @@
 
 ### Proposal PROP-03: High-Volume Embedded SQLite Local Catalog Storage
 
-- **Short Title:** High-Volume Embedded SQLite Storage (`op-sqlite` / WatermelonDB) for Large Catalogs (>500 SKUs).
+- **Short Title:** High-Volume Embedded SQLite Storage (`op-sqlite` / WatermelonDB) for Large Catalogs (>5,000 SKUs).
 - **What will be inserted:**
   - **New Dependencies:** `@op-engineering/op-sqlite` (or `react-native-quick-sqlite`).
   - **Files:** `src/services/sqliteDb.js` (replacing in-memory dictionary and keychain service key storage for product catalog and sync outbox).
   - **Database Tables:** `local_products`, `local_categories`, `offline_outbox`.
 - **User Impact:** Instantaneous (<10ms) barcode search and smooth scroll on devices with catalogs containing 5,000 to 20,000 SKUs, even with limited tablet RAM.
-- **Evidence of Need:** Current offline implementation stores JSON strings in `react-native-keychain` and loads them into memory (`memoryStore.products = JSON.parse(...)`). While fast for small stores (<300 SKUs), storing >1,000 SKUs in memory will cause Android Low Memory Killer (OOM) crashes on budget tablets.
+- **Evidence of Need:** Current offline implementation stores JSON strings in `react-native-keychain` and loads them into memory (`memoryStore.products = JSON.parse(...)`). While fast for pilot stores (<2,000 SKUs), storing >5,000 SKUs in memory will cause Android Low Memory Killer (OOM) crashes on budget tablets with 2 GB RAM.
 - **Risks & Mitigations:**
   - *Risk:* Native binary compilation complexity across React Native architecture variants.
   - *Mitigation:* Use battle-tested SQLite C library with synchronous JSI bindings.
 - **Implementation Effort:** 4 engineer-days.
 - **Dependencies / Settings:** Native Android NDK toolchain for SQLite build.
-- **One-Line Recommendation:** Defer while pilot catalog remains under 500 SKUs; mandatory prior to onboarding hypermarts or departmental stores.
+- **One-Line Recommendation:** Defer while pilot catalog remains under 5,000 SKUs; mandatory prior to onboarding hypermarts or departmental stores.
 
 ---
 
@@ -122,23 +122,28 @@
 
 ---
 
-### Proposal PROP-06: Scheduled Background Purge Worker
+### Proposal PROP-06: Consolidated Scheduled Background Cleanup Worker
 
-- **Short Title:** Scheduled Background Cleanup Worker for Expired Tokens, Stale Idempotency Keys, and Export Dumps.
+- **Short Title:** Consolidated Scheduled Background Cleanup Worker for Ephemeral Tables, Tokens, and File Dumps.
 - **What will be inserted:**
-  - **Files:** `backend/app/tasks/cleanup_worker.py`, systemd timer or cron job `scripts/run_cleanup_cron.sh`.
-  - **SQL Commands:**
-    - `DELETE FROM public.revoked_tokens WHERE expires_at < NOW();`
-    - `DELETE FROM public.login_attempts WHERE created_at < NOW() - INTERVAL '7 days';`
-    - Purge `.csv` export files older than 24 hours from `uploads/exports/`.
-- **User Impact:** Prevents database bloat and disk consumption over months of continuous store operation.
-- **Evidence of Need:** Revoked JWT token JTI entries and failed login attempt rows accumulate indefinitely without a scheduled pruning routine.
+  - **Backend Files:** `backend/app/tasks/cleanup_worker.py`, integrated into CLI as `python -m app.cli cleanup-ephemeral-data --dry-run`.
+  - **Systemd Units:** `/etc/systemd/system/lumapos-cleanup.timer` and `/etc/systemd/system/lumapos-cleanup.service`.
+  - **Single Unified Retention Policy Table:**
+    | Table / Resource | Retention Period | Deletion Criterion | Purpose |
+    | :--- | :--- | :--- | :--- |
+    | `revoked_tokens` | 7 days post-expiry | `expires_at < NOW() - INTERVAL '7 days'` | Purge expired JWT blocklist entries while preventing token replay |
+    | `login_attempts` | 30 days | `created_at < NOW() - INTERVAL '30 days'` | Retain security audit trail of failed logins for investigations |
+    | `audit_logs` | 90 days | `created_at < NOW() - INTERVAL '90 days'` | Preserve compliance and operational audit trails |
+    | `uploads/exports/` | 24 hours | File mtime > 24 hours | Prevent disk bloat from temporary CSV report exports |
+    | `backup_dumps` (local) | 30 days | Retain daily dumps for 30d, rotate older | Maintain local quick-restore while capping disk usage |
+- **User Impact / Operator Impact:** Keeps VPS PostgreSQL disk usage constant and index scans sub-millisecond without requiring manual administrator intervention or a 300MB Celery/Redis cluster.
+- **Evidence of Need:** Revoked JWT token JTI entries and failed login attempt rows accumulate monotonically with every session. Merges and supersedes prior partial proposals PROP-09 and PROP-16.
 - **Risks & Mitigations:**
-  - *Risk:* Prematurely deleting a token that has not yet expired.
-  - *Mitigation:* Hard constraint in query: `WHERE expires_at < NOW()`, ensuring only mathematically invalid tokens are purged.
+  - *Risk:* Premature deletion of unexpired tokens or recent security incident logs.
+  - *Mitigation:* Hard parameterized cutoffs (`expires_at < NOW() - INTERVAL '7 days'`); `--dry-run` flag for pre-execution inspection.
 - **Implementation Effort:** 1.5 engineer-days.
-- **Dependencies / Settings:** System crontab or Linux systemd timer.
-- **One-Line Recommendation:** Recommended before deploying multi-tenant production hosting.
+- **Dependencies / Settings:** Systemd timer on VPS.
+- **One-Line Recommendation:** Recommended before 50 shops (Pilot Gate Item 6). Merges and supersedes PROP-09 and PROP-16.
 
 ---
 
@@ -177,21 +182,9 @@
 
 ---
 
-### Proposal PROP-09: Native Asyncio / Systemd Background Task Runner
+### Proposal PROP-09: [SUPERSEDED by PROP-06] Native Asyncio / Systemd Background Task Runner
 
-- **Short Title:** Native Background Task Runner (Asyncio Loop / Systemd Timers vs. Celery/Redis).
-- **What will be inserted:**
-  - **Backend Files:** `app/core/tasks.py` (lightweight in-process async worker or systemd timer runner invoking CLI commands).
-  - **Systemd Units:** `/etc/systemd/system/lumapos-cleanup.timer` and `.service`.
-  - **Dependencies:** None (uses built-in Python standard library and systemd).
-- **User Impact / Operator Impact:** System automatically cleans expired login tokens, old login attempts, and executes automated daily backups without requiring manual administrator intervention or a 300MB Celery/Redis cluster.
-- **Evidence of Need:** Tokens in `revoked_tokens` and records in `login_attempts` currently accumulate indefinitely. Celery/RabbitMQ is severe over-engineering for 50 shops.
-- **Risks & Mitigations:**
-  - *Risk:* Background task crashes or starves request loop if run inside Uvicorn.
-  - *Mitigation:* Decouple background maintenance into independent systemd timers that execute CLI commands (`python -m app.cli cleanup-expired`).
-- **Implementation Effort:** 1.5 engineer-days.
-- **Dependencies / Settings:** Systemd service definition.
-- **One-Line Recommendation:** Strongly recommended before scaling to 50 shops.
+- **Notice:** This proposal has been merged into and superseded by **PROP-06 (Consolidated Scheduled Background Cleanup Worker)**. See PROP-06 for the unified retention table and systemd timer implementation.
 
 ---
 
@@ -302,17 +295,6 @@
 
 ---
 
-### Proposal PROP-16: Automated Database Retention Pruning for Expired Tokens and Audit Logs
+### Proposal PROP-16: [SUPERSEDED by PROP-06] Automated Database Retention Pruning for Expired Tokens and Audit Logs
 
-- **Short Title:** Database Retention Policy and Pruning Worker for Ephemeral Tables.
-- **What will be inserted:**
-  - **Backend CLI:** `python -m app.cli prune-ephemeral-data --days-tokens 7 --days-login-attempts 30 --days-audit 90`.
-  - **Systemd Timer:** Automated daily cron execution at 03:00 PKT.
-- **User Impact / Operator Impact:** Keeps VPS PostgreSQL disk usage constant and index scans sub-millisecond by purging expired JWT blocklists and old login attempt logs.
-- **Evidence of Need:** `revoked_tokens` table grows monotonically with every cashier logout; `login_attempts` table grows with every authentication attempt.
-- **Risks & Mitigations:**
-  - *Risk:* Accidentally deleting active tokens or recent security incident logs.
-  - *Mitigation:* Strict parameterized cut-off dates (`expires_at < NOW()`); read-only dry-run flag.
-- **Implementation Effort:** 1 engineer-day.
-- **Dependencies / Settings:** Systemd timer on VPS.
-- **One-Line Recommendation:** Recommended after pilot (within first 30 days of multi-shop operation).
+- **Notice:** This proposal has been merged into and superseded by **PROP-06 (Consolidated Scheduled Background Cleanup Worker)**. See PROP-06 for the unified retention table and systemd timer implementation.

@@ -1,4 +1,4 @@
-# ADR-0009: Synchronous Stock Mutation via Trusted DB Function vs. Event Sourcing
+# ADR-0010: Synchronous Stock Mutation via Trusted DB Function vs. Event Sourcing
 
 **Status:** Accepted (Reaffirming ADR-0004)  
 **Date:** 2026-11-23  

@@ -1,4 +1,4 @@
-# ADR-0007: Pilot Online-First Architecture vs. Offline-First Synchronization
+# ADR-0008: Pilot Online-First Architecture vs. Offline-First Synchronization
 
 **Status:** Accepted (Owner Directed for Phase 1 Pilot)  
 **Date:** 2026-11-23  
@@ -20,7 +20,7 @@ Which architecture is appropriate for the Raftaar Flow POS Phase 1 Pilot?
 
 **Adopt an Online-First architecture for the Phase 1 Pilot**, backed by deterministic client-side idempotency keys, request retries with exponential backoff, and local memory caching of product catalogs.
 
-Full offline autonomous selling with background delta reconciliation is deferred to Phase 3 (PROP-03 / PROP-06).
+Full offline autonomous selling with background delta reconciliation is deferred to Phase 3 (PROP-03).
 
 ---
 

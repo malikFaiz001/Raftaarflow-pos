@@ -55,7 +55,7 @@ This architecture and resilience review evaluates the production readiness of **
 - **What it means for this app:** Maintaining secondary database copies to prevent data loss (RPO) and ensure fast restoration (RTO) if the primary server fails.
 - **What the app already has:**
   - Backup scripts using `pg_dump -Fc` (`scripts/backup_db.py`).
-  - Measured restore time of scratch database dump: **0.355 seconds**.
+  - Measured restore time of scratch database dump into a running PostgreSQL engine: **0.355 seconds** (demonstrating ~100k rows/sec import throughput, though disaster recovery of a lost VPS requires 15–30 minutes for instance provisioning and setup).
 - **Real risk at our scale:** High RPO risk if relying solely on daily dumps (up to 24 hours of lost sales if the VPS disk corrupts).
 - **Verdict:** **Proposal (PROP-11)** for Continuous WAL Archiving to Cloudflare R2 / AWS S3.
 - **Why:** Streaming replicas add complex failover management and risk replication lag causing stale reads. WAL archiving with Rclone provides point-in-time recovery (RPO < 60s) at near-zero cost and zero operational overhead (ADR-0005).
@@ -81,8 +81,8 @@ This architecture and resilience review evaluates the production readiness of **
   - Completely synchronous request handling. No external email/SMS in checkout path.
   - Mobile client implements local queued outbox for retrying failed transactions.
 - **Real risk at our scale:** Negligible for checkout. Moderate for maintenance tasks (unpruned tokens and login attempts accumulating over time).
-- **Verdict:** **Proposal (PROP-09, PROP-16)** for Native Asyncio / Systemd Timers.
-- **Why:** Introducing Celery, Redis, or RabbitMQ consumes 300+ MB of RAM and requires daemon supervisors. Lightweight systemd timers invoking Python CLI commands completely satisfy maintenance needs.
+- **Verdict:** **Proposal (PROP-06)** for Consolidated Scheduled Background Cleanup Worker.
+- **Why:** Introducing Celery, Redis, or RabbitMQ consumes 300+ MB of RAM and requires daemon supervisors. Lightweight systemd timers invoking Python CLI commands (`python -m app.cli cleanup-ephemeral-data`) completely satisfy maintenance needs.
 
 ---
 
@@ -93,7 +93,7 @@ This architecture and resilience review evaluates the production readiness of **
   - Nginx rate-limiting directive configured in reverse proxy (`docs/DEPLOYMENT_VPS.md:88`).
 - **Real risk at our scale:** Low. Risk of cashier burst lookups (rapid barcode scanning) being falsely throttled if Nginx burst buffer is too small.
 - **Verdict:** **Proposal (PROP-10)** to tune Nginx burst buffers (`burst=50 nodelay`).
-- **Why:** Database-backed authentication throttling is robust and audit-friendly (ADR-0006). Tuning Nginx burst capacity prevents false 429s during rapid grocery checkout.
+- **Why:** Database-backed authentication throttling is robust and audit-friendly (ADR-0007). Tuning Nginx burst capacity prevents false 429s during rapid grocery checkout.
 
 ---
 
@@ -112,7 +112,7 @@ This architecture and resilience review evaluates the production readiness of **
 ### Topic 8: Idempotency
 - **What it means for this app:** Guaranteeing that re-transmitting the same request produces the exact same outcome without duplicate charges or duplicate stock deductions.
 - **What the app already has:**
-  - Checkout (`/checkout`): Requires client-generated `idempotency_key` (UUIDv4). Verified via `pg_advisory_xact_lock` (`backend/app/services/idempotency_service.py:24`), canonical SHA-256 payload hashing, and database unique constraint `uq_sales_idempotency` (`backend/app/models/sale.py:64`). Replay with identical payload returns existing sale; replay with different payload raises HTTP 409 Conflict.
+  - Checkout (`/checkout`): Requires client-generated `idempotency_key` (UUIDv4). Verified via `pg_advisory_xact_lock` (`backend/app/services/idempotency_service.py:24`), canonical SHA-256 payload hashing, and database unique constraint `uq_sales_idempotency` (`backend/app/models/sale.py:64`). Through the HTTP endpoint, replay with identical payload returns the original sale with HTTP 200 (verified by `test_idempotency.py`); replay with different payload raises HTTP 409 Conflict. If concurrent requests race past application locks, `uq_sales_idempotency` acts as a bulletproof database-level backstop.
   - Receiving (`/receiving`): Enforces `idempotency_key` with unique verification (`backend/app/services/receiving_service.py:37`).
   - Returns (`/returns`): Enforces `idempotency_key` with unique verification (`backend/app/services/return_service.py:46`).
   - Stock Adjustment: Idempotent by design (absolute target stock mutation with zero-delta no-op; `backend/app/services/stock_mutation_service.py:50`).
@@ -139,7 +139,7 @@ This architecture and resilience review evaluates the production readiness of **
 - **What the app already has:**
   - Synchronous ACID transaction boundaries. Audit logs (`audit_logs`) and stock movement records (`stock_movements`) are written in the *same* database transaction as the checkout.
 - **Real risk at our scale:** None. With single-lane shops and local PostgreSQL, synchronous execution prevents partial failures where a sale commits but audit logs fail.
-- **Verdict:** **Not needed at this scale** (Synchronous mutation is vastly superior; ADR-0009).
+- **Verdict:** **Not needed at this scale** (Synchronous mutation is vastly superior; ADR-0010).
 - **Why:** Event-driven architectures and transactional outboxes add background worker complexity without any benefit at 50 shops.
 
 ---
@@ -169,7 +169,7 @@ This architecture and resilience review evaluates the production readiness of **
   - **API8 (Injection):** 100% parameterized SQLAlchemy queries and trusted PostgreSQL functions. Zero raw string SQL concatenation.
   - **API9 (Improper Asset Mgmt):** Versioned `/api/v1` prefix.
   - **API10 (Unsafe APIs):** No untrusted third-party API consumption.
-- **Real risk at our scale:** Mobile token storage on rooted devices if stored in plain files (mitigated by `react-native-keychain`; ADR-0008).
+- **Real risk at our scale:** Mobile token storage on rooted devices if stored in plain files (mitigated by `react-native-keychain`; ADR-0009).
 - **Verdict:** **Adequate**.
 - **Why:** Excellent security hygiene across both backend and mobile layers.
 
@@ -204,14 +204,14 @@ This architecture and resilience review evaluates the production readiness of **
 - **What it means for this app:** Formally documenting critical engineering decisions, rejected alternatives, and revisit triggers.
 - **What the app already has:**
   - Existing ADRs: `ADR-0004-stock-mutation-enforcement.md`, `ADR-0006-money-representation.md`.
-  - New drafted ADRs:
+  - New drafted ADRs in `docs/adr/`:
     - `ADR-0005`: Single PostgreSQL Instance vs. Read Replicas.
-    - `ADR-0006`: Database-Backed Rate Limiting vs. Redis.
-    - `ADR-0007`: Pilot Online-First vs. Offline-First Architecture.
-    - `ADR-0008`: Hardware Keychain vs. SQLite Token Storage.
-    - `ADR-0009`: Synchronous Stock Mutation vs. Event Sourcing.
-    - `ADR-0010`: Product Variants as Self-Referencing Rows vs. Dedicated Table.
-    - `ADR-0011`: Periodic Polling vs. Push Sync (WebSockets).
+    - `ADR-0007`: Database-Backed Rate Limiting vs. Redis.
+    - `ADR-0008`: Pilot Online-First vs. Offline-First Architecture.
+    - `ADR-0009`: Hardware Keychain vs. SQLite Token Storage.
+    - `ADR-0010`: Synchronous Stock Mutation vs. Event Sourcing.
+    - `ADR-0011`: Product Variants as Self-Referencing Rows vs. Dedicated Table.
+    - `ADR-0012`: Periodic Polling vs. Push Sync (WebSockets).
 - **Real risk at our scale:** Architectural drift if trade-offs are not recorded.
 - **Verdict:** **Adequate** (Comprehensive ADR suite established).
 - **Why:** Clear documentation guides future scaling without premature optimization.
@@ -271,7 +271,7 @@ This architecture and resilience review evaluates the production readiness of **
 - **What the app already has:**
   - Soft-delete / archiving policy for products and cashiers (`is_active = false`). Historical financial integrity preserved.
 - **Real risk at our scale:** Monotonic growth of `revoked_tokens` and `login_attempts` tables over months of operation.
-- **Verdict:** **Proposal (PROP-16)** for Automated Retention Pruning Worker.
+- **Verdict:** **Proposal (PROP-06)** for Consolidated Retention Pruning Worker.
 - **Why:** Regular pruning of expired tokens keeps table sizes fixed and vacuum overhead low.
 
 ---
@@ -294,9 +294,9 @@ All measurements were executed against a scratch database restored from backup a
 | Stress Test Scenario | Workload Parameters | Result & Measured Metrics | Invariant Validation |
 | :--- | :--- | :--- | :--- |
 | **50 Concurrent Checkouts** | 50 simultaneous tasks competing for 10 units | Completed in **0.322 s**; 10 succeeded, 40 rejected with `INSUFFICIENT_STOCK`. | **Zero Oversell:** Final stock = 0.000; exactly 10 ledger deductions recorded (-10.000 net delta). |
-| **Identical Idempotency Double-Submit** | 2 simultaneous requests with same key | 1 succeeded, 1 rejected with `IntegrityError: uq_sales_idempotency`. | **Zero Duplicate Sales:** Database unique constraint prevents duplicate creation. |
+| **Identical Idempotency Double-Submit** | 2 simultaneous requests with same key | HTTP API returns HTTP 200 with original sale on identical replay. In raw SQL bypass benchmark: 1 succeeded, 1 rejected with `IntegrityError: uq_sales_idempotency`. | **Zero Duplicate Sales:** Service layer returns original sale; database unique constraint provides hardware-grade backstop. |
 | **Connection Pool Saturation** | 15 concurrent clients on pool size 3 (max 5) | 10 processed, 5 rejected with clean `QueuePool timeout`. Completed in **1.168 s**. | **Database Protected:** FastAPI sheds excess load cleanly without crashing PostgreSQL. |
-| **Disaster Recovery Restore Duration** | Full dump restore into scratch database | Completed in **0.355 seconds** (`pg_restore` format). | **RTO < 1 second** for baseline database restoration. |
+| **Disaster Recovery Restore Duration** | Full dump restore into scratch database | Completed in **0.355 seconds** (`pg_restore` format). | **Data Import: 0.355 s; RTO: 15–30 min.** Engine import throughput is ~100k rows/sec. Total disaster recovery of destroyed VPS takes 15–30 min for server provisioning and setup. |
 
 ---
 
@@ -321,7 +321,7 @@ All measurements were executed against a scratch database restored from backup a
 
 ### 2. What is Enough for 50 Shops (Year 1)
 - **Same Single VPS:** With 50 shops generating 15,000 sales/day, CPU utilization will average < 10% with memory usage ~2.5 GB / 4 GB.
-- **Add Lightweight Systemd Timers:** Daily retention pruning for expired tokens and old login attempts (PROP-16).
+- **Add Lightweight Systemd Timers:** Daily retention pruning for expired tokens and old login attempts (PROP-06).
 - **Tune Nginx Buffers:** Multi-zone rate limiting with burst buffers for rapid grocery item scanning (PROP-10).
 
 ### 3. What Would Be Needed Beyond 150+ Shops
