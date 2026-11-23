@@ -9,6 +9,7 @@ import {
   StyleSheet,
   ActivityIndicator,
   Platform,
+  ScrollView,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { receivingService } from '../services/api';
@@ -77,7 +78,7 @@ export const ReceiveStockModal = ({ visible, product, onClose, onSuccess }) => {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
       <View style={styles.overlay}>
-        <View style={[styles.modalBox, { backgroundColor: colors.card || '#FFFFFF', maxHeight: '90%' }]}>
+        <View style={[styles.modalBox, { backgroundColor: colors.card || '#FFFFFF' }]}>
           <Text style={[styles.title, { color: colors.text || '#0F172A' }]}>
             Receive Stock
           </Text>
@@ -86,7 +87,12 @@ export const ReceiveStockModal = ({ visible, product, onClose, onSuccess }) => {
             {product.category_name ? ` • ${product.category_name}` : ''}
           </Text>
 
-          <KeyboardAwareForm contentContainerStyle={{ paddingBottom: 24 }} testID="receive-stock-form">
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: 12 }}
+            testID="receive-stock-form"
+          >
             <View style={styles.formGroup}>
               <Text style={[styles.label, { color: colors.text || '#0F172A' }]}>Quantity Received *</Text>
               <TextInput
@@ -174,7 +180,7 @@ export const ReceiveStockModal = ({ visible, product, onClose, onSuccess }) => {
                 )}
               </TouchableOpacity>
             </View>
-          </KeyboardAwareForm>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -187,13 +193,14 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: 16,
   },
   modalBox: {
-    width: '100%',
-    maxWidth: 420,
-    borderRadius: 16,
-    padding: 24,
+    width: '90%',
+    maxWidth: 440,
+    maxHeight: '85%',
+    borderRadius: 20,
+    padding: 20,
     shadowColor: '#000',
     shadowOpacity: 0.15,
     shadowRadius: 10,
@@ -244,7 +251,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   submitBtn: {
-    backgroundColor: '#10B981',
+    backgroundColor: '#10A37F',
   },
   submitBtnText: {
     color: '#FFFFFF',

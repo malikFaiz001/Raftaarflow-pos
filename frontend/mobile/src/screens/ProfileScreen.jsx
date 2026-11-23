@@ -16,6 +16,7 @@ import AppHeader from '../components/AppHeader';
 import RaftarFlowLogo from '../components/RaftarFlowLogo';
 import LogoutModal from '../components/LogoutModal';
 import KeyboardAwareForm from '../components/KeyboardAwareForm';
+import BitnekaFooter from '../components/BitnekaFooter';
 
 export default function ProfileScreen({ navigation }) {
   const { cashier, logout } = useAuth();
@@ -407,8 +408,13 @@ export default function ProfileScreen({ navigation }) {
               <View style={styles.dashedLine} />
 
               <Text style={styles.receiptFooter}>WWW.BITNEKA.COM</Text>
+              <Text style={styles.receiptSubFooter}>Product by Bitneka Technologies</Text>
+              <Text style={styles.receiptSubFooter}>Cell: +923330200750</Text>
             </View>
           </View>
+
+          {/* Global Attribution */}
+          <BitnekaFooter variant="onLight" style={{ marginTop: 24, marginBottom: 8 }} />
 
           <View style={{ height: 40 }} />
       </KeyboardAwareForm>
@@ -491,7 +497,8 @@ const styles = StyleSheet.create({
   receiptTotalText: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 16, fontWeight: '700', color: '#0F172A' },
   receiptTotalAmount: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 18, fontWeight: '700', color: '#0F172A' },
 
-  receiptFooter: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 11, color: '#0F172A', fontWeight: '600', marginTop: 4 },
+  receiptFooter: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 11, color: '#0F172A', fontWeight: '600', marginTop: 4, textAlign: 'center' },
+  receiptSubFooter: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 9, color: '#64748B', fontWeight: '500', marginTop: 2, textAlign: 'center' },
   warningBanner: {
     flexDirection: 'row',
     padding: 14,

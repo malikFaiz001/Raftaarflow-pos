@@ -89,6 +89,12 @@ class CashSessionResponse(BaseModel):
     expected_closing_cash: Optional[Decimal] = None
     closing_difference: Optional[Decimal] = None
     notes: Optional[str] = None
+    cash_sales_total: Decimal = Decimal("0.00")
+    pay_in_total: Decimal = Decimal("0.00")
+    pay_out_total: Decimal = Decimal("0.00")
+    refunds_total: Decimal = Decimal("0.00")
+    expected_cash: Decimal = Decimal("0.00")
+    expected_drawer_cash: Decimal = Decimal("0.00")
 
     model_config = ConfigDict(from_attributes=True)
 

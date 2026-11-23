@@ -9,12 +9,18 @@ import {
   StyleSheet,
   ActivityIndicator,
   Platform,
+  ScrollView,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { cashSessionService } from '../services/api';
 import { useTheme } from '../theme/ThemeContext';
 import KeyboardAwareForm from './KeyboardAwareForm';
 import ConfirmDialog from './ConfirmDialog';
+
+const formatPKR = (amount) => {
+  const num = Number(amount) || 0;
+  return `PKR ${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+};
 
 export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
   const { colors } = useTheme();
@@ -32,18 +38,41 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
   const [closingCount, setClosingCount] = useState('');
   const [notes, setNotes] = useState('');
 
+  // Live calculation values
+  const openingFloatNum = Number(currentSession?.opening_float) || 0;
+  const cashSalesTotalNum = Number(currentSession?.cash_sales_total) || 0;
+  const payInTotalNum = Number(currentSession?.pay_in_total) || 0;
+  const payOutTotalNum = Number(currentSession?.pay_out_total) || 0;
+
+  // Expected Drawer Cash formula: Opening Float + Cash Sales + Pay In - Pay Out
+  const calculatedExpectedCash = openingFloatNum + cashSalesTotalNum + payInTotalNum - payOutTotalNum;
+
+  const backendExpected =
+    currentSession?.expected_drawer_cash !== undefined && currentSession?.expected_drawer_cash !== null
+      ? Number(currentSession.expected_drawer_cash)
+      : (currentSession?.expected_cash !== undefined && currentSession?.expected_cash !== null
+        ? Number(currentSession.expected_cash)
+        : null);
+
+  const expectedDrawerCash =
+    backendExpected !== null && !isNaN(backendExpected) && backendExpected !== 0
+      ? backendExpected
+      : calculatedExpectedCash;
+
+  // Live closing variance: Actual Counted Cash - Expected Drawer Cash
+  const countedNum = parseFloat(closingCount);
+  const hasCount = !isNaN(countedNum) && closingCount.trim() !== '';
+  const closingVariance = hasCount ? countedNum - expectedDrawerCash : 0;
+
   const fetchCurrentSession = async () => {
     try {
       setLoading(true);
       const session = await cashSessionService.getCurrentSession();
       setCurrentSession(session);
-      if (!session) {
-        setActiveTab('open');
-      } else {
-        setActiveTab('status');
-      }
+      return session;
     } catch (err) {
       console.warn('[CashDrawerModal] fetch error:', err);
+      return null;
     } finally {
       setLoading(false);
     }
@@ -51,9 +80,20 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
 
   useEffect(() => {
     if (visible) {
-      fetchCurrentSession();
+      fetchCurrentSession().then((session) => {
+        if (!session) {
+          setActiveTab('open');
+        } else {
+          setActiveTab('status');
+        }
+      });
     }
   }, [visible]);
+
+  const handleTabChange = async (tab) => {
+    setActiveTab(tab);
+    await fetchCurrentSession();
+  };
 
   const handleOpenSession = async () => {
     const floatNum = parseFloat(openingFloat);
@@ -65,7 +105,7 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
     try {
       setLoading(true);
       const session = await cashSessionService.openSession(floatNum.toFixed(2), notes.trim() || null);
-      Toast.show({ type: 'success', text1: 'Session Opened', text2: `Cash session #${session.id} opened with PKR ${floatNum.toFixed(2)}.` });
+      Toast.show({ type: 'success', text1: 'Session Opened', text2: `Cash session #${session.id} opened with ${formatPKR(floatNum)}.` });
       setCurrentSession(session);
       setActiveTab('status');
       onSessionUpdated?.(session);
@@ -96,10 +136,23 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
         amountNum.toFixed(2),
         movementReason.trim()
       );
-      Toast.show({ type: 'success', text1: 'Success', text2: `Recorded ${movementType} of PKR ${amountNum.toFixed(2)}.` });
+      Toast.show({ type: 'success', text1: 'Success', text2: `Recorded ${movementType} of ${formatPKR(amountNum)}.` });
       setMovementAmount('');
       setMovementReason('');
-      await fetchCurrentSession();
+
+      // Optimistic update of local session
+      if (currentSession) {
+        const updated = {
+          ...currentSession,
+          pay_in_total: movementType === 'PAY_IN' ? (Number(currentSession.pay_in_total) || 0) + amountNum : (Number(currentSession.pay_in_total) || 0),
+          pay_out_total: movementType === 'PAY_OUT' ? (Number(currentSession.pay_out_total) || 0) + amountNum : (Number(currentSession.pay_out_total) || 0),
+        };
+        setCurrentSession(updated);
+      }
+
+      // Re-fetch latest from API
+      const refreshed = await fetchCurrentSession();
+      onSessionUpdated?.(refreshed);
     } catch (err) {
       const msg = err?.response?.data?.detail || err?.message || 'Failed to record movement';
       Toast.show({ type: 'error', text1: 'Error', text2: msg });
@@ -116,18 +169,18 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
         countNum.toFixed(2),
         notes.trim() || null
       );
-      const diff = parseFloat(closed.discrepancy || 0);
+      const diff = parseFloat(closed.closing_difference ?? closed.discrepancy ?? (countNum - expectedDrawerCash));
       let diffMsg = 'Exact match! Drawer balanced.';
-      if (diff > 0) {
-        diffMsg = `Overage: +PKR ${diff.toFixed(2)}`;
-      } else if (diff < 0) {
-        diffMsg = `Shortage: -PKR ${Math.abs(diff).toFixed(2)}`;
+      if (diff > 0.005) {
+        diffMsg = `Overage: +${formatPKR(diff)}`;
+      } else if (diff < -0.005) {
+        diffMsg = `Shortage: -${formatPKR(Math.abs(diff))}`;
       }
 
       Toast.show({
         type: 'success',
         text1: 'Session Closed',
-        text2: `Expected: PKR ${parseFloat(closed.expected_cash).toFixed(2)} | Actual: PKR ${countNum.toFixed(2)} (${diffMsg})`,
+        text2: `Expected: ${formatPKR(expectedDrawerCash)} | Actual: ${formatPKR(countNum)} (${diffMsg})`,
       });
       setCurrentSession(null);
       setActiveTab('open');
@@ -147,8 +200,7 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
       Toast.show({ type: 'error', text1: 'Invalid Count', text2: 'Please enter the actual counted cash in the drawer.' });
       return;
     }
-    const expected = parseFloat(currentSession?.expected_cash || 0);
-    const diff = Math.abs(countNum - expected);
+    const diff = Math.abs(countNum - expectedDrawerCash);
     if (diff > 0.01) {
       setPendingCloseCount(countNum);
       setDiscrepancyConfirmVisible(true);
@@ -170,7 +222,7 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
             {currentSession && (
               <TouchableOpacity
                 style={[styles.tab, activeTab === 'status' && styles.activeTab]}
-                onPress={() => setActiveTab('status')}
+                onPress={() => handleTabChange('status')}
               >
                 <Text style={[styles.tabText, activeTab === 'status' && styles.activeTabText]}>
                   Status
@@ -180,7 +232,7 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
             {!currentSession && (
               <TouchableOpacity
                 style={[styles.tab, activeTab === 'open' && styles.activeTab]}
-                onPress={() => setActiveTab('open')}
+                onPress={() => handleTabChange('open')}
               >
                 <Text style={[styles.tabText, activeTab === 'open' && styles.activeTabText]}>
                   Open Session
@@ -190,7 +242,7 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
             {currentSession && (
               <TouchableOpacity
                 style={[styles.tab, activeTab === 'movement' && styles.activeTab]}
-                onPress={() => setActiveTab('movement')}
+                onPress={() => handleTabChange('movement')}
               >
                 <Text style={[styles.tabText, activeTab === 'movement' && styles.activeTabText]}>
                   Pay In / Out
@@ -200,7 +252,7 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
             {currentSession && (
               <TouchableOpacity
                 style={[styles.tab, activeTab === 'close' && styles.activeTab]}
-                onPress={() => setActiveTab('close')}
+                onPress={() => handleTabChange('close')}
               >
                 <Text style={[styles.tabText, activeTab === 'close' && styles.activeTabText]}>
                   Close Drawer
@@ -209,9 +261,14 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
             )}
           </View>
 
-          <KeyboardAwareForm style={styles.contentArea} testID="cash-drawer-form">
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: 12 }}
+            testID="cash-drawer-form"
+          >
             {loading ? (
-              <ActivityIndicator size="large" color="#4F46E5" style={{ marginVertical: 32 }} />
+              <ActivityIndicator size="large" color="#10A37F" style={{ marginVertical: 32 }} />
             ) : activeTab === 'status' && currentSession ? (
               <View style={styles.statusView}>
                 <View style={styles.statRow}>
@@ -220,26 +277,26 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
                 </View>
                 <View style={styles.statRow}>
                   <Text style={styles.statLabel}>Opening Float:</Text>
-                  <Text style={styles.statValue}>PKR {parseFloat(currentSession.opening_float).toFixed(2)}</Text>
+                  <Text style={styles.statValue}>{formatPKR(openingFloatNum)}</Text>
                 </View>
                 <View style={styles.statRow}>
                   <Text style={styles.statLabel}>Cash Sales Total:</Text>
                   <Text style={[styles.statValue, { color: '#059669' }]}>
-                    PKR {parseFloat(currentSession.cash_sales_total || 0).toFixed(2)}
+                    {formatPKR(cashSalesTotalNum)}
                   </Text>
                 </View>
                 <View style={styles.statRow}>
                   <Text style={styles.statLabel}>Pay In Total:</Text>
-                  <Text style={styles.statValue}>PKR {parseFloat(currentSession.pay_in_total || 0).toFixed(2)}</Text>
+                  <Text style={styles.statValue}>{formatPKR(payInTotalNum)}</Text>
                 </View>
                 <View style={styles.statRow}>
                   <Text style={styles.statLabel}>Pay Out Total:</Text>
-                  <Text style={styles.statValue}>PKR {parseFloat(currentSession.pay_out_total || 0).toFixed(2)}</Text>
+                  <Text style={styles.statValue}>{formatPKR(payOutTotalNum)}</Text>
                 </View>
                 <View style={[styles.statRow, styles.expectedRow]}>
                   <Text style={styles.expectedLabel}>Expected Drawer Cash:</Text>
                   <Text style={styles.expectedValue}>
-                    PKR {parseFloat(currentSession.expected_cash || 0).toFixed(2)}
+                    {formatPKR(expectedDrawerCash)}
                   </Text>
                 </View>
               </View>
@@ -331,7 +388,7 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
                 <View style={styles.statRow}>
                   <Text style={styles.statLabel}>Expected Cash in Drawer:</Text>
                   <Text style={styles.statValue}>
-                    PKR {parseFloat(currentSession?.expected_cash || 0).toFixed(2)}
+                    {formatPKR(expectedDrawerCash)}
                   </Text>
                 </View>
 
@@ -346,6 +403,38 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
                     onChangeText={setClosingCount}
                   />
                 </View>
+
+                {/* Live Variance Calculation (Green = Balanced, Red = Short, Amber = Overage) */}
+                {hasCount && (
+                  <View
+                    style={[
+                      styles.varianceBox,
+                      Math.abs(closingVariance) < 0.005
+                        ? styles.varianceBalanced
+                        : closingVariance < 0
+                          ? styles.varianceShort
+                          : styles.varianceOver,
+                    ]}
+                  >
+                    <Text style={styles.varianceLabel}>Variance / Difference:</Text>
+                    <Text
+                      style={[
+                        styles.varianceValue,
+                        Math.abs(closingVariance) < 0.005
+                          ? { color: '#047857' }
+                          : closingVariance < 0
+                            ? { color: '#DC2626' }
+                            : { color: '#D97706' },
+                      ]}
+                    >
+                      {Math.abs(closingVariance) < 0.005
+                        ? 'PKR 0.00 (Balanced ✓)'
+                        : closingVariance < 0
+                          ? `-PKR ${Math.abs(closingVariance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (Short)`
+                          : `+PKR ${closingVariance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (Overage)`}
+                    </Text>
+                  </View>
+                )}
 
                 <View style={styles.formGroup}>
                   <Text style={styles.label}>Closing Notes</Text>
@@ -367,7 +456,7 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
                 </TouchableOpacity>
               </View>
             )}
-          </KeyboardAwareForm>
+          </ScrollView>
 
           <TouchableOpacity
             style={[styles.closeBtn, { minHeight: 48, justifyContent: 'center' }]}
@@ -383,7 +472,7 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
       <ConfirmDialog
         visible={discrepancyConfirmVisible}
         title="Reconcile Cash Discrepancy?"
-        message={`Expected cash in drawer is PKR ${parseFloat(currentSession?.expected_cash || 0).toFixed(2)}, but you counted PKR ${pendingCloseCount ? pendingCloseCount.toFixed(2) : '0.00'}.\n\nAre you sure you want to close this drawer session with this discrepancy recorded in audit history?`}
+        message={`Expected cash in drawer is ${formatPKR(expectedDrawerCash)}, but you counted ${formatPKR(pendingCloseCount)}.\n\nAre you sure you want to close this drawer session with this discrepancy recorded in audit history?`}
         confirmLabel="Confirm & Close"
         variant="warning"
         isConfirming={loading}
@@ -412,9 +501,10 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   modalBox: {
-    width: '100%',
+    width: '90%',
     maxWidth: 440,
-    borderRadius: 16,
+    maxHeight: '85%',
+    borderRadius: 20,
     padding: 20,
     elevation: 6,
   },
@@ -436,7 +526,7 @@ const styles = StyleSheet.create({
   },
   activeTab: {
     borderBottomWidth: 2,
-    borderBottomColor: '#4F46E5',
+    borderBottomColor: '#10A37F',
   },
   tabText: {
     fontSize: 14,
@@ -444,11 +534,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   activeTabText: {
-    color: '#4F46E5',
+    color: '#10A37F',
     fontWeight: '700',
   },
   contentArea: {
-    maxHeight: 320,
+    width: '100%',
   },
   statRow: {
     flexDirection: 'row',
@@ -467,7 +557,7 @@ const styles = StyleSheet.create({
     color: '#1E293B',
   },
   expectedRow: {
-    backgroundColor: '#EEF2FF',
+    backgroundColor: '#ECFDF5',
     padding: 10,
     borderRadius: 8,
     marginTop: 10,
@@ -475,12 +565,43 @@ const styles = StyleSheet.create({
   expectedLabel: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#312E81',
+    color: '#065F46',
   },
   expectedValue: {
     fontSize: 15,
     fontWeight: '800',
-    color: '#4338CA',
+    color: '#047857',
+  },
+  varianceBox: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 10,
+    borderRadius: 8,
+    marginTop: 6,
+    marginBottom: 8,
+    borderWidth: 1,
+  },
+  varianceBalanced: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  varianceShort: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
+  },
+  varianceOver: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  varianceLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  varianceValue: {
+    fontSize: 13,
+    fontWeight: '800',
   },
   formGroup: {
     marginBottom: 12,
@@ -529,7 +650,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   primaryBtn: {
-    backgroundColor: '#4F46E5',
+    backgroundColor: '#10A37F',
     paddingVertical: 12,
     borderRadius: 8,
     alignItems: 'center',

@@ -20,3 +20,14 @@ jest.mock('react-native-toast-message', () => {
     default: Toast,
   };
 });
+
+jest.mock('react-native-svg', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: (props) => React.createElement(View, props),
+    Svg: (props) => React.createElement(View, props),
+    Path: (props) => React.createElement(View, props),
+  };
+});

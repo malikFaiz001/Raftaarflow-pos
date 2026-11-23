@@ -170,7 +170,7 @@ describe('Checkpoint 7: Offline Cache Versioning, Idempotency & Banner Tests', (
     });
 
     const texts = renderer!.root.findAllByType(Text);
-    const hasCorrectText = texts.some((t) => [].concat(t.props.children).join('').includes('Raftaar Flow POS · PKR'));
+    const hasCorrectText = texts.some((t) => [].concat(t.props.children).join('').includes('Raftar Flow POS · PKR'));
     expect(hasCorrectText).toBe(true);
   });
 });

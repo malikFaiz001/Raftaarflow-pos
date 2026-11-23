@@ -30,7 +30,9 @@ import CategoryFilterBar from '../components/CategoryFilterBar';
 import CategoryChipSelector from '../components/CategoryChipSelector';
 import { SyncStatusBar } from '../components/SyncStatusBar';
 import { ReceiveStockModal } from '../components/ReceiveStockModal';
+import { groupProductFamilies } from '../utils/productGrouping';
 import KeyboardAwareForm from '../components/KeyboardAwareForm';
+import BitnekaFooter from '../components/BitnekaFooter';
 import {
   EmptyState,
   NoResultsState,
@@ -266,7 +268,8 @@ export default function InventoryScreen() {
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return products.filter((p) => {
+    const grouped = groupProductFamilies(products);
+    return grouped.filter((p) => {
       const matchCat = (() => {
         if (selectedCategory === 'All') return true;
         const targetId = parseInt(selectedCategory, 10);
@@ -305,7 +308,23 @@ export default function InventoryScreen() {
       await productService.adjustStock(product.id, newStock, 'Manual stepper adjustment');
       // Update local state with confirmed server response
       setProducts((prev) =>
-        prev.map((p) => (p.id === product.id ? { ...p, stock: newStock } : p))
+        prev.map((p) => {
+          if (p.id === product.id) {
+            return { ...p, stock: newStock };
+          }
+          if (p.has_variants && Array.isArray(p.variants)) {
+            const hasV = p.variants.some((v) => v.id === product.id);
+            if (hasV) {
+              return {
+                ...p,
+                variants: p.variants.map((v) =>
+                  v.id === product.id ? { ...v, stock: newStock } : v
+                ),
+              };
+            }
+          }
+          return p;
+        })
       );
     } catch (e) {
       Toast.show({ type: 'error', text1: 'Stock Adjustment Failed', text2: mapApiError(e).userMessage });
@@ -858,14 +877,180 @@ export default function InventoryScreen() {
       ? item.variants.reduce((sum, v) => sum + parseFloat(v.stock || 0), 0)
       : parseFloat(item.stock || 0);
 
-    const isParentAllOutOfStock = item.has_variants && Array.isArray(item.variants) && item.variants.length > 0 && item.variants.every((v) => parseFloat(v.stock || 0) <= 0);
-    const isParentPartialOutOfStock = item.has_variants && Array.isArray(item.variants) && item.variants.some((v) => parseFloat(v.stock || 0) <= 0) && !isParentAllOutOfStock;
-    const isParentLowStock = item.has_variants && Array.isArray(item.variants) && item.variants.some((v) => parseFloat(v.stock || 0) > 0 && parseFloat(v.stock || 0) <= (v.min_stock ?? 5));
+    const isExpanded = !!expandedProductIds[item.id];
 
+    // Case 1: Variant Family Parent Card
+    if (item.has_variants && Array.isArray(item.variants) && item.variants.length > 0) {
+      return (
+        <View
+          style={[
+            styles.itemCard,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+            },
+          ]}
+        >
+          {/* Header Row: Left: Icon + base name + total stock + compact Emerald pill X Variants; Right: Edit + History + Expand chevron */}
+          <View style={styles.variantHeaderRow}>
+            <View style={styles.variantHeaderLeft}>
+              <View style={[styles.itemIconBox, { backgroundColor: colors.surfaceMuted }]}>
+                <Text style={{ fontSize: 20 }}>{getIcon(catLabel)}</Text>
+              </View>
+              <View style={{ flex: 1, flexShrink: 1 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <Text style={[styles.itemName, { color: colors.text, flexShrink: 1 }]} numberOfLines={1}>
+                    {item.name}
+                  </Text>
+                  <View style={styles.emeraldPill}>
+                    <Text style={styles.emeraldPillText}>
+                      {item.variants.length} Variants
+                    </Text>
+                  </View>
+                </View>
+                {item.brand ? (
+                  <Text style={{ fontSize: 11, color: colors.textSecondary, fontWeight: '600' }} numberOfLines={1}>
+                    {item.brand}
+                  </Text>
+                ) : null}
+                <Text style={[styles.itemPrice, { color: colors.textSecondary }]} numberOfLines={1}>
+                  {totalVariantStock} total units
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.variantHeaderRight}>
+              <TouchableOpacity
+                style={[
+                  styles.historyBtn,
+                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                ]}
+                onPress={() => openEditModal(item)}
+                accessibilityRole="button"
+                accessibilityLabel={`Edit product ${item.name}`}
+              >
+                <Text style={{ fontSize: 13 }}>✏️</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.historyBtn,
+                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                ]}
+                onPress={() => openMovementsModal(item)}
+                accessibilityLabel={`View movement history for ${item.name}`}
+              >
+                <Text style={{ fontSize: 13 }}>📜</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.expandChevronBtn,
+                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                ]}
+                onPress={() => setExpandedProductIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
+                accessibilityRole="button"
+                accessibilityLabel={isExpanded ? `Collapse variants for ${item.name}` : `Expand variants for ${item.name}`}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }}>
+                  {isExpanded ? '▲' : '▼'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Expanded sub-rows inside same card: separated by hairline borders */}
+          {isExpanded && (
+            <View style={[styles.variantListContainer, { borderTopColor: colors.border, backgroundColor: isDark ? '#0F172A' : '#F8FAFC' }]}>
+              {item.variants.map((v, idx) => {
+                const vOutOfStock = parseFloat(v.stock || 0) <= 0;
+                const vLow = !vOutOfStock && parseFloat(v.stock || 0) <= (v.min_stock ?? 5);
+                return (
+                  <View
+                    key={v.id || idx}
+                    style={[
+                      styles.variantSubRow,
+                      idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border },
+                    ]}
+                  >
+                    <View style={{ flex: 1, paddingRight: 8, flexShrink: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text, flexShrink: 1 }} numberOfLines={1}>
+                          {v.variant_name || v.name}
+                        </Text>
+                        {vOutOfStock ? (
+                          <View style={{ backgroundColor: '#FEE2E2', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4 }}>
+                            <Text style={{ fontSize: 9, fontWeight: '800', color: '#DC2626' }}>OUT OF STOCK</Text>
+                          </View>
+                        ) : vLow ? (
+                          <View style={{ backgroundColor: isDark ? '#3D1D20' : '#FEF2F2', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4 }}>
+                            <Text style={{ fontSize: 9, fontWeight: '800', color: colors.danger }}>LOW</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }} numberOfLines={1}>
+                        {v.sku ? `SKU: ${v.sku} • ` : ''}Cost {formatMoney(v.cost_price)} • Sale {formatMoney(v.sale_price)}
+                      </Text>
+                      {v.description ? (
+                        <Text style={{ fontSize: 10, fontStyle: 'italic', color: colors.textMuted, marginTop: 1 }} numberOfLines={1}>
+                          {v.description}
+                        </Text>
+                      ) : null}
+                    </View>
+
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      {/* Quick Receive Stock */}
+                      <TouchableOpacity
+                        style={[styles.historyBtn, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', width: 30, height: 30 }]}
+                        onPress={() => openReceiveModal(v)}
+                        accessibilityLabel={`Receive stock for ${v.variant_name || v.name}`}
+                      >
+                        <Text style={{ fontSize: 12 }}>📥</Text>
+                      </TouchableOpacity>
+
+                      {/* Movements history */}
+                      <TouchableOpacity
+                        style={[styles.historyBtn, { backgroundColor: colors.surfaceMuted, borderColor: colors.border, width: 30, height: 30 }]}
+                        onPress={() => openMovementsModal(v)}
+                        accessibilityLabel={`View movement history for ${v.variant_name || v.name}`}
+                      >
+                        <Text style={{ fontSize: 12 }}>📜</Text>
+                      </TouchableOpacity>
+
+                      {/* Stepper */}
+                      <View style={[styles.stepper, { backgroundColor: colors.surface, borderColor: colors.border, height: 30 }]}>
+                        <Pressable
+                          style={[styles.stepBtn, { width: 26, height: 28 }]}
+                          onPress={() => handleStockChange(v, -1)}
+                          disabled={isAdjustingProductId === v.id}
+                        >
+                          <Text style={[styles.stepBtnText, { color: colors.primary, fontSize: 14 }]}>−</Text>
+                        </Pressable>
+                        <Text style={[styles.stepQty, { color: colors.text, minWidth: 24, fontSize: 12 }]}>{v.stock}</Text>
+                        <Pressable
+                          style={[styles.stepBtn, { width: 26, height: 28 }]}
+                          onPress={() => handleStockChange(v, 1)}
+                          disabled={isAdjustingProductId === v.id}
+                        >
+                          <Text style={[styles.stepBtnText, { color: colors.primary, fontSize: 14 }]}>+</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      );
+    }
+
+    // Case 2: Standard Single Product Card
     return (
       <View
         style={[
-          styles.itemRow,
+          styles.itemCard,
+          styles.standardProductRow,
           {
             backgroundColor: colors.surface,
             borderColor: colors.border,
@@ -881,38 +1066,15 @@ export default function InventoryScreen() {
               <Text style={[styles.itemName, { color: colors.text, flexShrink: 1 }]} numberOfLines={2}>
                 {item.name}
               </Text>
-              {item.has_variants ? (
-                <>
-                  {isParentAllOutOfStock ? (
-                    <View style={{ backgroundColor: isDark ? '#451A1A' : '#FEE2E2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                      <Text style={{ fontSize: 10, fontWeight: '800', color: '#DC2626' }}>OUT OF STOCK</Text>
-                    </View>
-                  ) : isParentPartialOutOfStock ? (
-                    <View style={{ backgroundColor: isDark ? '#451A1A' : '#FEE2E2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                      <Text style={{ fontSize: 10, fontWeight: '800', color: '#DC2626' }}>PARTIAL OUT</Text>
-                    </View>
-                  ) : isParentLowStock ? (
-                    <View style={{ backgroundColor: isDark ? '#3D1D20' : '#FEF2F2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                      <Text style={{ fontSize: 10, fontWeight: '800', color: colors.danger }}>LOW STOCK</Text>
-                    </View>
-                  ) : null}
-                  <View style={{ backgroundColor: isDark ? '#1E293B' : '#E0F2FE', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                    <Text style={{ fontSize: 10, fontWeight: '800', color: '#0284C7' }}>
-                      {item.variants?.length || 0} SIZES
-                    </Text>
-                  </View>
-                </>
-              ) : (
-                parseFloat(item.stock || 0) <= 0 ? (
-                  <View style={{ backgroundColor: isDark ? '#451A1A' : '#FEE2E2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                    <Text style={{ fontSize: 10, fontWeight: '800', color: '#DC2626' }}>OUT OF STOCK</Text>
-                  </View>
-                ) : isLow ? (
-                  <View style={{ backgroundColor: isDark ? '#3D1D20' : '#FEF2F2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                    <Text style={{ fontSize: 10, fontWeight: '800', color: colors.danger }}>LOW</Text>
-                  </View>
-                ) : null
-              )}
+              {parseFloat(item.stock || 0) <= 0 ? (
+                <View style={{ backgroundColor: isDark ? '#451A1A' : '#FEE2E2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: '#DC2626' }}>OUT OF STOCK</Text>
+                </View>
+              ) : isLow ? (
+                <View style={{ backgroundColor: isDark ? '#3D1D20' : '#FEF2F2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: colors.danger }}>LOW</Text>
+                </View>
+              ) : null}
             </View>
             {item.brand ? (
               <Text style={{ fontSize: 11, color: colors.textSecondary, fontWeight: '600', marginTop: 1 }} numberOfLines={1}>
@@ -923,9 +1085,7 @@ export default function InventoryScreen() {
               SKU: {item.sku} {catLabel ? `• ${catLabel}` : ''} {item.description ? `• ${item.description}` : ''}
             </Text>
             <Text style={[styles.itemPrice, { color: colors.textSecondary }]} numberOfLines={1}>
-              {item.has_variants
-                ? `Total Stock: ${totalVariantStock} ${unitLabel}`
-                : `Cost ${formatMoney(item.cost_price)} • Sale ${formatMoney(item.sale_price)} • ${item.stock} ${unitLabel}`}
+              Cost {formatMoney(item.cost_price)} • Sale {formatMoney(item.sale_price)} • {item.stock} {unitLabel}
             </Text>
           </View>
         </View>
@@ -944,7 +1104,7 @@ export default function InventoryScreen() {
             <Text style={{ fontSize: 13 }}>✏️</Text>
           </TouchableOpacity>
 
-          {/* Restored Movement History Trigger Button */}
+          {/* Movement History Trigger Button */}
           <TouchableOpacity
             style={[
               styles.historyBtn,
@@ -956,153 +1116,37 @@ export default function InventoryScreen() {
             <Text style={{ fontSize: 13 }}>📜</Text>
           </TouchableOpacity>
 
-          {item.has_variants ? (
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                backgroundColor: isDark ? '#1E293B' : '#E0F2FE',
-                borderColor: colors.primary,
-                borderWidth: 1,
-                borderRadius: 8,
-                paddingHorizontal: 8,
-                paddingVertical: 5,
-              }}
-            >
-              <Text style={{ fontSize: 11, fontWeight: '800', color: colors.primary }}>
-                VARIANTS ({item.variants?.length || 0})
-              </Text>
-            </View>
-          ) : (
-            <>
-              {/* Quick Receive Stock Button (REC-01..05) */}
-              <TouchableOpacity
-                style={[
-                  styles.historyBtn,
-                  { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
-                ]}
-                onPress={() => openReceiveModal(item)}
-                accessibilityLabel={`Receive stock for ${item.name}`}
-              >
-                <Text style={{ fontSize: 13 }}>📥</Text>
-              </TouchableOpacity>
-
-              {/* Stepper Stock Adjustment */}
-              <View style={[styles.stepper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                <Pressable
-                  style={styles.stepBtn}
-                  onPress={() => handleStockChange(item, -1)}
-                  disabled={isAdjustingProductId === item.id}
-                >
-                  <Text style={[styles.stepBtnText, { color: colors.primary }]}>−</Text>
-                </Pressable>
-                <Text style={[styles.stepQty, { color: colors.text }]}>{item.stock}</Text>
-                <Pressable
-                  style={styles.stepBtn}
-                  onPress={() => handleStockChange(item, 1)}
-                  disabled={isAdjustingProductId === item.id}
-                >
-                  <Text style={[styles.stepBtnText, { color: colors.primary }]}>+</Text>
-                </Pressable>
-              </View>
-            </>
-          )}
-        </View>
-
-        {/* Expandable Variants Section (Section 2.3) */}
-        {item.has_variants && item.variants && item.variants.length > 0 && (
+          {/* Quick Receive Stock Button */}
           <TouchableOpacity
-            style={{ paddingVertical: 6, paddingHorizontal: 4, marginTop: 4, alignSelf: 'flex-start' }}
-            onPress={() => setExpandedProductIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
+            style={[
+              styles.historyBtn,
+              { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
+            ]}
+            onPress={() => openReceiveModal(item)}
+            accessibilityLabel={`Receive stock for ${item.name}`}
           >
-            <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primary }}>
-              {expandedProductIds[item.id] ? '▲ Hide Pack Sizes' : `▼ Inspect ${item.variants.length} Pack Sizes (Cost, Sale, Stock)`}
-            </Text>
+            <Text style={{ fontSize: 13 }}>📥</Text>
           </TouchableOpacity>
-        )}
 
-        {expandedProductIds[item.id] && item.variants && (
-          <View style={{ backgroundColor: isDark ? '#0F172A' : '#F8FAFC', borderRadius: 8, padding: 8, marginTop: 6, borderWidth: 1, borderColor: colors.border, width: '100%' }}>
-            {item.variants.map((v) => {
-              const vOutOfStock = parseFloat(v.stock || 0) <= 0;
-              const vLow = !vOutOfStock && parseFloat(v.stock || 0) <= (v.min_stock ?? 5);
-              return (
-                <View key={v.id} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                    <View style={{ flex: 1, paddingRight: 6 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
-                          {v.variant_name || v.name}
-                        </Text>
-                        {vOutOfStock ? (
-                          <View style={{ backgroundColor: '#FEE2E2', paddingHorizontal: 4, paddingVertical: 1, borderRadius: 4 }}>
-                            <Text style={{ fontSize: 9, fontWeight: '800', color: '#DC2626' }}>OUT OF STOCK</Text>
-                          </View>
-                        ) : vLow ? (
-                          <View style={{ backgroundColor: isDark ? '#3D1D20' : '#FEF2F2', paddingHorizontal: 4, paddingVertical: 1, borderRadius: 4 }}>
-                            <Text style={{ fontSize: 9, fontWeight: '800', color: colors.danger }}>LOW</Text>
-                          </View>
-                        ) : null}
-                      </View>
-                      <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>
-                        SKU: {v.sku} • Cost {formatMoney(v.cost_price)} • Sale {formatMoney(v.sale_price)}
-                      </Text>
-                      {v.description ? (
-                        <Text style={{ fontSize: 10, fontStyle: 'italic', color: colors.textMuted, marginTop: 1 }}>
-                          {v.description}
-                        </Text>
-                      ) : null}
-                    </View>
-
-                    <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                      <Text style={{ fontSize: 13, fontWeight: '800', color: vOutOfStock ? '#DC2626' : colors.text }}>
-                        {v.stock} {v.unit}
-                      </Text>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                        {/* Quick Receive Stock */}
-                        <TouchableOpacity
-                          style={[styles.historyBtn, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', width: 28, height: 28 }]}
-                          onPress={() => openReceiveModal(v)}
-                          accessibilityLabel={`Receive stock for ${v.variant_name}`}
-                        >
-                          <Text style={{ fontSize: 11 }}>📥</Text>
-                        </TouchableOpacity>
-
-                        {/* Movements history */}
-                        <TouchableOpacity
-                          style={[styles.historyBtn, { backgroundColor: colors.surfaceMuted, borderColor: colors.border, width: 28, height: 28 }]}
-                          onPress={() => openMovementsModal(v)}
-                          accessibilityLabel={`View movement history for ${v.variant_name}`}
-                        >
-                          <Text style={{ fontSize: 11 }}>📜</Text>
-                        </TouchableOpacity>
-
-                        {/* Stepper Stock Adjustment */}
-                        <View style={[styles.stepper, { backgroundColor: colors.surface, borderColor: colors.border, height: 28 }]}>
-                          <Pressable
-                            style={[styles.stepBtn, { width: 24, height: 26 }]}
-                            onPress={() => handleStockChange(v, -1)}
-                            disabled={isAdjustingProductId === v.id}
-                          >
-                            <Text style={[styles.stepBtnText, { color: colors.primary, fontSize: 14 }]}>−</Text>
-                          </Pressable>
-                          <Text style={[styles.stepQty, { color: colors.text, minWidth: 20, fontSize: 12 }]}>{v.stock}</Text>
-                          <Pressable
-                            style={[styles.stepBtn, { width: 24, height: 26 }]}
-                            onPress={() => handleStockChange(v, 1)}
-                            disabled={isAdjustingProductId === v.id}
-                          >
-                            <Text style={[styles.stepBtnText, { color: colors.primary, fontSize: 14 }]}>+</Text>
-                          </Pressable>
-                        </View>
-                      </View>
-                    </View>
-                  </View>
-                </View>
-              );
-            })}
+          {/* Stepper Stock Adjustment */}
+          <View style={[styles.stepper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Pressable
+              style={styles.stepBtn}
+              onPress={() => handleStockChange(item, -1)}
+              disabled={isAdjustingProductId === item.id}
+            >
+              <Text style={[styles.stepBtnText, { color: colors.primary }]}>−</Text>
+            </Pressable>
+            <Text style={[styles.stepQty, { color: colors.text }]}>{item.stock}</Text>
+            <Pressable
+              style={styles.stepBtn}
+              onPress={() => handleStockChange(item, 1)}
+              disabled={isAdjustingProductId === item.id}
+            >
+              <Text style={[styles.stepBtnText, { color: colors.primary }]}>+</Text>
+            </Pressable>
           </View>
-        )}
+        </View>
       </View>
     );
   };
@@ -1142,47 +1186,50 @@ export default function InventoryScreen() {
             )
           }
           ListFooterComponent={
-            totalPages > 1 ? (
-              <View style={styles.paginationRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.pageBtn,
-                    { borderColor: colors.border, backgroundColor: colors.surfaceSubtle },
-                    currentPage <= 1 && { opacity: 0.4 },
-                  ]}
-                  disabled={currentPage <= 1}
-                  onPress={() => {
-                    const prev = Math.max(1, currentPage - 1);
-                    setCurrentPage(prev);
-                    fetchProducts(prev);
-                  }}
-                  accessibilityLabel="Previous Page"
-                >
-                  <Text style={[styles.pageBtnText, { color: colors.text }]}>‹ Previous</Text>
-                </TouchableOpacity>
+            <View>
+              {totalPages > 1 && (
+                <View style={styles.paginationRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.pageBtn,
+                      { borderColor: colors.border, backgroundColor: colors.surfaceSubtle },
+                      currentPage <= 1 && { opacity: 0.4 },
+                    ]}
+                    disabled={currentPage <= 1}
+                    onPress={() => {
+                      const prev = Math.max(1, currentPage - 1);
+                      setCurrentPage(prev);
+                      fetchProducts(prev);
+                    }}
+                    accessibilityLabel="Previous Page"
+                  >
+                    <Text style={[styles.pageBtnText, { color: colors.text }]}>‹ Previous</Text>
+                  </TouchableOpacity>
 
-                <Text style={[styles.pageIndicatorText, { color: colors.textSecondary }]}>
-                  Page {currentPage} of {totalPages} ({totalProducts} items)
-                </Text>
+                  <Text style={[styles.pageIndicatorText, { color: colors.textSecondary }]}>
+                    Page {currentPage} of {totalPages} ({totalProducts} items)
+                  </Text>
 
-                <TouchableOpacity
-                  style={[
-                    styles.pageBtn,
-                    { borderColor: colors.border, backgroundColor: colors.surfaceSubtle },
-                    currentPage >= totalPages && { opacity: 0.4 },
-                  ]}
-                  disabled={currentPage >= totalPages}
-                  onPress={() => {
-                    const next = Math.min(totalPages, currentPage + 1);
-                    setCurrentPage(next);
-                    fetchProducts(next);
-                  }}
-                  accessibilityLabel="Next Page"
-                >
-                  <Text style={[styles.pageBtnText, { color: colors.text }]}>Next ›</Text>
-                </TouchableOpacity>
-              </View>
-            ) : null
+                  <TouchableOpacity
+                    style={[
+                      styles.pageBtn,
+                      { borderColor: colors.border, backgroundColor: colors.surfaceSubtle },
+                      currentPage >= totalPages && { opacity: 0.4 },
+                    ]}
+                    disabled={currentPage >= totalPages}
+                    onPress={() => {
+                      const next = Math.min(totalPages, currentPage + 1);
+                      setCurrentPage(next);
+                      fetchProducts(next);
+                    }}
+                    accessibilityLabel="Next Page"
+                  >
+                    <Text style={[styles.pageBtnText, { color: colors.text }]}>Next ›</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+              <BitnekaFooter variant="onLight" style={{ marginVertical: 20 }} />
+            </View>
           }
         />
       )}
@@ -2334,6 +2381,69 @@ const styles = StyleSheet.create({
   },
   addBtnText: { fontSize: 14, fontWeight: '700' },
   listContent: { paddingBottom: 40 },
+  itemCard: {
+    marginHorizontal: 16,
+    marginBottom: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  standardProductRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 12,
+  },
+  variantHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 12,
+  },
+  variantHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    flexShrink: 1,
+    marginRight: 8,
+  },
+  variantHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  expandChevronBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emeraldPill: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  emeraldPillText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#047857',
+  },
+  variantListContainer: {
+    borderTopWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  variantSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+  },
   itemRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

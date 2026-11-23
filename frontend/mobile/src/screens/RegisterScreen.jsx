@@ -16,7 +16,7 @@ import {
 import Toast from 'react-native-toast-message';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { productService, checkoutService, categoryService, formatMoney, api } from '../services/api';
+import { productService, checkoutService, categoryService, cashSessionService, formatMoney, api } from '../services/api';
 import { mapApiError } from '../services/apiError';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
@@ -28,7 +28,7 @@ import CustomItemModal from '../components/CustomItemModal';
 import EditPricesModal from '../components/EditPricesModal';
 import { SyncStatusBar } from '../components/SyncStatusBar';
 import { CashDrawerModal } from '../components/CashDrawerModal';
-import AnnouncementBar from '../components/AnnouncementBar';
+import AnnouncementMarquee from '../components/AnnouncementMarquee';
 import VariantSelectionModal from '../components/VariantSelectionModal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import CategoryFilterBar from '../components/CategoryFilterBar';
@@ -82,6 +82,7 @@ export default function RegisterScreen({ navigation }) {
   const [showEditModal, setShowEditModal] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [showCashDrawerModal, setShowCashDrawerModal] = useState(false);
+  const [activeCashSession, setActiveCashSession] = useState(null);
   const [variantModalProduct, setVariantModalProduct] = useState(null);
   const [cashReceived, setCashReceived] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -89,6 +90,19 @@ export default function RegisterScreen({ navigation }) {
   // Completed sale confirmation modal
   const [completedSale, setCompletedSale] = useState(null);
   const [archivedItemConflict, setArchivedItemConflict] = useState(null);
+
+  const fetchActiveCashSession = useCallback(async () => {
+    try {
+      const session = await cashSessionService.getCurrentSession();
+      setActiveCashSession(session);
+    } catch {
+      // quiet fallback in background
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchActiveCashSession();
+  }, [fetchActiveCashSession]);
 
   // Restore persistent cart on mount
   useEffect(() => {
@@ -363,6 +377,7 @@ export default function RegisterScreen({ navigation }) {
         items_count: totalItems,
         cash_received: Number(receivedNum).toFixed(2),
         change_due: Number(changeDue).toFixed(2),
+        cash_session_id: activeCashSession?.id || null,
       };
 
       let result;
@@ -411,8 +426,9 @@ export default function RegisterScreen({ navigation }) {
       setCashReceived('');
       // Reset key so next sale generates a fresh one
       setIdempotencyKey(null);
-      // Refresh inventory stock levels
+      // Refresh inventory stock levels and active cash drawer totals
       loadProducts();
+      fetchActiveCashSession();
     } catch (e) {
       if (e?.response?.status === 401 || e?.status === 401) {
         setSessionExpired(true);
@@ -697,7 +713,7 @@ export default function RegisterScreen({ navigation }) {
       {/* Official Top App Header */}
       <AppHeader subtitle="REGISTER 01" />
       <SyncStatusBar />
-      <AnnouncementBar message="Raftaar Flow POS · PKR" />
+      <AnnouncementMarquee />
 
       {/* Screen Title & Search Section */}
       <View style={[styles.topSection, { backgroundColor: colors.background }]}>
@@ -979,6 +995,12 @@ export default function RegisterScreen({ navigation }) {
                     PKR {Math.max(0, (parseFloat(cashReceived) || totalPrice) - totalPrice).toFixed(2)}
                   </Text>
                 </View>
+
+                <View style={styles.receiptDashedLine} />
+
+                <Text style={styles.receiptFooterText}>WWW.BITNEKA.COM</Text>
+                <Text style={styles.receiptSubFooterText}>Product by Bitneka Technologies</Text>
+                <Text style={styles.receiptSubFooterText}>Cell: +923330200750</Text>
               </View>
 
               {/* Back to Cart Action */}
@@ -1168,6 +1190,7 @@ export default function RegisterScreen({ navigation }) {
       <CashDrawerModal
         visible={showCashDrawerModal}
         onClose={() => setShowCashDrawerModal(false)}
+        onSessionUpdated={(session) => setActiveCashSession(session)}
       />
 
       {/* Variant Selection Modal */}
@@ -1229,7 +1252,7 @@ export default function RegisterScreen({ navigation }) {
           onRetry={() => {
             const keyToRetry = checkoutTimeout.activeKey;
             setCheckoutTimeout(null);
-            handleCheckout(keyToRetry);
+            executeCheckout();
           }}
           onCancel={() => setCheckoutTimeout(null)}
         />
@@ -1494,6 +1517,22 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#1E293B',
   },
+  receiptFooterText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#0F172A',
+    textAlign: 'center',
+    marginTop: 4,
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+  },
+  receiptSubFooterText: {
+    fontSize: 8,
+    fontWeight: '600',
+    color: '#64748B',
+    textAlign: 'center',
+    marginTop: 2,
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+  },
   backToCartRow: { marginVertical: 10 },
   backToCartText: { fontSize: 13, fontWeight: '700' },
   readySection: { marginBottom: 12 },
@@ -1540,17 +1579,17 @@ const styles = StyleSheet.create({
   printBtnContent: { flexDirection: 'row', alignItems: 'center' },
   printBtnText: { fontSize: 16, fontWeight: '800' },
   cashDrawerHeaderBtn: {
-    backgroundColor: '#EEF2FF',
+    backgroundColor: '#ECFDF5',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
+    borderColor: '#A7F3D0',
   },
   cashDrawerHeaderBtnText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#4338CA',
+    color: '#047857',
   },
   cashCalcBox: {
     borderRadius: 14,

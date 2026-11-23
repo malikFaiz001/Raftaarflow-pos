@@ -11,10 +11,23 @@ if (typeof __DEV__ !== 'undefined' && !__DEV__) {
 import { NavigationContainer, DefaultTheme, DarkTheme, Theme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { Text, StyleSheet, View, ActivityIndicator, Animated, StatusBar, Platform, Image } from 'react-native';
+import {
+  Text,
+  StyleSheet,
+  View,
+  ActivityIndicator,
+  Animated,
+  StatusBar,
+  Platform,
+  Image,
+  Easing,
+} from 'react-native';
 const RAFTAR_LOGO = require('./assets/raftar-flow-logo.png');
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
+
+import BrandBottomWave from './src/components/BrandBottomWave';
+import BitnekaFooter from './src/components/BitnekaFooter';
 
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
@@ -90,19 +103,20 @@ function MainTabs() {
 }
 
 function LaunchSplashScreen() {
-  const scaleAnim = useRef(new Animated.Value(0.88)).current;
+  const insets = useSafeAreaInsets();
+  const scaleAnim = useRef(new Animated.Value(0.94)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
-  const { colors, resolvedMode } = useTheme();
+  const waveTranslateY = useRef(new Animated.Value(40)).current;
 
   useEffect(() => {
     if (Platform.OS === 'android') {
-      (StatusBar as any).setBackgroundColor?.(colors.background, true);
+      (StatusBar as any).setBackgroundColor?.('#FFFFFF', true);
     }
     Animated.parallel([
-      Animated.spring(scaleAnim, {
+      Animated.timing(scaleAnim, {
         toValue: 1,
-        friction: 6,
-        tension: 40,
+        duration: 450,
+        easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(opacityAnim, {
@@ -110,21 +124,45 @@ function LaunchSplashScreen() {
         duration: 450,
         useNativeDriver: true,
       }),
+      Animated.timing(waveTranslateY, {
+        toValue: 0,
+        duration: 550,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
     ]).start();
-  }, [scaleAnim, opacityAnim, colors.background]);
+  }, [scaleAnim, opacityAnim, waveTranslateY]);
 
   return (
-    <View style={[styles.splashContainer, { backgroundColor: colors.background }]}>
-      <StatusBar barStyle={resolvedMode === 'dark' ? 'light-content' : 'dark-content'} />
-      <Animated.View style={{ opacity: opacityAnim, transform: [{ scale: scaleAnim }], alignItems: 'center', zIndex: 1 }}>
+    <View style={styles.splashContainer}>
+      <StatusBar barStyle="dark-content" />
+
+      {/* Optical center: Logo + Spinner shifted upward */}
+      <Animated.View
+        style={[
+          styles.splashContent,
+          {
+            opacity: opacityAnim,
+            transform: [{ translateY: -45 }, { scale: scaleAnim }],
+          },
+        ]}
+      >
         <Image
           source={RAFTAR_LOGO}
-          style={{ width: 250, height: 100 }}
+          style={styles.splashLogo}
           resizeMode="contain"
           accessibilityLabel="Raftar Flow"
         />
-        <ActivityIndicator style={{ marginTop: 28 }} size="large" color={colors.primary} />
+        <ActivityIndicator style={styles.splashSpinner} size="large" color="#10A37F" />
       </Animated.View>
+
+      {/* Two-Tone Sweeping Wave Footer Container (Brochure Design) */}
+      <BrandBottomWave animatedTranslateY={waveTranslateY}>
+        <Text style={styles.footerTagline}>FAST  •  SAFE  •  RELIABLE</Text>
+        <View style={{ marginTop: 6 }}>
+          <BitnekaFooter variant="onDark" />
+        </View>
+      </BrandBottomWave>
     </View>
   );
 }
@@ -199,8 +237,27 @@ const styles = StyleSheet.create({
   },
   splashContainer: {
     flex: 1,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
+  },
+  splashContent: {
+    alignItems: 'center',
+    zIndex: 1,
+  },
+  splashLogo: {
+    width: 250,
+    height: 100,
+  },
+  splashSpinner: {
+    marginTop: 28,
+  },
+  footerTagline: {
+    color: 'rgba(255, 255, 255, 0.75)',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+    textAlign: 'center',
+    textTransform: 'uppercase',
   },
 });

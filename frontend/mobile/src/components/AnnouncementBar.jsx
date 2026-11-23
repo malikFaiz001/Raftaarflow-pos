@@ -4,8 +4,8 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 
 export default function AnnouncementBar({
-  message = 'Raftaar Flow POS · PKR',
-  icon = '⚡',
+  message = 'Raftar Flow POS · PKR',
+  icon = '',
   dismissible = true,
   onPress,
 }) {
@@ -24,7 +24,7 @@ export default function AnnouncementBar({
         style={styles.content}
         disabled={!onPress}
       >
-        <Text style={styles.icon}>{icon}</Text>
+        {!!icon && <Text style={styles.icon}>{icon}</Text>}
         <Text
           numberOfLines={1}
           ellipsizeMode="tail"

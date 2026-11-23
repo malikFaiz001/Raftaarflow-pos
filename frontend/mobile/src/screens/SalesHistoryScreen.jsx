@@ -22,6 +22,7 @@ import { useTheme } from '../theme/ThemeContext';
 import AppHeader from '../components/AppHeader';
 import { SyncStatusBar } from '../components/SyncStatusBar';
 import { ReturnModal } from '../components/ReturnModal';
+import BitnekaFooter from '../components/BitnekaFooter';
 import {
   EmptyState,
   NoResultsState,
@@ -285,7 +286,10 @@ export default function SalesHistoryScreen() {
             onEndReached={onLoadMore}
             onEndReachedThreshold={0.3}
             ListFooterComponent={
-              loadingMore ? <ActivityIndicator style={{ marginVertical: 16 }} color={colors.primary} /> : null
+              <View style={{ paddingVertical: 12 }}>
+                {loadingMore ? <ActivityIndicator style={{ marginVertical: 16 }} color={colors.primary} /> : null}
+                <BitnekaFooter variant="onLight" style={{ marginVertical: 12 }} />
+              </View>
             }
           />
         )}
