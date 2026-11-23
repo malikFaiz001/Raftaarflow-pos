@@ -61,3 +61,11 @@ class RateLimitException(AppException):
     def __init__(self, message: str = "Too many requests. Please try again later.", retry_after_seconds: int = 60) -> None:
         super().__init__(message=message, status_code=429, detail={"message": message, "retry_after_seconds": retry_after_seconds})
         self.retry_after_seconds = retry_after_seconds
+
+
+class DatabasePoolExhaustedException(AppException):
+    """Raised when the database connection pool is exhausted and a request times out waiting for a connection."""
+
+    def __init__(self, message: str = "Database connection pool exhausted. Server is temporarily busy. Please retry.", retry_after_seconds: int = 2) -> None:
+        super().__init__(message=message, status_code=503, detail={"message": message, "code": "DATABASE_POOL_EXHAUSTED"})
+        self.retry_after_seconds = retry_after_seconds

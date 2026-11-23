@@ -5,6 +5,7 @@ from typing import AsyncGenerator
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import TimeoutError as SATimeoutError
 
 from app.core.config import settings
 from app.core.database import close_database_engine
@@ -62,10 +63,23 @@ async def app_exception_handler(request: Request, exc: AppException) -> JSONResp
         headers["WWW-Authenticate"] = "Bearer"
     if exc.status_code == 429 and hasattr(exc, "retry_after_seconds"):
         headers["Retry-After"] = str(exc.retry_after_seconds)
+    if exc.status_code == 503 and hasattr(exc, "retry_after_seconds"):
+        headers["Retry-After"] = str(exc.retry_after_seconds)
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": exc.detail},
         headers=headers if headers else None,
+    )
+
+
+# Exception handler for SQLAlchemy database connection pool saturation/timeout
+@app.exception_handler(SATimeoutError)
+async def sa_timeout_handler(request: Request, exc: SATimeoutError) -> JSONResponse:
+    logger.error("Database connection pool timeout on %s: %s", request.url.path, str(exc))
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Database connection pool exhausted. Server is temporarily busy. Please retry."},
+        headers={"Retry-After": "2"},
     )
 
 

@@ -48,9 +48,16 @@ class Settings(BaseSettings):
         "postgresql+asyncpg://lumapos_app:CHANGE_IN_PRODUCTION_APP_SECRET@127.0.0.1:5433/lumapos"
     )
     database_admin_url: Optional[str] = None
+    # Connection pool configuration (tuned for 4 Uvicorn workers on single VPS)
+    # Arithmetic:
+    # 4 Uvicorn worker processes * (pool_size=5 + max_overflow=10) = 4 * 15 = 60 max connections.
+    # PostgreSQL standard max_connections is 100.
+    # 100 max - 60 app peak - 3 superuser_reserved = 37 connection headroom for Alembic/CLI/cron.
+    # database_pool_timeout is set to 5.0s (below mobile client 10.0s HTTP timeout) to fail fast
+    # with HTTP 503 before mobile client abandons connection.
     database_pool_size: int = 5
     database_max_overflow: int = 10
-    database_pool_timeout: float = 30.0
+    database_pool_timeout: float = 5.0
     database_pool_recycle: int = 1800
     database_echo: bool = False
 
