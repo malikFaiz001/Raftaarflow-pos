@@ -18,6 +18,14 @@
 | **PROP-06** | Scheduled Background Cleanup Worker | Backend Infrastructure | Low | 1.5 engineer-days | **Recommended before Multi-Tenant Scaling** |
 | **PROP-07** | Self-Service OTP Password Reset (SMS/Email) | Backend Security | Medium | 3 engineer-days | **Defer until SMS Gateway Selected** |
 | **PROP-08** | Advanced Analytical Reports (Heatmap & Margins) | Backend / Mobile Reporting | Low | 3 engineer-days | **Defer to Phase 3** |
+| **PROP-09** | Native Asyncio / Systemd Background Task Runner | Backend Architecture | Low | 1.5 engineer-days | **Recommended before 50 Shops** |
+| **PROP-10** | Nginx Connection & Burst Rate-Limiting Tuning | Infrastructure / Security | Low | 0.5 engineer-days | **Recommended before Pilot Launch** |
+| **PROP-11** | Continuous WAL Archiving & PITR with Rclone | Database Operations | Medium | 1.5 engineer-days | **Recommended before Pilot Launch** |
+| **PROP-12** | Explicit Startup Migration Guard & Health Assertion | Backend Reliability | Low | 1 engineer-day | **Recommended before Pilot Launch** |
+| **PROP-13** | Cash Drawer Movement Idempotency Key Enforcement | Backend Financial Integrity | Low | 1 engineer-day | **Recommended before Pilot Launch** |
+| **PROP-14** | Minimum Mobile App Version Enforcement Protocol | API Contract & Mobile | Low | 1 engineer-day | **Recommended before Pilot Launch** |
+| **PROP-15** | Mobile Diagnostic Ring Buffer & Log Export | Mobile Observability | Low | 1.5 engineer-days | **Recommended for Pilot Support** |
+| **PROP-16** | Automated Retention Pruning for Tokens & Audit Logs | Database Operations | Low | 1 engineer-day | **Recommended after Pilot (30 days)** |
 
 ---
 
@@ -166,3 +174,145 @@
 - **Implementation Effort:** 3 engineer-days.
 - **Dependencies / Settings:** None.
 - **One-Line Recommendation:** Defer to Phase 3 once operational pilot transaction data has accumulated.
+
+---
+
+### Proposal PROP-09: Native Asyncio / Systemd Background Task Runner
+
+- **Short Title:** Native Background Task Runner (Asyncio Loop / Systemd Timers vs. Celery/Redis).
+- **What will be inserted:**
+  - **Backend Files:** `app/core/tasks.py` (lightweight in-process async worker or systemd timer runner invoking CLI commands).
+  - **Systemd Units:** `/etc/systemd/system/lumapos-cleanup.timer` and `.service`.
+  - **Dependencies:** None (uses built-in Python standard library and systemd).
+- **User Impact / Operator Impact:** System automatically cleans expired login tokens, old login attempts, and executes automated daily backups without requiring manual administrator intervention or a 300MB Celery/Redis cluster.
+- **Evidence of Need:** Tokens in `revoked_tokens` and records in `login_attempts` currently accumulate indefinitely. Celery/RabbitMQ is severe over-engineering for 50 shops.
+- **Risks & Mitigations:**
+  - *Risk:* Background task crashes or starves request loop if run inside Uvicorn.
+  - *Mitigation:* Decouple background maintenance into independent systemd timers that execute CLI commands (`python -m app.cli cleanup-expired`).
+- **Implementation Effort:** 1.5 engineer-days.
+- **Dependencies / Settings:** Systemd service definition.
+- **One-Line Recommendation:** Strongly recommended before scaling to 50 shops.
+
+---
+
+### Proposal PROP-10: Nginx Connection & Burst Rate-Limiting Tuning for Multi-Tenant POS
+
+- **Short Title:** Nginx Multi-Zone Rate Limiting and Burst Buffers for Flaky Cellular POS.
+- **What will be inserted:**
+  - **Nginx Config:** `/etc/nginx/sites-available/theluma.tweenova.online`.
+  - **Directives:** Dual-zone limits: `limit_req_zone $binary_remote_addr zone=api_general:10m rate=30r/s;`, `limit_req_zone $binary_remote_addr zone=auth_strict:10m rate=5r/s;`, `limit_req zone=api_general burst=50 nodelay;`.
+  - **Timeout Tuning:** `proxy_read_timeout 15s;`, `proxy_connect_timeout 5s;`.
+- **User Impact:** Protects backend against denial of service and rogue client loops while accommodating bursty cellular POS traffic (e.g. rapid barcode scanning of 20 items in 10 seconds without dropping packets).
+- **Evidence of Need:** Current Nginx configuration has single global limit which can reject rapid grocery item lookups during rush hours.
+- **Risks & Mitigations:**
+  - *Risk:* Legitimate cashier burst traffic dropped with HTTP 503/429.
+  - *Mitigation:* `burst=50 nodelay` permits momentary grocery scan bursts while throttling sustained flood attacks.
+- **Implementation Effort:** 0.5 engineer-days.
+- **Dependencies / Settings:** Nginx reload.
+- **One-Line Recommendation:** Recommended before pilot launch.
+
+---
+
+### Proposal PROP-11: Continuous WAL Archiving & Point-in-Time Recovery (PITR) with Rclone
+
+- **Short Title:** PostgreSQL Continuous WAL Archiving and Point-in-Time Recovery with Rclone to Cloud Object Storage.
+- **What will be inserted:**
+  - **Database Config:** `postgresql.conf`: `wal_level = replica`, `archive_mode = on`, `archive_command = 'test ! -f /var/lib/postgresql/wal_archive/%f && cp %p /var/lib/postgresql/wal_archive/%f'`.
+  - **Sync Script:** `/usr/local/bin/wal-sync-s3.sh` running via systemd timer to sync WAL segments to Cloudflare R2 / AWS S3 using `rclone`.
+  - **Disaster Recovery Runbook:** Step-by-step point-in-time recovery guide.
+- **User Impact:** Reduces potential data loss (RPO) from 24 hours (daily dump) to less than 60 seconds in the event of catastrophic VPS hardware failure.
+- **Evidence of Need:** Daily pg_dump leaves up to 24 hours of sales transactions vulnerable if the VPS disk corrupts or provider terminates instance.
+- **Risks & Mitigations:**
+  - *Risk:* WAL archive fills disk if sync script fails.
+  - *Mitigation:* Health check script monitoring WAL directory size and alerting if un-synced segments exceed 1 GB.
+- **Implementation Effort:** 1.5 engineer-days.
+- **Dependencies / Settings:** Rclone binary, external object storage bucket (e.g., Cloudflare R2 / AWS S3, ~$1/month).
+- **One-Line Recommendation:** Recommended before pilot launch to guarantee zero lost financial transactions.
+
+---
+
+### Proposal PROP-12: Explicit Startup Migration Guard & Schema Health Assertion
+
+- **Short Title:** Backend Pre-Flight Migration Verification Guard on Application Startup.
+- **What will be inserted:**
+  - **Backend Files:** `app/core/startup.py` integrated into FastAPI lifespan in `app/main.py`.
+  - **Logic:** Queries `alembic_version` table on startup and compares against Alembic repository `head`. If database is unmigrated, application logs fatal error and refuses to start, or `/ready` endpoint reports `status: degraded, reason: database_migration_pending`.
+- **User Impact:** Prevents cashiers from experiencing cryptic 500 Internal Server Errors on login or checkout when new code is deployed before migrations are applied.
+- **Evidence of Need:** Historical incident where deployment introduced code expecting a new table before migration ran, leading to 500 errors on cashier authentication.
+- **Risks & Mitigations:**
+  - *Risk:* Startup crashes if Alembic metadata cannot be inspected.
+  - *Mitigation:* Non-blocking check with fallback warning in local development, strict assertion in production.
+- **Implementation Effort:** 1 engineer-day.
+- **Dependencies / Settings:** None.
+- **One-Line Recommendation:** Recommended before pilot launch.
+
+---
+
+### Proposal PROP-13: Cash Drawer Movement Idempotency Key Enforcement
+
+- **Short Title:** Idempotency Key Support for Cash Drawer Movements (`/cash-sessions/{id}/movements`).
+- **What will be inserted:**
+  - **Database Migration:** Add `idempotency_key VARCHAR(64)` with unique constraint `uq_cash_movements_idempotency` to `cash_movements`.
+  - **Backend Schema & Service:** Update `CashMovementRequest` to accept `idempotency_key`, verify via `IdempotencyService` in `CashSessionService.record_movement`.
+  - **Mobile Client:** Pass deterministic UUIDv4 on Pay-In / Pay-Out submission in `CashDrawerModal.jsx`.
+- **User Impact:** Guarantees that network drops or double-tapping "Pay Out" or "Pay In" never records duplicate cash deductions or injections in the cashier's drawer.
+- **Evidence of Need:** AUD-01 and SC-08 established idempotency for checkout, receiving, and returns. Cash movements currently rely on optional `reference_id` without database unique constraint.
+- **Risks & Mitigations:**
+  - *Risk:* Mobile app fails to send idempotency key.
+  - *Mitigation:* Optional key during migration transition period, enforced via client upgrade.
+- **Implementation Effort:** 1 engineer-day.
+- **Dependencies / Settings:** Alembic revision.
+- **One-Line Recommendation:** Recommended before pilot launch to close remaining money-write idempotency seam.
+
+---
+
+### Proposal PROP-14: Minimum Mobile App Version Enforcement Protocol
+
+- **Short Title:** Minimum Supported Mobile App Version Header and Deprecation Enforcement.
+- **What will be inserted:**
+  - **Backend Middleware:** `app/middleware/version_guard.py` reading `X-App-Version` header on incoming requests.
+  - **Setting:** `MIN_SUPPORTED_MOBILE_VERSION = "1.0.0"` in `app/core/config.py`.
+  - **Error Response:** HTTP 426 Upgrade Required with JSON payload `{ "code": "APP_UPGRADE_REQUIRED", "min_version": "1.0.0", "download_url": "..." }`.
+  - **Mobile Handling:** Global axios interceptor in `src/services/api.js` showing an un-dismissible update modal.
+- **User Impact:** Ensures outdated mobile APKs with legacy schemas or fixed bugs cannot corrupt data or crash when connecting to newer backend releases.
+- **Evidence of Need:** In retail distribution, field tablets frequently fail to auto-update via sideloading or third-party stores.
+- **Risks & Mitigations:**
+  - *Risk:* Shop locked out if update server unreachable.
+  - *Mitigation:* Grace period warning before hard enforcement.
+- **Implementation Effort:** 1 engineer-day.
+- **Dependencies / Settings:** Backend configuration variable.
+- **One-Line Recommendation:** Recommended before pilot launch.
+
+---
+
+### Proposal PROP-15: Mobile Diagnostic Ring Buffer & Anonymized Log Export
+
+- **Short Title:** Client-Side In-Memory Diagnostic Log Buffer with Secure Support Export.
+- **What will be inserted:**
+  - **Mobile Service:** `src/services/logger.js` maintaining a 100-line circular in-memory buffer of sanitized timestamps, API status codes, and network transitions.
+  - **Mobile UI:** Hidden "Diagnostics" button in Settings/Profile screen allowing cashier to view or copy redacted log bundle for WhatsApp support.
+- **User Impact:** When a shopkeeper experiences a network glitch or printer issue, they can tap "Export Diagnostics" and send it to Bitneka WhatsApp support for instant diagnosis without exposing customer PII or tokens.
+- **Evidence of Need:** Diagnosing issues on budget Android devices across remote Pakistani cities is nearly impossible without client-side error context.
+- **Risks & Mitigations:**
+  - *Risk:* Accidentally logging JWT tokens or cashier passwords.
+  - *Mitigation:* Strict regex redaction of Authorization headers, passwords, and PII before writing to circular buffer.
+- **Implementation Effort:** 1.5 engineer-days.
+- **Dependencies / Settings:** None.
+- **One-Line Recommendation:** Highly recommended for pilot support operations.
+
+---
+
+### Proposal PROP-16: Automated Database Retention Pruning for Expired Tokens and Audit Logs
+
+- **Short Title:** Database Retention Policy and Pruning Worker for Ephemeral Tables.
+- **What will be inserted:**
+  - **Backend CLI:** `python -m app.cli prune-ephemeral-data --days-tokens 7 --days-login-attempts 30 --days-audit 90`.
+  - **Systemd Timer:** Automated daily cron execution at 03:00 PKT.
+- **User Impact / Operator Impact:** Keeps VPS PostgreSQL disk usage constant and index scans sub-millisecond by purging expired JWT blocklists and old login attempt logs.
+- **Evidence of Need:** `revoked_tokens` table grows monotonically with every cashier logout; `login_attempts` table grows with every authentication attempt.
+- **Risks & Mitigations:**
+  - *Risk:* Accidentally deleting active tokens or recent security incident logs.
+  - *Mitigation:* Strict parameterized cut-off dates (`expires_at < NOW()`); read-only dry-run flag.
+- **Implementation Effort:** 1 engineer-day.
+- **Dependencies / Settings:** Systemd timer on VPS.
+- **One-Line Recommendation:** Recommended after pilot (within first 30 days of multi-shop operation).
