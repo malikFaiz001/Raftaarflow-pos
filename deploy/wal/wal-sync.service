@@ -1,0 +1,10 @@
+[Unit]
+Description=Raftaar Flow POS Continuous WAL Archiving Sync
+After=network.target
+
+[Service]
+Type=oneshot
+User=postgres
+ExecStart=/usr/local/bin/wal-sync-s3.sh
+StandardOutput=journal
+StandardError=journal
