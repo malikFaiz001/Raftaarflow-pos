@@ -235,3 +235,81 @@ async def test_idempotency_key_exceeding_64_chars_rejected():
         }
         res = await client.post("/api/v1/checkout", headers=headers, json=payload)
         assert res.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_simultaneous_concurrent_checkout_with_same_idempotency_key():
+    """Verify that multiple simultaneous checkout requests firing in parallel with the same
+    idempotency_key (e.g. rapid double-tap or concurrent network retries) are serialized by
+    advisory locking: exactly ONE sale is created, and stock is deducted exactly once.
+    """
+    import asyncio
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token = await _get_auth_token(client)
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # 1. Create category and product with 10 units stock
+        c_res = await client.post(
+            "/api/v1/categories",
+            headers=headers,
+            json={"name": f"Concurrent Idem Cat {uuid.uuid4().hex[:6]}"},
+        )
+        cat_id = c_res.json()["id"]
+
+        p_res = await client.post(
+            "/api/v1/products",
+            headers=headers,
+            json={
+                "name": f"Concurrent Idem Prod {uuid.uuid4().hex[:6]}",
+                "category_id": cat_id,
+                "sku": f"SKU-IDEM-{uuid.uuid4().hex[:6].upper()}",
+                "sale_price": "100.00",
+                "cost_price": "50.00",
+                "stock": 10,
+            },
+        )
+        prod_id = p_res.json()["id"]
+
+        # 2. Prepare checkout payload for 2 units
+        idemp_key = str(uuid.uuid4())
+        payload = {
+            "idempotency_key": idemp_key,
+            "payment_method": "cash",
+            "items": [
+                {
+                    "product_id": prod_id,
+                    "item_name": "Concurrent Prod",
+                    "quantity": 2,
+                    "unit_sale_price": "100.00",
+                }
+            ],
+        }
+
+        # 3. Fire 5 simultaneous requests concurrently with the exact same idempotency_key
+        responses = await asyncio.gather(
+            *[client.post("/api/v1/checkout", headers=headers, json=payload) for _ in range(5)]
+        )
+
+        # 4. Assert responses: all 5 must succeed (either 201 Created or 200/201 Idempotent Replay)
+        status_codes = [r.status_code for r in responses]
+        assert all(code in (200, 201) for code in status_codes), f"Unexpected status codes: {status_codes}"
+
+        sale_ids = [r.json()["id"] for r in responses]
+        # Every response must return the EXACT SAME sale ID
+        assert len(set(sale_ids)) == 1, f"Expected identical sale ID across concurrent calls, got {sale_ids}"
+
+        # 5. Verify database integrity: stock must be deducted exactly once (10 - 2 = 8, NOT 0 or negative)
+        prod_check = await client.get(f"/api/v1/products/{prod_id}", headers=headers)
+        assert Decimal(str(prod_check.json()["stock"])) == Decimal("8.000")
+
+        # 6. Verify database only has 1 sale record with this idempotency key
+        engine = create_async_engine(settings.database_admin_url, isolation_level="AUTOCOMMIT")
+        async with engine.connect() as conn:
+            sale_count = await conn.scalar(
+                text("SELECT count(*) FROM sales WHERE idempotency_key = :k"),
+                {"k": idemp_key},
+            )
+            assert sale_count == 1
+        await engine.dispose()
+

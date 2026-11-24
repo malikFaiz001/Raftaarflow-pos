@@ -86,6 +86,17 @@ export const syncWorker = {
             break;
           }
 
+          // If 503 Service Unavailable or 429 Too Many Requests, respect Retry-After header and back off
+          if (status === 503 || status === 429) {
+            const retryAfter = parseInt(err?.response?.headers?.['retry-after'] || '5', 10);
+            await offlineDb.updateMetadata({
+              isOnline: true,
+              lastError: `Server busy (HTTP ${status}). Retrying in ${retryAfter}s`,
+              retryAfterSeconds: retryAfter,
+            });
+            break; // Pause outbox queue; do not mark as failed
+          }
+
           // If 409 Conflict, check if it was already processed (replay)
           if (status === 409) {
             console.warn(`[syncWorker] Item ${item.queue_id} conflict:`, detail);
