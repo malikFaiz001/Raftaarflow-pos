@@ -3,13 +3,14 @@ import axios from 'axios';
 import { Platform, NativeModules, Share } from 'react-native';
 import { storage } from './storage';
 import { API_V1_URL } from '../config/apiConfig';
+import { APP_VERSION } from '../config/appVersion';
 import { mapApiError } from './apiError';
 
 export const api = axios.create({
   baseURL: API_V1_URL,
   headers: {
     'Content-Type': 'application/json',
-    'X-App-Version': '0.2.0',
+    'X-App-Version': APP_VERSION,
   },
   timeout: 10000,
 });

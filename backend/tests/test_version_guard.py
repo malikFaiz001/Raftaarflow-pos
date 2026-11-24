@@ -50,3 +50,17 @@ async def test_version_guard_exempts_health_probes():
         res_v1 = await client.get("/api/v1/health", headers={"X-App-Version": "0.0.1"})
         assert res_v1.status_code == 200
         assert res_v1.json() == {"status": "healthy"}
+
+
+async def test_version_guard_permits_missing_version_header_for_legacy_clients():
+    """Verify that legacy clients or CLI scripts omitting X-App-Version are permitted (PROP-14)."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # Request with no X-App-Version header
+        res = await client.post(
+            "/api/v1/auth/login",
+            json={"username": "legacy_client_probe", "password": "wrongpassword"},
+        )
+        # Should reach auth handler (401 invalid credentials, not 426 upgrade required)
+        assert res.status_code == 401
+
