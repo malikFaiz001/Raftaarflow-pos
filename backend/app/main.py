@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.core.database import close_database_engine
 from app.core.logging import logger, setup_logging
 from app.core.exceptions import AppException
+from app.middleware.version_guard import VersionGuardMiddleware
 from app.api.v1.router import api_router
 from app.api.v1.endpoints.health import check_database_readiness
 from app.schemas.common import HealthResponse, ReadinessResponse
@@ -52,6 +53,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(VersionGuardMiddleware)
 
 
 # Exception handler for domain/application exceptions

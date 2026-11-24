@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     allowed_origins: Union[List[str], str] = ["*"]
     log_level: str = "INFO"
 
+    # Minimum Supported Mobile App Version (PROP-14)
+    min_supported_mobile_version: str = "0.2.0"
+
     # Database Configuration (PostgreSQL 18 via asyncpg)
     database_url: str = (
         "postgresql+asyncpg://lumapos_app:CHANGE_IN_PRODUCTION_APP_SECRET@127.0.0.1:5433/lumapos"

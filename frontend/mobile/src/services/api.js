@@ -7,7 +7,10 @@ import { mapApiError } from './apiError';
 
 export const api = axios.create({
   baseURL: API_V1_URL,
-  headers: { 'Content-Type': 'application/json' },
+  headers: {
+    'Content-Type': 'application/json',
+    'X-App-Version': '0.2.0',
+  },
   timeout: 10000,
 });
 
