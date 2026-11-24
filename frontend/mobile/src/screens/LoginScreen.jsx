@@ -80,7 +80,7 @@ export default function LoginScreen() {
     } catch (err) {
       const { userMessage, status, retryAfterSeconds } = mapApiError(err);
       if (status === 429 || (retryAfterSeconds && retryAfterSeconds > 0)) {
-        setLockoutSeconds(retryAfterSeconds || 60);
+        setLockoutSeconds(retryAfterSeconds || 900);
       }
       setErrorMessage(userMessage);
     } finally {

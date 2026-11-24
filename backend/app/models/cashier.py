@@ -48,8 +48,8 @@ class Cashier(Base):
     role: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        default="cashier",
-        server_default=text("'cashier'"),
+        default="owner",
+        server_default=text("'owner'"),
     )
     password_hash: Mapped[str] = mapped_column(
         String(255),

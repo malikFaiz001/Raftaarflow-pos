@@ -1,4 +1,4 @@
-﻿import {
+import {
   mapApiError,
   API_USER_MESSAGES,
   extractValidationMessages,

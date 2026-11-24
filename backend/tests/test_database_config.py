@@ -109,3 +109,53 @@ def test_database_pool_valid_boundary_values() -> None:
     assert s.database_max_overflow == 0
     assert s.database_pool_timeout == 0.5
     assert s.database_pool_recycle == 60
+
+
+def test_production_startup_checks_reject_default_secrets() -> None:
+    """Verify that validate_production_invariants() rejects startup in production
+    if secrets contain default/placeholder values or are insufficiently secure.
+    """
+    # 1. Reject placeholder JWT secret
+    with pytest.raises(ValueError, match="JWT_SECRET_KEY contains placeholder"):
+        s = Settings(
+            app_env="production",
+            debug=False,
+            jwt_secret_key="CHANGE_IN_PRODUCTION_JWT_SECRET_KEY_LUMAPOS_2026",
+            database_url="postgresql+asyncpg://lumapos_app:RealPass1234@127.0.0.1:5433/lumapos",
+            allowed_origins=["https://theluma.tweenova.online"],
+        )
+        s.validate_production_invariants()
+
+    # 2. Reject short JWT secret (< 32 chars)
+    with pytest.raises(ValueError, match="JWT_SECRET_KEY must be at least 32 characters"):
+        s = Settings(
+            app_env="production",
+            debug=False,
+            jwt_secret_key="short_secret_key",
+            database_url="postgresql+asyncpg://lumapos_app:RealPass1234@127.0.0.1:5433/lumapos",
+            allowed_origins=["https://theluma.tweenova.online"],
+        )
+        s.validate_production_invariants()
+
+    # 3. Reject placeholder database password
+    with pytest.raises(ValueError, match="DATABASE_URL contains placeholder credentials"):
+        s = Settings(
+            app_env="production",
+            debug=False,
+            jwt_secret_key="a" * 64,
+            database_url="postgresql+asyncpg://lumapos_app:CHANGE_IN_PRODUCTION_APP_SECRET@127.0.0.1:5433/lumapos",
+            allowed_origins=["https://theluma.tweenova.online"],
+        )
+        s.validate_production_invariants()
+
+    # 4. Reject debug enabled in production
+    with pytest.raises(ValueError, match="DEBUG must be False in production mode"):
+        s = Settings(
+            app_env="production",
+            debug=True,
+            jwt_secret_key="a" * 64,
+            database_url="postgresql+asyncpg://lumapos_app:RealPass1234@127.0.0.1:5433/lumapos",
+            allowed_origins=["https://theluma.tweenova.online"],
+        )
+        s.validate_production_invariants()
+

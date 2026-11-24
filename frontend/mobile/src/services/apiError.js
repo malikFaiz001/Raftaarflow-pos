@@ -1,4 +1,4 @@
-﻿// src/services/apiError.js
+// src/services/apiError.js
 // Centralized mapping of API failures to cashier-safe user messages.
 //
 // User-facing messages never contain URLs, hostnames, ports, stack traces,

@@ -67,7 +67,7 @@ class Settings(BaseSettings):
     jwt_access_token_expire_minutes: int = 480  # 8 hours standard cashier shift
 
     # Rate Limiting & Login Lockout Configuration (A2)
-    lockout_duration_seconds: int = 120  # Configurable lockout duration (default 120 seconds)
+    lockout_duration_seconds: int = 900  # 15 minutes lockout on 5 consecutive failed attempts
     lockout_max_attempts: int = 5
     registration_max_per_ip: int = 5
     registration_window_seconds: int = 600

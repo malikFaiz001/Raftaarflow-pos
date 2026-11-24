@@ -18,7 +18,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # 1. Add role column to cashiers (default 'owner' so existing creators are owners)
+    # 1. Add role column to cashiers with server default 'owner'
     op.add_column(
         'cashiers',
         sa.Column(
@@ -29,17 +29,20 @@ def upgrade() -> None:
         ),
     )
 
-    # 2. Add check constraint for valid roles: 'owner', 'manager', 'cashier'
+    # 2. Explicitly ensure all existing rows from pre-migration shops are owners
+    op.execute(text("UPDATE cashiers SET role = 'owner';"))
+
+    # 3. Add check constraint for valid roles: 'owner', 'manager', 'cashier'
     op.create_check_constraint(
         'chk_cashiers_role',
         'cashiers',
         "role IN ('owner', 'manager', 'cashier')",
     )
 
-    # 3. Drop single-cashier unique constraint on shop_id to allow multiple staff per shop
+    # 4. Drop single-cashier unique constraint on shop_id to allow multiple staff per shop
     op.drop_index('uq_cashiers_shop_id', table_name='cashiers')
 
-    # 4. Create non-unique indices for fast shop and role queries
+    # 5. Create non-unique indices for fast shop and role queries
     op.create_index(
         'idx_cashiers_shop_id',
         'cashiers',
@@ -53,7 +56,7 @@ def upgrade() -> None:
         unique=False,
     )
 
-    # 5. Grant permissions to application runtime role lumapos_app
+    # 6. Grant permissions to application runtime role lumapos_app
     op.execute(text("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.cashiers TO lumapos_app;"))
 
 
