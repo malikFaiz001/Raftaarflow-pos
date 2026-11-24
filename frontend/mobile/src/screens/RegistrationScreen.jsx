@@ -20,7 +20,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { mapApiError } from '../services/apiError';
 import BrandBottomWave from '../components/BrandBottomWave';
 import BitnekaFooter from '../components/BitnekaFooter';
-import AnnouncementBar from '../components/AnnouncementBar';
+import { pickImageFromDevice, formatFileSize } from '../services/imagePickerService';
 import { InlineFieldValidation } from '../components/states';
 
 export default function RegistrationScreen() {
@@ -33,7 +33,8 @@ export default function RegistrationScreen() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [shopName, setShopName] = useState('');
-  const [logoUrl, setLogoUrl] = useState('');
+  const [selectedImage, setSelectedImage] = useState(null);
+  const [imageError, setImageError] = useState('');
 
   const [nameError, setNameError] = useState('');
   const [usernameError, setUsernameError] = useState('');
@@ -56,6 +57,23 @@ export default function RegistrationScreen() {
   const togglePasswordVisibility = () => setPasswordVisible((visible) => !visible);
   const toggleConfirmPasswordVisibility = () =>
     setConfirmPasswordVisible((visible) => !visible);
+
+  const handleSelectImage = async () => {
+    try {
+      setImageError('');
+      const result = await pickImageFromDevice();
+      if (!result.didCancel && result.uri) {
+        setSelectedImage(result);
+      }
+    } catch (err) {
+      setImageError(err.message || 'Failed to select image from device.');
+    }
+  };
+
+  const handleRemoveImage = () => {
+    setSelectedImage(null);
+    setImageError('');
+  };
 
   const validateForm = useCallback(() => {
     let isValid = true;
@@ -121,7 +139,7 @@ export default function RegistrationScreen() {
         password,
         confirmPassword,
         shopName: shopName.trim() || undefined,
-        logoUrl: logoUrl.trim() || undefined,
+        logoUrl: undefined,
       });
 
       setSuccessMessage('Account created successfully! Redirecting to sign in...');
@@ -168,11 +186,6 @@ export default function RegistrationScreen() {
               resizeMode="contain"
               accessibilityLabel="Raftar Flow"
             />
-          </View>
-
-          {/* Announcement Bar */}
-          <View style={{ marginBottom: 16 }}>
-            <AnnouncementBar message="Raftar Flow POS • Offline-first • Multi-tenant Active" />
           </View>
 
           {/* Form Card */}
@@ -326,25 +339,83 @@ export default function RegistrationScreen() {
               accessibilityLabel="Shop Name"
             />
 
-            {/* Shop Logo URL (Optional) */}
-            <Text style={[styles.label, { color: isDark ? colors.text : '#0F2942' }]}>Shop Logo URL / Image Link (Optional)</Text>
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  backgroundColor: isDark ? colors.input : '#F8FAFC',
-                  borderColor: isDark ? colors.border : '#CBD5E1',
-                  color: isDark ? colors.text : '#0F2942',
-                },
-              ]}
-              placeholder="e.g. https://example.com/logo.png"
-              placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
-              autoCapitalize="none"
-              value={logoUrl}
-              onChangeText={setLogoUrl}
-              editable={!submitting}
-              accessibilityLabel="Shop Logo"
-            />
+            {/* Shop Logo (Optional) */}
+            <Text style={[styles.label, { color: isDark ? colors.text : '#0F2942' }]}>Shop Logo (Optional)</Text>
+
+            {!selectedImage ? (
+              <TouchableOpacity
+                style={[
+                  styles.imagePickerBtn,
+                  {
+                    backgroundColor: isDark ? colors.input : '#F8FAFC',
+                    borderColor: imageError ? '#EF4444' : (isDark ? colors.border : '#CBD5E1'),
+                  },
+                ]}
+                onPress={handleSelectImage}
+                disabled={submitting}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Select Image"
+              >
+                <Text style={styles.imagePickerBtnIcon}>🖼️</Text>
+                <Text style={[styles.imagePickerBtnText, { color: isDark ? colors.text : '#0F2942' }]}>
+                  Select Image
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <View
+                style={[
+                  styles.imagePreviewCard,
+                  {
+                    backgroundColor: isDark ? colors.input : '#F8FAFC',
+                    borderColor: isDark ? colors.border : '#CBD5E1',
+                  },
+                ]}
+              >
+                <Image
+                  source={{ uri: selectedImage.uri }}
+                  style={styles.imagePreviewThumb}
+                  resizeMode="cover"
+                  accessibilityLabel="Selected Shop Logo"
+                />
+                <View style={styles.imageDetailsCol}>
+                  <Text
+                    style={[styles.imageFileName, { color: isDark ? colors.text : '#0F2942' }]}
+                    numberOfLines={1}
+                  >
+                    {selectedImage.fileName || 'Selected Logo'}
+                  </Text>
+                  <Text style={[styles.imageFileSize, { color: isDark ? colors.textSecondary : '#64748B' }]}>
+                    {formatFileSize(selectedImage.fileSize)}
+                  </Text>
+                  <View style={styles.imageActionRow}>
+                    <TouchableOpacity
+                      onPress={handleSelectImage}
+                      disabled={submitting}
+                      accessibilityRole="button"
+                      accessibilityLabel="Change Selected Image"
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Text style={[styles.imageActionText, { color: '#10A37F' }]}>Change</Text>
+                    </TouchableOpacity>
+                    <Text style={{ color: isDark ? colors.border : '#CBD5E1', marginHorizontal: 8 }}>|</Text>
+                    <TouchableOpacity
+                      onPress={handleRemoveImage}
+                      disabled={submitting}
+                      accessibilityRole="button"
+                      accessibilityLabel="Remove Selected Image"
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Text style={[styles.imageActionText, { color: '#EF4444' }]}>Remove</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+            )}
+            <InlineFieldValidation error={imageError} />
+            <Text style={[styles.imageHelperText, { color: isDark ? colors.textMuted : '#94A3B8' }]}>
+              Supports JPEG, PNG, or WebP (max 5 MB). Shop branding can also be managed in Settings after sign in.
+            </Text>
 
             {/* Error Banner */}
             {!!errorMessage && (
@@ -563,5 +634,68 @@ const styles = StyleSheet.create({
   footerText: {
     fontSize: 12,
     fontWeight: '500',
+  },
+  imagePickerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    marginBottom: 6,
+    gap: 8,
+  },
+  imagePickerBtnIcon: {
+    fontSize: 20,
+  },
+  imagePickerBtnText: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  imagePreviewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 6,
+    gap: 12,
+  },
+  imagePreviewThumb: {
+    width: 52,
+    height: 52,
+    borderRadius: 8,
+    backgroundColor: '#E2E8F0',
+  },
+  imageDetailsCol: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  imageFileName: {
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  imageFileSize: {
+    fontSize: 11,
+    fontWeight: '500',
+    marginBottom: 4,
+  },
+  imageActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  imageActionText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  imageHelperText: {
+    fontSize: 11,
+    fontWeight: '500',
+    marginBottom: 16,
+    marginTop: 2,
+    lineHeight: 15,
   },
 });

@@ -2,29 +2,28 @@
 import React from 'react';
 import { View, Image, StyleSheet } from 'react-native';
 
-const ICON_LIGHT = require('../../assets/raftar-flow-icon.png');
-const ICON_WHITE = require('../../assets/raftar-flow-icon-white.png');
+const ICON_TWO_TONE = require('../../assets/raftar-flow-icon.png');
 const LOGO_FULL = require('../../assets/raftar-flow-logo.png');
 
 /**
  * Official Raftar Flow Brand Logo Component
- * Renders the official brand asset replicating the brochure design:
- * - Left: Deep Navy (#0F2942) top hook curving down with flat base cut
- * - Right: Vibrant Emerald (#10A37F) checkmark/swoosh stroke sweeping up
+ * Renders the official two-tone brand asset matching the brochure & brand guidelines:
+ * - Left curve: Deep Navy (#0F2942)
+ * - Right swoosh: Vibrant Emerald (#10A37F)
  *
  * Props:
  * - size: number (default: 40)
  * - variant: 'icon' | 'full' (default: 'icon')
- * - showBackground: boolean (wraps in rounded container)
- * - backgroundColor: string (default: '#0F2942')
- * - isDark: boolean
+ * - showBackground: boolean (wraps in rounded white badge container)
+ * - backgroundColor: string (default: '#FFFFFF' - always white in both themes)
+ * - isDark: boolean (used for subtle border handling)
  * - style: ViewStyle
  */
 export default function RaftarFlowLogo({
   size = 40,
   variant = 'icon',
   showBackground = false,
-  backgroundColor = '#0F2942',
+  backgroundColor = '#FFFFFF',
   isDark = false,
   style = undefined,
 }) {
@@ -44,14 +43,14 @@ export default function RaftarFlowLogo({
     );
   }
 
-  // Icon variant: Navy + Emerald for light backgrounds, White + Emerald for dark containers
-  const isDarkContainer = showBackground ? (backgroundColor === '#0F2942' || backgroundColor === '#112031') : isDark;
-  const iconSource = isDarkContainer ? ICON_WHITE : ICON_LIGHT;
+  // Official two-tone logo mark: Deep Navy (#0F2942) + Emerald (#10A37F)
+  const iconSource = ICON_TWO_TONE;
 
   if (showBackground) {
-    const borderRadius = Math.round(size * 0.24);
-    const padding = Math.max(3, Math.round(size * 0.12));
-    const innerSize = size - padding * 2;
+    // Standard white badge container: borderRadius 10, padding 4, subtle border in light mode
+    const borderRadius = 10;
+    const padding = 4;
+    const innerSize = Math.max(12, size - padding * 2);
 
     return (
       <View
@@ -60,8 +59,11 @@ export default function RaftarFlowLogo({
           {
             width: size,
             height: size,
-            backgroundColor,
+            backgroundColor: '#FFFFFF', // Always white in both Light and Dark mode
             borderRadius,
+            padding,
+            borderWidth: isDark ? 0 : 1,
+            borderColor: isDark ? 'transparent' : '#E2E8F0',
             alignItems: 'center',
             justifyContent: 'center',
           },

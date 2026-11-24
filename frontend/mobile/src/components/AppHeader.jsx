@@ -44,8 +44,7 @@ export default function AppHeader({ subtitle = 'REGISTER 01' }) {
         <RaftarFlowLogo
           size={38}
           showBackground={true}
-          backgroundColor="#0F2942"
-          emeraldColor="#10A37F"
+          isDark={isDark}
         />
         <View style={styles.titleContainer}>
           <View style={styles.brandRow}>

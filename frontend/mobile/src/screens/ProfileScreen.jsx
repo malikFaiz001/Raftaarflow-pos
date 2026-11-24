@@ -375,7 +375,7 @@ export default function ProfileScreen({ navigation }) {
                     resizeMode="contain"
                   />
                 ) : (
-                  <RaftarFlowLogo size={36} showBackground={true} backgroundColor="#0F2942" />
+                  <RaftarFlowLogo size={36} showBackground={true} />
                 )}
               </View>
 

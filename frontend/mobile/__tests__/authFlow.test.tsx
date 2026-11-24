@@ -302,13 +302,20 @@ describe('Authentication Flow & Token Storage', () => {
       });
 
       const textInputs = tree.root.findAllByType(TextInput);
-      // Name, Username, Password, Confirm Password, Shop Name, Shop Logo = 6 inputs
-      expect(textInputs.length).toBe(6);
+      // Name, Username, Password, Confirm Password, Shop Name = 5 inputs (Shop Logo is now a native file selection button)
+      expect(textInputs.length).toBe(5);
+
+      const touchables = tree.root.findAllByType(TouchableOpacity);
+      const selectImageBtn = touchables.find((t: any) => t.props.accessibilityLabel === 'Select Image');
+      expect(selectImageBtn).toBeDefined();
 
       const jsonStr = JSON.stringify(tree.toJSON());
       expect(jsonStr).toContain('Create Your Account');
       expect(jsonStr).toContain('Your Name');
       expect(jsonStr).toContain('Shop Name (Optional)');
+      expect(jsonStr).toContain('Select Image');
+      // Confirm the informational banner is permanently removed
+      expect(jsonStr).not.toContain('Offline-first • Multi-tenant Active');
     });
 
     it('rejects form when required name or passwords do not match', async () => {

@@ -1000,7 +1000,7 @@ export default function RegisterScreen({ navigation }) {
               <View style={styles.thermalReceiptPaper}>
                 {/* Receipt Header Icon */}
                 <View style={styles.thermalLogoBox}>
-                  <RaftarFlowLogo size={32} showBackground={true} backgroundColor="#0F2942" />
+                  <RaftarFlowLogo size={32} showBackground={true} />
                 </View>
 
                 {/* Shop Metadata */}
