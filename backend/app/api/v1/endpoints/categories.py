@@ -3,7 +3,7 @@
 from typing import List, Optional
 from fastapi import APIRouter, Query, Response, status
 
-from app.api.deps import AuthenticatedCashier, DBSession
+from app.api.deps import AuthenticatedCashier, DBSession, RequireManager
 from app.schemas.category import (
     CategoryCreate,
     CategoryResolveRequest,
@@ -48,7 +48,7 @@ async def list_categories(
 async def resolve_category(
     resolve_in: CategoryResolveRequest,
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
 ) -> CategoryResolveResponse:
     service = CategoryService(session)
     return await service.resolve_category(shop_id=current_cashier.shop_id, data=resolve_in)
@@ -64,7 +64,7 @@ async def resolve_category(
 async def create_category(
     category_in: CategoryCreate,
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
 ) -> CategoryResponse:
     service = CategoryService(session)
     return await service.create_category(shop_id=current_cashier.shop_id, data=category_in)
@@ -95,7 +95,7 @@ async def update_category(
     category_id: int,
     category_in: CategoryUpdate,
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
 ) -> CategoryResponse:
     service = CategoryService(session)
     return await service.update_category(

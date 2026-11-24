@@ -5,7 +5,7 @@ import io
 from typing import List, Optional, Union
 from fastapi import APIRouter, Query, Response, status
 
-from app.api.deps import AuthenticatedCashier, DBSession
+from app.api.deps import AuthenticatedCashier, DBSession, RequireManager
 from app.schemas.product import (
     PaginatedProductsResponse,
     ProductCreate,
@@ -160,7 +160,7 @@ async def get_product(
 async def create_product(
     product_in: ProductCreate,
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
 ) -> ProductResponse:
     service = ProductService(session)
     return await service.create_product(
@@ -180,7 +180,7 @@ async def update_product(
     product_id: int,
     product_in: ProductUpdate,
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
     expected_version: Optional[int] = Query(default=None, description="Optional expected product version for concurrency control"),
 ) -> ProductResponse:
     service = ProductService(session)
@@ -202,7 +202,7 @@ async def patch_product(
     product_id: int,
     product_in: ProductUpdate,
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
     expected_version: Optional[int] = Query(default=None, description="Optional expected product version for concurrency control"),
 ) -> ProductResponse:
     service = ProductService(session)
@@ -230,7 +230,7 @@ async def adjust_product_stock(
     product_id: int,
     adjustment: StockAdjustmentRequest,
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
 ) -> StockAdjustmentResponse:
     service = StockMutationService(session)
     return await service.adjust_stock(

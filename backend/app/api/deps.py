@@ -1,7 +1,7 @@
 """FastAPI endpoint dependencies."""
 
 from typing import Annotated, Optional
-from fastapi import Depends
+from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +35,29 @@ async def get_current_cashier(
 
 
 AuthenticatedCashier = Annotated[Cashier, Depends(get_current_cashier)]
+
+
+def require_roles(*allowed_roles: str):
+    """Factory creating an authorization dependency enforcing role membership on the server.
+    
+    Roles hierarchy:
+    - 'owner': Full administrator of the shop (settings, analysis, staff creation, catalog, checkout).
+    - 'manager': Store manager (analysis, price/stock adjustments, staff view, returns, catalog).
+    - 'cashier': Cashier (register checkout, cash sessions, catalog search only).
+    """
+    async def role_checker(cashier: AuthenticatedCashier) -> Cashier:
+        if cashier.role not in allowed_roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Forbidden: action requires one of {list(allowed_roles)} privileges (current role: '{cashier.role}')",
+            )
+        return cashier
+    return role_checker
+
+
+RequireOwner = Annotated[Cashier, Depends(require_roles("owner"))]
+RequireManager = Annotated[Cashier, Depends(require_roles("owner", "manager"))]
+RequireCashier = Annotated[Cashier, Depends(require_roles("owner", "manager", "cashier"))]
 
 
 async def get_current_token(

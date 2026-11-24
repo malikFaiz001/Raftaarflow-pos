@@ -167,7 +167,7 @@ describe('Authentication Flow & Token Storage', () => {
       expect(jsonStr).not.toContain('First time setup');
     });
 
-    it('navigates to Registration when "Create your account" link is pressed', async () => {
+    it('navigates to Registration when "Register your shop" link is pressed', async () => {
       let tree: any;
       await ReactTestRenderer.act(async () => {
         tree = ReactTestRenderer.create(
@@ -181,7 +181,7 @@ describe('Authentication Flow & Token Storage', () => {
 
       const touchables = tree.root.findAllByType(TouchableOpacity);
       const regLink = touchables.find(
-        (t: any) => t.props.accessibilityLabel === 'Create account'
+        (t: any) => t.props.accessibilityLabel === 'Register your shop' || t.props.accessibilityLabel === 'Create account'
       );
       expect(regLink).toBeDefined();
 
@@ -226,7 +226,7 @@ describe('Authentication Flow & Token Storage', () => {
       const submitBtn = touchables.find(
         (t: any) =>
           t.props.onPress &&
-          t.findAll((node: any) => node.props && node.props.children === 'Start Shift →').length > 0
+          t.findAll((node: any) => node.props && node.props.children === 'Sign In →').length > 0
       );
       expect(submitBtn).toBeDefined();
 
@@ -278,7 +278,7 @@ describe('Authentication Flow & Token Storage', () => {
       const submitBtn = touchables.find(
         (t: any) =>
           t.props.onPress &&
-          t.findAll((node: any) => node.props && node.props.children === 'Start Shift →').length > 0
+          t.findAll((node: any) => node.props && node.props.children === 'Sign In →').length > 0
       );
       await ReactTestRenderer.act(async () => {
         submitBtn.props.onPress();

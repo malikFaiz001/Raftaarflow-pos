@@ -135,7 +135,7 @@ def override_auth_for_legacy_tests(request):
 
     Excludes test_auth.py, test_checkout.py, test_registration.py, test_idempotency.py, and test_deadlock_retry.py to allow full real-world authentication and cashier attribution verification.
     """
-    excluded = ("test_auth", "test_checkout", "test_registration", "test_idempotency", "test_deadlock_retry", "test_multitenant", "test_analytics")
+    excluded = ("test_auth", "test_checkout", "test_registration", "test_idempotency", "test_deadlock_retry", "test_multitenant", "test_analytics", "test_security")
     if any(k in request.node.nodeid for k in excluded):
         app.dependency_overrides.pop(get_current_cashier, None)
         yield
@@ -143,7 +143,7 @@ def override_auth_for_legacy_tests(request):
     else:
         from app.models.shop import Shop
         dummy_shop = Shop(id=1, name="Test Shop", timezone="Asia/Karachi", is_active=True)
-        dummy_cashier = Cashier(id=1, username="legacy_test_cashier", shop_id=1, is_active=True)
+        dummy_cashier = Cashier(id=1, username="legacy_test_cashier", shop_id=1, role="owner", is_active=True)
         dummy_cashier.shop = dummy_shop
         app.dependency_overrides[get_current_cashier] = lambda: dummy_cashier
         yield

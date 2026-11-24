@@ -120,9 +120,9 @@ export default function LoginScreen() {
 
           {/* Login Card */}
           <View style={[styles.card, { backgroundColor: isDark ? colors.surface : '#FFFFFF', borderColor: isDark ? colors.border : '#E2E8F0' }]}>
-            <Text style={[styles.cardHeader, { color: isDark ? colors.text : '#0F2942' }]}>Sign in to your shift</Text>
+            <Text style={[styles.cardHeader, { color: isDark ? colors.text : '#0F2942' }]}>Sign In to Raftaar Flow</Text>
             <Text style={[styles.cardDesc, { color: isDark ? colors.textSecondary : '#64748B' }]}>
-              Enter your individual cashier credentials to begin transactions.
+              Enter your credentials to access the POS terminal.
             </Text>
 
             <Text style={[styles.label, { color: isDark ? colors.text : '#0F2942' }]}>Username</Text>
@@ -257,7 +257,7 @@ export default function LoginScreen() {
               {submitting ? (
                 <ActivityIndicator color={colors.onPrimary || '#FFFFFF'} />
               ) : (
-                <Text style={[styles.loginBtnText, { color: colors.onPrimary || '#FFFFFF' }]}>Start Shift →</Text>
+                <Text style={[styles.loginBtnText, { color: colors.onPrimary || '#FFFFFF' }]}>Sign In →</Text>
               )}
             </TouchableOpacity>
 
@@ -265,11 +265,11 @@ export default function LoginScreen() {
               onPress={() => navigation.navigate('Registration')}
               style={styles.registerLink}
               disabled={submitting}
-              accessibilityLabel="Create account"
+              accessibilityLabel="Register your shop"
             >
               <Text style={styles.registerLinkText}>
-                <Text style={{ color: isDark ? colors.textSecondary : '#0F2942' }}>New cashier? </Text>
-                <Text style={{ color: colors.primary || '#10A37F', fontWeight: '700' }}>Create your account →</Text>
+                <Text style={{ color: isDark ? colors.textSecondary : '#0F2942' }}>New business? </Text>
+                <Text style={{ color: colors.primary || '#10A37F', fontWeight: '700' }}>Register your shop →</Text>
               </Text>
             </TouchableOpacity>
           </View>

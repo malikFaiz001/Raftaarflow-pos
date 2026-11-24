@@ -1,7 +1,7 @@
 """Shop settings API endpoints."""
 from fastapi import APIRouter, UploadFile, File, HTTPException
 
-from app.api.deps import AuthenticatedCashier, DBSession
+from app.api.deps import AuthenticatedCashier, DBSession, RequireManager
 from app.schemas.settings import RetentionStatusResponse, ShopSettingsResponse, ShopSettingsUpdate
 from app.services.settings_service import SettingsService
 from app.storage import is_allowed_content_type, secure_filename, path_for, MAX_FILE_SIZE
@@ -13,11 +13,11 @@ router = APIRouter(prefix="/settings", tags=["Settings"])
     "",
     response_model=ShopSettingsResponse,
     summary="Get Store Settings",
-    description="Retrieve the store settings for the authenticated shop.",
+    description="Retrieve the store settings for the authenticated shop (Requires Manager or Owner role).",
 )
 async def get_settings(
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
 ) -> ShopSettingsResponse:
     service = SettingsService(session)
     return await service.get_settings(shop_id=current_cashier.shop_id)
@@ -27,12 +27,12 @@ async def get_settings(
     "",
     response_model=ShopSettingsResponse,
     summary="Update Store Settings",
-    description="Update store configuration (shop name, address, phone, tax info, timezone, retention).",
+    description="Update store configuration (shop name, address, phone, tax info, timezone, retention). Requires Manager or Owner role.",
 )
 async def update_settings(
     settings_in: ShopSettingsUpdate,
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
 ) -> ShopSettingsResponse:
     service = SettingsService(session)
     return await service.update_settings(shop_id=current_cashier.shop_id, data=settings_in)
@@ -42,11 +42,11 @@ async def update_settings(
     "/retention",
     response_model=RetentionStatusResponse,
     summary="Get Data Retention Status",
-    description="Get current data retention policy and 5-day warning check for current shop.",
+    description="Get current data retention policy and 5-day warning check for current shop (Requires Manager or Owner role).",
 )
 async def get_retention_status(
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
 ) -> RetentionStatusResponse:
     service = SettingsService(session)
     return await service.get_retention_status(shop_id=current_cashier.shop_id)
@@ -55,11 +55,11 @@ async def get_retention_status(
 @router.post(
     "/retention/acknowledge",
     summary="Acknowledge Retention Warning",
-    description="Acknowledge the 5-day data retention warning banner.",
+    description="Acknowledge the 5-day data retention warning banner (Requires Manager or Owner role).",
 )
 async def acknowledge_retention_warning(
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
 ) -> dict:
     service = SettingsService(session)
     await service.acknowledge_retention_warning(shop_id=current_cashier.shop_id)
@@ -116,12 +116,12 @@ async def get_shop_logo(
     "/logo",
     response_model=ShopSettingsResponse,
     summary="Upload Shop Logo",
-    description="Upload a shop logo image (JPEG or PNG, max 2 MB, max 1024x1024).",
+    description="Upload a shop logo image (JPEG or PNG, max 2 MB, max 1024x1024). Requires Manager or Owner role.",
 )
 async def upload_logo(
     logo: UploadFile = File(...),
     session: DBSession = ...,
-    current_cashier: AuthenticatedCashier = ...,
+    current_cashier: RequireManager = ...,
 ) -> ShopSettingsResponse:
     """Upload a shop logo.
 

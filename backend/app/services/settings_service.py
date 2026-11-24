@@ -140,6 +140,15 @@ class SettingsService:
                 detail="Invalid file type. Only JPEG and PNG images are allowed.",
             )
 
+        # --- magic bytes signature check (Phase 2 Requirement 6) ---
+        from app.storage import verify_magic_bytes
+        magic_fmt = verify_magic_bytes(raw_bytes)
+        if not magic_fmt:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid file signature: file does not match JPEG or PNG magic bytes.",
+            )
+
         # --- size limit (2 MB) ---
         MAX_FILE_SIZE = 2 * 1024 * 1024
         if len(raw_bytes) > MAX_FILE_SIZE:

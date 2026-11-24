@@ -3,7 +3,7 @@
 from typing import List, Optional
 from fastapi import APIRouter, Query, status
 
-from app.api.deps import AuthenticatedCashier, DBSession
+from app.api.deps import DBSession, RequireManager
 from app.schemas.receiving import ReceivingCreate, ReceivingResponse
 from app.services.receiving_service import ReceivingService
 
@@ -20,7 +20,7 @@ router = APIRouter(prefix="/receiving", tags=["Stock Receiving"])
 async def receive_stock(
     receiving_in: ReceivingCreate,
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
 ) -> ReceivingResponse:
     service = ReceivingService(session)
     return await service.receive_stock(
@@ -38,7 +38,7 @@ async def receive_stock(
 )
 async def list_receiving(
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
     product_id: Optional[int] = Query(default=None, description="Filter by product ID"),
     limit: int = Query(default=100, ge=1, le=500, description="Pagination limit"),
     offset: int = Query(default=0, ge=0, description="Pagination offset"),

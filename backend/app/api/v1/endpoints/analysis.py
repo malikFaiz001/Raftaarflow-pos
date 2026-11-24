@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, status
 
-from app.api.deps import AuthenticatedCashier, DBSession
+from app.api.deps import DBSession, RequireManager
 from app.schemas.analysis import AnalysisResponse
 from app.services.analytics_service import AnalyticsService
 
@@ -24,7 +24,7 @@ router = APIRouter(prefix="/analysis", tags=["Analytics"])
 )
 async def get_analysis(
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
     start_date: Optional[datetime] = Query(default=None, description="Start boundary for reporting period"),
     end_date: Optional[datetime] = Query(default=None, description="End boundary for reporting period"),
     period: Optional[str] = Query(default=None, description="Preset period: 'today', 'yesterday', 'week', 'month'"),

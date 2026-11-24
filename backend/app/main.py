@@ -93,6 +93,8 @@ async def generic_exception_handler(request: Request, exc: Exception) -> JSONRes
     )
 
 
+from app.api.deps import RequireOwner
+
 # Security headers middleware
 @app.middleware("http")
 async def security_headers_middleware(request: Request, call_next):
@@ -101,7 +103,34 @@ async def security_headers_middleware(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["X-XSS-Protection"] = "1; mode=block"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "img-src 'self' data: https:; "
+        "style-src 'self' 'unsafe-inline'; "
+        "script-src 'self'; "
+        "frame-ancestors 'none'; "
+        "object-src 'none'; "
+        "base-uri 'self';"
+    )
+    if is_production or request.url.scheme == "https":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
     return response
+
+
+@app.get(
+    "/admin",
+    tags=["Admin"],
+    summary="Root Administrative Control Panel",
+    description="Administrative entrypoint strictly restricted to shop owners. Non-admins receive 403 Forbidden.",
+)
+async def root_admin(current_user: RequireOwner) -> dict:
+    return {
+        "status": "admin_granted",
+        "message": "Welcome to administrative dashboard",
+        "username": current_user.username,
+        "role": current_user.role,
+        "shop_id": current_user.shop_id,
+    }
 
 
 # Unversioned infrastructure liveness health check (does NOT depend on database)

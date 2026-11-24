@@ -5,6 +5,7 @@ from typing import Optional
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -18,11 +19,7 @@ from app.models.base import Base
 
 
 class Cashier(Base):
-    """Cashier account model.
-
-    LumaPOS serves cashiers only: all authenticated cashiers have identical permissions.
-    No role hierarchies, admin roles, or elevated privileges exist.
-    """
+    """Staff account model supporting roles: owner, manager, cashier."""
 
     __tablename__ = "cashiers"
 
@@ -36,7 +33,6 @@ class Cashier(Base):
         BigInteger,
         ForeignKey("shops.id", ondelete="RESTRICT"),
         nullable=False,
-        unique=True,
     )
     username: Mapped[str] = mapped_column(
         String(50),
@@ -48,6 +44,12 @@ class Cashier(Base):
         nullable=False,
         default="",
         server_default=text("''"),
+    )
+    role: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="cashier",
+        server_default=text("'cashier'"),
     )
     password_hash: Mapped[str] = mapped_column(
         String(255),
@@ -73,9 +75,19 @@ class Cashier(Base):
     revoked_tokens = relationship("RevokedToken", back_populates="cashier", cascade="all, delete-orphan")
     shop = relationship("Shop", back_populates="cashier")
 
+    @property
+    def is_owner(self) -> bool:
+        return self.role == "owner"
+
+    @property
+    def is_manager(self) -> bool:
+        return self.role in ("owner", "manager")
+
     __table_args__ = (
+        CheckConstraint("role IN ('owner', 'manager', 'cashier')", name="chk_cashiers_role"),
         Index("uq_cashiers_username_lower", func.lower(func.trim(username)), unique=True),
-        Index("uq_cashiers_shop_id", "shop_id", unique=True),
+        Index("idx_cashiers_shop_id", "shop_id"),
+        Index("idx_cashiers_shop_role", "shop_id", "role"),
         Index("idx_cashiers_is_active", "is_active"),
     )
 

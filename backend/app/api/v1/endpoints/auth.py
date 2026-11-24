@@ -1,9 +1,16 @@
 """Cashier authentication endpoints."""
 
+from typing import List
 from fastapi import APIRouter, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.api.deps import AuthenticatedCashier, CurrentToken, DBSession
+from app.api.deps import (
+    AuthenticatedCashier,
+    CurrentToken,
+    DBSession,
+    RequireManager,
+    RequireOwner,
+)
 from app.core.security import get_client_ip
 from app.models.cashier import Cashier
 from app.schemas.auth import (
@@ -11,6 +18,7 @@ from app.schemas.auth import (
     CashierRegisterRequest,
     CashierResponse,
     LogoutResponse,
+    StaffCreateRequest,
     TokenResponse,
 )
 from app.services.auth_service import AuthService
@@ -124,3 +132,41 @@ async def register_first(
         username=registration_in.username,
         password=registration_in.password,
     )
+
+
+@router.post(
+    "/staff",
+    response_model=CashierResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create Staff Account (Owner / Manager only)",
+    description="Add a manager or cashier account to the authenticated shop. Non-admins receive 403 Forbidden.",
+)
+async def create_staff(
+    staff_in: StaffCreateRequest,
+    session: DBSession,
+    current_user: RequireManager,
+) -> CashierResponse:
+    service = AuthService(session)
+    return await service.create_staff(
+        caller=current_user,
+        name=staff_in.name,
+        username=staff_in.username,
+        password=staff_in.password,
+        role=staff_in.role,
+    )
+
+
+@router.get(
+    "/admin/check",
+    summary="Admin Access Verification",
+    description="Verify admin privileges. Cashiers and non-owners receive 403 Forbidden.",
+)
+async def check_admin(
+    current_user: RequireOwner,
+) -> dict:
+    return {
+        "status": "admin_granted",
+        "username": current_user.username,
+        "role": current_user.role,
+        "shop_id": current_user.shop_id,
+    }

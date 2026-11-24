@@ -5,6 +5,7 @@ from app.schemas.auth import (
     CashierLoginRequest,
     CashierResponse,
     LogoutResponse,
+    StaffCreateRequest,
     TokenResponse,
 )
 from app.schemas.category import CategoryCreate, CategoryResponse, CategoryUpdate

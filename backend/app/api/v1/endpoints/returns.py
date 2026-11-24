@@ -5,7 +5,7 @@ import io
 from typing import List, Optional
 from fastapi import APIRouter, Query, Response, status
 
-from app.api.deps import AuthenticatedCashier, DBSession
+from app.api.deps import AuthenticatedCashier, DBSession, RequireManager
 from app.schemas.sale_return import SaleReturnCreate, SaleReturnResponse
 from app.services.return_service import ReturnService
 
@@ -80,7 +80,7 @@ async def export_returns_csv(
 async def create_return(
     return_in: SaleReturnCreate,
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
 ) -> SaleReturnResponse:
     service = ReturnService(session)
     return await service.create_return(

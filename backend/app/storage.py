@@ -34,17 +34,35 @@ MAX_FILE_SIZE = 2 * 1024 * 1024  # 2 MB
 MAX_DIMENSION = 1024
 
 
-def secure_filename(original_filename: str) -> str:
+def verify_magic_bytes(raw_bytes: bytes) -> Optional[str]:
+    """Verify file magic bytes directly to prevent extension/MIME spoofing (Phase 2 Requirement 6).
+    
+    Returns 'JPEG' or 'PNG' if magic bytes match, or None otherwise.
+    Rejects PHP, HTML, SVG, executables, scripts, and non-image payloads.
+    """
+    if raw_bytes.startswith(b"\xFF\xD8\xFF"):
+        return "JPEG"
+    if raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "PNG"
+    return None
+
+
+def secure_filename(original_filename: str = "", validated_format: Optional[str] = None) -> str:
     """Generate a UUID-based server-side filename.
 
-    The original filename is never used as part of the storage path.
-    Only a random UUID hex string is returned; the original extension
-    is discarded (the content-type is validated instead).
+    The original client extension is completely discarded to prevent executable or script upload attacks.
+    The extension is strictly derived from the validated image format.
     """
-    ext = ""
-    if "." in original_filename:
-        ext = "." + original_filename.rsplit(".", 1)[-1]
-    return uuid.uuid4().hex + ext
+    ext = ".jpg"
+    if validated_format:
+        ext = ".png" if validated_format.upper() == "PNG" else ".jpg"
+    elif original_filename and "." in original_filename:
+        client_ext = original_filename.rsplit(".", 1)[-1].lower()
+        if client_ext == "png":
+            ext = ".png"
+        else:
+            ext = ".jpg"
+    return f"{uuid.uuid4().hex}{ext}"
 
 
 def path_for(filename: str) -> Path:

@@ -37,7 +37,7 @@ class CashierRegistrationRequest(BaseModel):
 
 
 class CashierRegisterRequest(BaseModel):
-    """Payload for open cashier self-registration."""
+    """Payload for open cashier self-registration. Always creates shop owner; role cannot be client-assigned."""
 
     name: str = Field(..., min_length=1, max_length=100, description="Cashier's full name")
     username: str = Field(..., min_length=1, max_length=50, description="Cashier username")
@@ -46,7 +46,7 @@ class CashierRegisterRequest(BaseModel):
     shop_name: Optional[str] = Field(default=None, max_length=255, description="Optional shop name")
     logo_url: Optional[str] = Field(default=None, max_length=500, description="Optional shop logo URL/path")
 
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
 
     @field_validator("name")
     @classmethod
@@ -93,6 +93,46 @@ CashierRegistrationRequest.model_rebuild(force=True)
 CashierRegisterRequest.model_rebuild(force=True)
 
 
+class StaffCreateRequest(BaseModel):
+    """Payload for creating staff accounts under an existing shop by owner/manager."""
+
+    name: str = Field(..., min_length=1, max_length=100, description="Staff full name")
+    username: str = Field(..., min_length=1, max_length=50, description="Staff username")
+    password: str = Field(..., min_length=8, description="Initial password (min 8 characters)")
+    role: str = Field(default="cashier", description="Staff role: 'manager' or 'cashier'")
+
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        trimmed = v.strip()
+        if not trimmed:
+            raise ValueError("Name cannot be blank")
+        return trimmed
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        trimmed = v.strip().lower()
+        if not trimmed:
+            raise ValueError("Username cannot be blank")
+        if " " in trimmed:
+            raise ValueError("Username cannot contain spaces")
+        return trimmed
+
+    @field_validator("role")
+    @classmethod
+    def validate_role(cls, v: str) -> str:
+        normalized = v.strip().lower()
+        if normalized not in ("manager", "cashier"):
+            raise ValueError("Role must be 'manager' or 'cashier'. Only owners can manage shops.")
+        return normalized
+
+
+StaffCreateRequest.model_rebuild(force=True)
+
+
 class CashierResponse(BaseModel):
     """Cashier public profile schema."""
 
@@ -100,6 +140,7 @@ class CashierResponse(BaseModel):
     shop_id: Optional[int] = None
     name: Optional[str] = ""
     username: str
+    role: str = "cashier"
     is_active: bool
     created_at: Optional[datetime] = None
     last_login_at: Optional[datetime] = None

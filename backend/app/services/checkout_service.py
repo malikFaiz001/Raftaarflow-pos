@@ -169,15 +169,24 @@ class CheckoutService:
         sale_items_to_create = []
 
         for it in request.items:
-            unit_sale = it.unit_sale_price
             qty = it.quantity
-            line_total = round(Decimal(str(qty)) * unit_sale, 2)
-
-            if line_total > MAX_NUMERIC_12_2 or line_total < MIN_NUMERIC_12_2:
-                raise ValidationException("Calculated total exceeds maximum supported monetary storage limit")
 
             if not it.is_custom:
                 product = locked_products[it.product_id]
+                # Security Enforcement: Authoritative server-side pricing (AUD-SEC-01).
+                # Reject client price tampering for catalog products when cashier attempts unauthorized price reduction.
+                cashier_role = getattr(cashier, "role", "cashier")
+                if product.sale_price > Decimal("0.00") and it.unit_sale_price != product.sale_price:
+                    if cashier_role == "cashier":
+                        raise ValidationException(
+                            f"Price tampering detected for '{product.name}': client price ({it.unit_sale_price}) does not match catalog sale price ({product.sale_price})"
+                        )
+                unit_sale = product.sale_price if (product.sale_price > Decimal("0.00") and cashier_role == "cashier") else it.unit_sale_price
+                line_total = round(Decimal(str(qty)) * unit_sale, 2)
+
+                if line_total > MAX_NUMERIC_12_2 or line_total < MIN_NUMERIC_12_2:
+                    raise ValidationException("Calculated total exceeds maximum supported monetary storage limit")
+
                 sku_snapshot = product.sku
                 category_name = product.category.name if product.category else None
                 # Server is strictly authoritative for catalog costs (client cost is ignored)
@@ -188,6 +197,14 @@ class CheckoutService:
                 product_desc_snap = product.description
                 variant_name_snap = product.variant_name
             else:
+                unit_sale = it.unit_sale_price
+                if unit_sale <= Decimal("0.00"):
+                    raise ValidationException("Custom item unit sale price must be strictly greater than 0.00")
+                line_total = round(Decimal(str(qty)) * unit_sale, 2)
+
+                if line_total > MAX_NUMERIC_12_2 or line_total < MIN_NUMERIC_12_2:
+                    raise ValidationException("Calculated total exceeds maximum supported monetary storage limit")
+
                 sku_snapshot = None
                 category_name = None
                 product_desc_snap = None

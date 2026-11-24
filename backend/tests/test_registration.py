@@ -25,11 +25,19 @@ async def cleanup_test_cashiers():
     engine = create_async_engine(settings.database_admin_url, isolation_level="AUTOCOMMIT")
     async with engine.connect() as conn:
         await conn.execute(
+            text("DELETE FROM audit_logs WHERE cashier_id IN (SELECT id FROM cashiers WHERE username = ANY(:usernames))"),
+            {"usernames": test_usernames},
+        )
+        await conn.execute(
             text("DELETE FROM cashiers WHERE username = ANY(:usernames)"),
             {"usernames": test_usernames},
         )
     yield
     async with engine.connect() as conn:
+        await conn.execute(
+            text("DELETE FROM audit_logs WHERE cashier_id IN (SELECT id FROM cashiers WHERE username = ANY(:usernames))"),
+            {"usernames": test_usernames},
+        )
         await conn.execute(
             text("DELETE FROM cashiers WHERE username = ANY(:usernames)"),
             {"usernames": test_usernames},

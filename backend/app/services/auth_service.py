@@ -21,6 +21,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
+from app.models.audit_log import AuditLog
 from app.models.cashier import Cashier
 from app.models.login_attempt import LoginAttempt
 from app.models.shop import Shop
@@ -130,12 +131,25 @@ class AuthService:
         # Update last login timestamp
         await self.repo.update_last_login(cashier.id)
 
+        # Audit log successful login
+        audit_entry = AuditLog(
+            shop_id=cashier.shop_id,
+            cashier_id=cashier.id,
+            action="login_success",
+            entity_type="auth",
+            entity_id=str(cashier.id),
+            details=f"Successful login for cashier '{cashier.username}' (role: {cashier.role}) from IP {client_ip}",
+        )
+        self.session.add(audit_entry)
+        await self.session.flush()
+
         # Issue JWT
         token_str, jti = create_access_token(
             data={
                 "sub": str(cashier.id),
                 "username": cashier.username,
                 "shop_id": cashier.shop_id,
+                "role": cashier.role,
             }
         )
 
@@ -212,16 +226,28 @@ class AuthService:
             self.session.add(shop)
             await self.session.flush()
 
-            # 2. Create cashier linked to shop
+            # 2. Create cashier linked to shop as owner
             new_cashier = Cashier(
                 name=trimmed_name,
                 username=normalized_username,
                 password_hash=pwd_hash,
                 shop_id=shop.id,
+                role="owner",
                 is_active=True,
             )
             await self.repo.create(new_cashier)
             new_cashier.shop = shop
+
+            # Audit log owner account creation
+            audit_entry = AuditLog(
+                shop_id=shop.id,
+                cashier_id=new_cashier.id,
+                action="shop_registered",
+                entity_type="shop",
+                entity_id=str(shop.id),
+                details=f"New shop '{effective_shop_name}' registered by owner '{normalized_username}' from IP {client_ip}",
+            )
+            self.session.add(audit_entry)
 
             await self.session.commit()
         except IntegrityError as exc:
@@ -325,6 +351,7 @@ class AuthService:
             name=normalized_username,
             password_hash=pwd_hash,
             shop_id=shop.id,
+            role="owner",
             is_active=True,
         )
         await self.repo.create(first_cashier)
@@ -339,6 +366,7 @@ class AuthService:
                 "sub": str(first_cashier.id),
                 "username": first_cashier.username,
                 "shop_id": first_cashier.shop_id,
+                "role": first_cashier.role,
             }
         )
 
@@ -348,6 +376,68 @@ class AuthService:
             cashier=CashierResponse.model_validate(first_cashier),
             shop=ShopResponse.model_validate(shop),
         )
+
+    async def create_staff(
+        self,
+        caller: Cashier,
+        name: str,
+        username: str,
+        password: str,
+        role: str = "cashier",
+    ) -> CashierResponse:
+        """Create a staff account under the caller's shop (RBAC: owner/manager only)."""
+        normalized_role = role.strip().lower()
+        if normalized_role not in ("manager", "cashier"):
+            raise ValidationException("Role must be 'manager' or 'cashier'")
+
+        # Cashiers cannot create any staff
+        if caller.role not in ("owner", "manager"):
+            raise ValidationException("Only owners and managers can create staff accounts")
+
+        # Managers cannot create managers (only owners can create managers or cashiers)
+        if caller.role == "manager" and normalized_role == "manager":
+            raise ValidationException("Only shop owners can create manager accounts")
+
+        normalized_username = username.strip().lower()
+        trimmed_name = name.strip()
+
+        if not trimmed_name:
+            raise ValidationException("Name cannot be blank")
+        if not normalized_username:
+            raise ValidationException("Username cannot be blank")
+        if " " in normalized_username:
+            raise ValidationException("Username cannot contain spaces")
+        if not password or len(password) < 8:
+            raise ValidationException("Password must be at least 8 characters")
+
+        existing = await self.repo.get_by_username(normalized_username)
+        if existing is not None:
+            raise ConflictException(f"Username '{normalized_username}' is already taken")
+
+        pwd_hash = hash_password(password)
+        new_staff = Cashier(
+            name=trimmed_name,
+            username=normalized_username,
+            password_hash=pwd_hash,
+            shop_id=caller.shop_id,
+            role=normalized_role,
+            is_active=True,
+        )
+        await self.repo.create(new_staff)
+
+        # Audit log staff creation
+        audit_entry = AuditLog(
+            shop_id=caller.shop_id,
+            cashier_id=caller.id,
+            action="staff_created",
+            entity_type="cashier",
+            entity_id=str(new_staff.id),
+            details=f"Created {normalized_role} '{normalized_username}' by {caller.role} '{caller.username}'",
+        )
+        self.session.add(audit_entry)
+        await self.session.commit()
+
+        return CashierResponse.model_validate(new_staff)
 
 
     async def logout(self, token: str) -> LogoutResponse:
