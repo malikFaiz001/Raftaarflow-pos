@@ -45,6 +45,7 @@ class CashMovementRequest(BaseModel):
     amount: MoneyAmount = Field(..., description="Amount of cash moved (> 0.00)")
     reason: str = Field(..., min_length=1, max_length=255, description="Explanation for the cash movement")
     reference_id: Optional[str] = Field(default=None, max_length=64, description="Optional receipt or receipt voucher number")
+    idempotency_key: Optional[str] = Field(default=None, max_length=64, description="Client idempotency key (UUIDv4 recommended)")
 
     @field_validator("movement_type")
     @classmethod
@@ -71,6 +72,7 @@ class CashMovementResponse(BaseModel):
     amount: Decimal
     reason: str
     reference_id: Optional[str] = None
+    idempotency_key: Optional[str] = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

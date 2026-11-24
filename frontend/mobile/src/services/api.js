@@ -317,13 +317,17 @@ export const cashSessionService = {
     });
     return data;
   },
-  /** Record a manual cash movement (PAY_IN or PAY_OUT) with reason (CASH-03). */
-  recordMovement: async (sessionId, movementType, amount, reason) => {
-    const { data } = await api.post(`/cash-sessions/${sessionId}/movements`, {
+  /** Record a manual cash movement (PAY_IN or PAY_OUT) with reason and idempotency key (CASH-03, PROP-13). */
+  recordMovement: async (sessionId, movementType, amount, reason, idempotencyKey = null) => {
+    const payload = {
       movement_type: movementType,
       amount,
       reason,
-    });
+    };
+    if (idempotencyKey) {
+      payload.idempotency_key = idempotencyKey;
+    }
+    const { data } = await api.post(`/cash-sessions/${sessionId}/movements`, payload);
     return data;
   },
   /** Close cash session with actual cash count and reconcile discrepancy (CASH-04). */

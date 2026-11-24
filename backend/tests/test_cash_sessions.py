@@ -189,3 +189,65 @@ async def test_concurrent_session_number_generation_uniqueness():
     assert len(set(ret_numbers)) == 50, "Duplicate return numbers generated concurrently!"
     for num in ret_numbers:
         assert num.startswith("RET-0042-")
+
+
+async def test_cash_movement_idempotency_enforcement():
+    """Verify that cash movements with idempotency_key prevent duplicate money writes (PROP-13)."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        headers = await _get_auth_headers(client, "cashier_idem_drawer")
+
+        # 1. Open session
+        open_res = await client.post(
+            "/api/v1/cash-sessions/open",
+            headers=headers,
+            json={"opening_float": "1000.00", "notes": "Idempotency test float"},
+        )
+        assert open_res.status_code == 201
+        session_id = open_res.json()["id"]
+
+        # 2. Record PAY_IN with idempotency_key
+        idemp_key = str(uuid.uuid4())
+        payload = {
+            "movement_type": "PAY_IN",
+            "amount": "500.00",
+            "reason": "Customer float topup",
+            "idempotency_key": idemp_key,
+        }
+        res1 = await client.post(
+            f"/api/v1/cash-sessions/{session_id}/movements",
+            headers=headers,
+            json=payload,
+        )
+        assert res1.status_code == 201
+        mov1_id = res1.json()["id"]
+
+        # 3. Duplicate request with identical key (simulating network retry or double-click)
+        res2 = await client.post(
+            f"/api/v1/cash-sessions/{session_id}/movements",
+            headers=headers,
+            json=payload,
+        )
+        assert res2.status_code in (200, 201)
+        assert res2.json()["id"] == mov1_id, "Replay must return original movement ID"
+
+        # 4. Check session details: pay_in_total must be 500.00 (NOT 1000.00)
+        detail_res = await client.get(f"/api/v1/cash-sessions/{session_id}", headers=headers)
+        assert detail_res.status_code == 200
+        assert Decimal(str(detail_res.json()["pay_in_total"])) == Decimal("500.00")
+
+        # 5. Same idempotency key with conflicting amount must be rejected with 409 Conflict
+        conflicting_payload = {
+            "movement_type": "PAY_IN",
+            "amount": "750.00",  # Different amount
+            "reason": "Conflicting payload",
+            "idempotency_key": idemp_key,
+        }
+        res3 = await client.post(
+            f"/api/v1/cash-sessions/{session_id}/movements",
+            headers=headers,
+            json=conflicting_payload,
+        )
+        assert res3.status_code == 409
+        assert "reuse violation" in res3.json()["detail"].lower()
+

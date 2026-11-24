@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { cashSessionService } from '../services/api';
+import { generateUUID } from '../utils/uuid';
 import { useTheme } from '../theme/ThemeContext';
 import KeyboardAwareForm from './KeyboardAwareForm';
 import ConfirmDialog from './ConfirmDialog';
@@ -131,11 +132,13 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
 
     try {
       setLoading(true);
+      const idempKey = generateUUID();
       await cashSessionService.recordMovement(
         currentSession.id,
         movementType,
         amountNum.toFixed(2),
-        movementReason.trim()
+        movementReason.trim(),
+        idempKey
       );
       Toast.show({ type: 'success', text1: 'Success', text2: `Recorded ${movementType} of ${formatPKR(amountNum)}.` });
       setMovementAmount('');

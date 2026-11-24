@@ -101,6 +101,7 @@ class CashMovement(Base):
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     reason: Mapped[str] = mapped_column(String(255), nullable=False)
     reference_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    idempotency_key: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -125,4 +126,11 @@ class CashMovement(Base):
         ),
         Index("idx_cash_movements_shop", "shop_id"),
         Index("idx_cash_movements_session", "session_id"),
+        Index(
+            "uq_cash_movements_shop_idempotency",
+            "shop_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+        ),
     )

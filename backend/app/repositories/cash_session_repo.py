@@ -45,6 +45,15 @@ class CashSessionRepository:
         await self.session.flush()
         return movement
 
+    async def get_movement_by_idempotency_key(self, shop_id: int, idempotency_key: str) -> Optional[CashMovement]:
+        """Fetch cash movement by shop and idempotency key (PROP-13)."""
+        stmt = select(CashMovement).where(
+            CashMovement.shop_id == shop_id,
+            CashMovement.idempotency_key == idempotency_key,
+        )
+        res = await self.session.execute(stmt)
+        return res.scalar_one_or_none()
+
     async def list_sessions(self, shop_id: int, limit: int = 100, offset: int = 0) -> List[CashSession]:
         stmt = (
             select(CashSession)

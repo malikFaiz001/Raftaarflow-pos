@@ -106,6 +106,18 @@ class CashSessionService:
         if session_obj.status != "open":
             raise ConflictException(f"Cannot record cash movement against a closed session ({session_obj.session_number})")
 
+        # Idempotency check: if key already exists, return previous movement or raise conflict on mismatch
+        if data.idempotency_key:
+            existing = await self.repo.get_movement_by_idempotency_key(
+                shop_id=shop_id, idempotency_key=data.idempotency_key
+            )
+            if existing is not None:
+                if existing.amount != data.amount or existing.movement_type != data.movement_type:
+                    raise ConflictException(
+                        f"Idempotency key '{data.idempotency_key}' reuse violation: payload differs from previous movement"
+                    )
+                return CashMovementResponse.model_validate(existing)
+
         movement = CashMovement(
             shop_id=shop_id,
             session_id=session_id,
@@ -114,6 +126,7 @@ class CashSessionService:
             amount=data.amount,
             reason=data.reason,
             reference_id=data.reference_id,
+            idempotency_key=data.idempotency_key,
         )
         created = await self.repo.create_movement(movement)
         return CashMovementResponse.model_validate(created)
