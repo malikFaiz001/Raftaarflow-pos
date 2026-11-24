@@ -28,7 +28,7 @@ describe('mapApiError - centralized cashier-safe error mapping', () => {
       config: { baseURL: 'http://192.168.1.2:8000/api/v1', url: '/products' },
     };
     const result = mapApiError(error);
-    expect(result.userMessage).toBe('Unable to connect. Check your connection and try again.');
+    expect(result.userMessage).toBe(API_USER_MESSAGES.network);
     expect(result.userMessage).not.toContain('192.168.1.2');
   });
 
@@ -45,7 +45,7 @@ describe('mapApiError - centralized cashier-safe error mapping', () => {
       config: { url: '/auth/login' },
     };
     const result = mapApiError(error);
-    expect(result.userMessage).toBe('Invalid username or password.');
+    expect(result.userMessage).toBe(API_USER_MESSAGES.wrongCredentials);
     expect(result.status).toBe(401);
   });
 
@@ -81,28 +81,66 @@ describe('mapApiError - centralized cashier-safe error mapping', () => {
     expect(result.status).toBe(409);
   });
 
-  it('maps HTTP 429', () => {
+  it('maps HTTP 429 without Retry-After', () => {
     const error = {
       response: { status: 429, data: { detail: 'Rate limited' } },
       config: { url: '/auth/login' },
     };
     const result = mapApiError(error);
-    expect(result.userMessage).toBe('Too many attempts. Please wait before trying again.');
+    expect(result.userMessage).toBe(API_USER_MESSAGES.accountLocked);
     expect(result.status).toBe(429);
   });
 
-  it('maps HTTP 5xx to temporary unavailable message', () => {
-    for (const status of [500, 502, 503]) {
-      const error = {
-        response: { status, data: { detail: 'Internal server error' } },
-        config: { url: '/checkout' },
-      };
-      const result = mapApiError(error);
-      expect(result.userMessage).toBe(
-        'The service is temporarily unavailable. Please try again shortly.'
-      );
-      expect(result.status).toBe(status);
-    }
+  it('maps HTTP 429 with remaining lockout time from header or payload', () => {
+    const errorWithHeader = {
+      response: {
+        status: 429,
+        headers: { 'retry-after': '120' },
+        data: { detail: { message: 'Too many attempts', retry_after_seconds: 120 } },
+      },
+      config: { url: '/auth/login' },
+    };
+    const result = mapApiError(errorWithHeader);
+    expect(result.userMessage).toBe('Account is temporarily locked. Please try again in 120 seconds.');
+    expect(result.retryAfterSeconds).toBe(120);
+  });
+
+  it('maps HTTP 503 and 502 to server busy state with optional Retry-After', () => {
+    const error503 = {
+      response: { status: 503, headers: { 'retry-after': '5' }, data: { detail: 'Service Unavailable' } },
+      config: { url: '/checkout' },
+    };
+    const res503 = mapApiError(error503);
+    expect(res503.userMessage).toBe('Server is currently busy. Please try again in 5 seconds.');
+    expect(res503.retryAfterSeconds).toBe(5);
+
+    const error502 = {
+      response: { status: 502, data: { detail: 'Bad Gateway' } },
+      config: { url: '/checkout' },
+    };
+    const res502 = mapApiError(error502);
+    expect(res502.userMessage).toBe(API_USER_MESSAGES.serverBusy);
+  });
+
+  it('maps HTTP 426 and upgrade headers to update required state', () => {
+    const error426 = {
+      response: { status: 426, data: { detail: 'upgrade_required' } },
+      config: { url: '/auth/login' },
+    };
+    const res = mapApiError(error426);
+    expect(res.userMessage).toBe(API_USER_MESSAGES.updateRequired);
+  });
+
+  it('maps HTTP 500 to temporary unavailable message', () => {
+    const error = {
+      response: { status: 500, data: { detail: 'Internal server error' } },
+      config: { url: '/checkout' },
+    };
+    const result = mapApiError(error);
+    expect(result.userMessage).toBe(
+      'The service is temporarily unavailable. Please try again shortly.'
+    );
+    expect(result.status).toBe(500);
   });
 
   it('maps HTTP 504 to timeout message', () => {

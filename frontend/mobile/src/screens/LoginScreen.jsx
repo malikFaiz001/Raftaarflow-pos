@@ -78,11 +78,10 @@ export default function LoginScreen() {
     try {
       await login(trimmedUsername, password, rememberMe);
     } catch (err) {
-      if (err?.response?.status === 429) {
-        const retrySec = Number(err?.response?.data?.detail?.retry_after_seconds || err?.response?.headers?.['retry-after'] || 60);
-        setLockoutSeconds(retrySec);
+      const { userMessage, status, retryAfterSeconds } = mapApiError(err);
+      if (status === 429 || (retryAfterSeconds && retryAfterSeconds > 0)) {
+        setLockoutSeconds(retryAfterSeconds || 60);
       }
-      const { userMessage } = mapApiError(err);
       setErrorMessage(userMessage);
     } finally {
       setSubmitting(false);
@@ -120,9 +119,9 @@ export default function LoginScreen() {
 
           {/* Login Card */}
           <View style={[styles.card, { backgroundColor: isDark ? colors.surface : '#FFFFFF', borderColor: isDark ? colors.border : '#E2E8F0' }]}>
-            <Text style={[styles.cardHeader, { color: isDark ? colors.text : '#0F2942' }]}>Sign In to Raftaar Flow</Text>
+            <Text style={[styles.cardHeader, { color: isDark ? colors.text : '#0F2942' }]}>Sign in to your shift</Text>
             <Text style={[styles.cardDesc, { color: isDark ? colors.textSecondary : '#64748B' }]}>
-              Enter your credentials to access the POS terminal.
+              Enter your individual cashier credentials to begin transactions.
             </Text>
 
             <Text style={[styles.label, { color: isDark ? colors.text : '#0F2942' }]}>Username</Text>
@@ -257,7 +256,7 @@ export default function LoginScreen() {
               {submitting ? (
                 <ActivityIndicator color={colors.onPrimary || '#FFFFFF'} />
               ) : (
-                <Text style={[styles.loginBtnText, { color: colors.onPrimary || '#FFFFFF' }]}>Sign In →</Text>
+                <Text style={[styles.loginBtnText, { color: colors.onPrimary || '#FFFFFF' }]}>Start Shift →</Text>
               )}
             </TouchableOpacity>
 
@@ -265,11 +264,11 @@ export default function LoginScreen() {
               onPress={() => navigation.navigate('Registration')}
               style={styles.registerLink}
               disabled={submitting}
-              accessibilityLabel="Register your shop"
+              accessibilityLabel="Create account"
             >
               <Text style={styles.registerLinkText}>
-                <Text style={{ color: isDark ? colors.textSecondary : '#0F2942' }}>New business? </Text>
-                <Text style={{ color: colors.primary || '#10A37F', fontWeight: '700' }}>Register your shop →</Text>
+                <Text style={{ color: isDark ? colors.textSecondary : '#0F2942' }}>New cashier? </Text>
+                <Text style={{ color: colors.primary || '#10A37F', fontWeight: '700' }}>Create your account →</Text>
               </Text>
             </TouchableOpacity>
           </View>

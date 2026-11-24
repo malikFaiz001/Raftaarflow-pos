@@ -6,17 +6,22 @@
 // development only and never include credentials or authorization headers.
 
 export const API_USER_MESSAGES = {
-  network: 'Unable to connect. Check your connection and try again.',
+  network: 'Cannot reach server. Please check your internet connection and try again.',
   timeout: 'The request took too long. Please try again.',
-  401: 'Invalid username or password.',
+  serverBusy: 'Server is currently busy. Please wait a moment and try again.',
+  wrongCredentials: 'Invalid username or password. Please verify your credentials.',
+  accountLocked: 'Account is temporarily locked due to failed attempts. Please wait before trying again.',
+  updateRequired: 'App update required. Please update Raftaar Flow POS to continue.',
+  401: 'Invalid username or password. Please verify your credentials.',
   403: 'You are not permitted to perform this action.',
   404: 'The requested information could not be found.',
   409: 'This action conflicts with the current record. Refresh and try again.',
   422: 'Please check the information entered and try again.',
-  429: 'Too many attempts. Please wait before trying again.',
+  426: 'App update required. Please update Raftaar Flow POS to continue.',
+  429: 'Account is temporarily locked due to failed attempts. Please wait before trying again.',
   500: 'The service is temporarily unavailable. Please try again shortly.',
-  502: 'The service is temporarily unavailable. Please try again shortly.',
-  503: 'The service is temporarily unavailable. Please try again shortly.',
+  502: 'Server is currently busy. Please wait a moment and try again.',
+  503: 'Server is currently busy. Please wait a moment and try again.',
   504: 'The request took too long. Please try again.',
   default: 'Something went wrong. Please try again.',
 };
@@ -58,11 +63,38 @@ export const mapApiError = (error) => {
 
   let userMessage = API_USER_MESSAGES.default;
   let validationErrors = null;
+  let retryAfterSeconds = null;
+
+  if (error?.response?.headers?.['retry-after']) {
+    const parsed = parseInt(error.response.headers['retry-after'], 10);
+    if (!isNaN(parsed) && parsed > 0) retryAfterSeconds = parsed;
+  }
+  if (!retryAfterSeconds && error?.response?.data?.detail?.retry_after_seconds) {
+    const parsed = Number(error.response.data.detail.retry_after_seconds);
+    if (!isNaN(parsed) && parsed > 0) retryAfterSeconds = parsed;
+  }
 
   if (isTimeout) {
     userMessage = API_USER_MESSAGES.timeout;
   } else if (isNetwork) {
     userMessage = API_USER_MESSAGES.network;
+  } else if (status === 401) {
+    userMessage = API_USER_MESSAGES.wrongCredentials;
+  } else if (
+    status === 426 ||
+    error?.response?.data?.detail === 'upgrade_required' ||
+    error?.response?.data?.code === 'UPGRADE_REQUIRED' ||
+    error?.response?.headers?.['x-upgrade-required'] === 'true'
+  ) {
+    userMessage = API_USER_MESSAGES.updateRequired;
+  } else if (status === 429) {
+    userMessage = retryAfterSeconds
+      ? `Account is temporarily locked. Please try again in ${retryAfterSeconds} seconds.`
+      : API_USER_MESSAGES.accountLocked;
+  } else if (status === 502 || status === 503) {
+    userMessage = retryAfterSeconds
+      ? `Server is currently busy. Please try again in ${retryAfterSeconds} seconds.`
+      : API_USER_MESSAGES.serverBusy;
   } else if (status === 422) {
     validationErrors = extractValidationMessages(error.response.data.detail);
     userMessage = validationErrors || API_USER_MESSAGES[422];
@@ -87,6 +119,7 @@ export const mapApiError = (error) => {
     status,
     isNetwork,
     isTimeout,
+    retryAfterSeconds,
     validationErrors,
   };
 };

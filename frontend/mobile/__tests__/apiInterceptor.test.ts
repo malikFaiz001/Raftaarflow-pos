@@ -75,7 +75,7 @@ describe('API Services & Interceptors', () => {
       };
 
       await expect(onRejected(mockError)).rejects.toThrow(
-        'Invalid username or password.',
+        'Invalid username or password. Please verify your credentials.',
       );
     });
 
@@ -93,7 +93,7 @@ describe('API Services & Interceptors', () => {
       };
 
       await expect(onRejected(mockError)).rejects.toThrow(
-        'Invalid username or password.',
+        'Invalid username or password. Please verify your credentials.',
       );
 
       try {
@@ -119,7 +119,7 @@ describe('API Services & Interceptors', () => {
       };
 
       await expect(onRejected(mockNetworkError)).rejects.toThrow(
-        'Unable to connect. Check your connection and try again.',
+        'Cannot reach server. Please check your internet connection and try again.',
       );
 
       try {
