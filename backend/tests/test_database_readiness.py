@@ -39,6 +39,29 @@ def test_readiness_probe_returns_200_when_database_is_connected() -> None:
         assert response.json() == {"status": "ready", "database": "connected"}
 
 
+def test_readiness_probe_returns_503_when_migration_is_pending() -> None:
+    """Verify /ready returns 503 Service Unavailable when DB revision is behind head (PROP-12)."""
+    mock_conn = AsyncMock()
+    mock_res = MagicMock()
+    mock_res.scalar_one_or_none.return_value = "old_legacy_revision_12345"
+    mock_conn.execute.return_value = mock_res
+
+    mock_engine = MagicMock()
+    mock_engine.connect.return_value.__aenter__ = AsyncMock(return_value=mock_conn)
+    mock_engine.connect.return_value.__aexit__ = AsyncMock(return_value=None)
+
+    with patch("app.api.v1.endpoints.health.get_async_engine", return_value=mock_engine):
+        with patch("app.api.v1.endpoints.health.get_expected_migration_head", return_value="f6a7b8c9d0e1"):
+            response = client.get("/ready")
+            assert response.status_code == 503
+            data = response.json()
+            assert data["status"] == "unready"
+            assert data["database"] == "migration_pending"
+            assert data["current_revision"] == "old_legacy_revision_12345"
+            assert data["expected_head"] == "f6a7b8c9d0e1"
+
+
+
 def test_v1_readiness_probe_returns_200_when_database_is_connected() -> None:
     """Verify /api/v1/ready returns 200 OK when PostgreSQL responds to bounded SELECT 1."""
     mock_conn = AsyncMock()

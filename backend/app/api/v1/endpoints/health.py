@@ -13,14 +13,34 @@ from app.schemas.common import HealthResponse, ReadinessResponse
 router = APIRouter(tags=["Health"])
 
 
-async def _probe_database_connection(engine: AsyncEngine) -> None:
+async def _probe_database_connection(engine: AsyncEngine) -> Optional[str]:
     """
-    Acquire a connection from the pool, execute a probe query, and release the connection.
+    Acquire a connection from the pool, execute a probe query, and check migration revision.
     Executed inside asyncio.wait_for so that connection acquisition, execution, and cleanup
     are strictly bounded by the configured readiness timeout.
     """
     async with engine.connect() as conn:
         await conn.execute(text("SELECT 1"))
+        try:
+            res = await conn.execute(text("SELECT version_num FROM alembic_version LIMIT 1"))
+            return res.scalar_one_or_none()
+        except Exception:
+            return None
+
+
+def get_expected_migration_head() -> Optional[str]:
+    """Return the expected Alembic migration head revision."""
+    try:
+        from pathlib import Path
+        from alembic.config import Config
+        from alembic.script import ScriptDirectory
+        backend_dir = Path(__file__).resolve().parent.parent.parent.parent
+        alembic_cfg = Config(str(backend_dir / "alembic.ini"))
+        alembic_cfg.set_main_option("script_location", str(backend_dir / "alembic"))
+        script = ScriptDirectory.from_config(alembic_cfg)
+        return script.get_current_head()
+    except Exception:
+        return None
 
 
 async def check_database_readiness() -> JSONResponse:
@@ -28,13 +48,32 @@ async def check_database_readiness() -> JSONResponse:
     Perform a bounded connectivity check against PostgreSQL 18.
     The entire operation (connection acquisition, query execution, connection release)
     is strictly bounded by a 3.0-second timeout.
-    Returns HTTP 200 with {"status": "ready", "database": "connected"} when accessible.
+    Returns HTTP 200 with {"status": "ready", "database": "connected"} when accessible and migrated.
+    Returns HTTP 503 with {"status": "unready", "database": "migration_pending"} when DB is behind head.
     Returns HTTP 503 with {"status": "unready", "database": "disconnected"} on timeout or failure.
     Does NOT leak connection strings, internal exception messages, or database credentials.
     """
     try:
         engine = get_async_engine()
-        await asyncio.wait_for(_probe_database_connection(engine), timeout=3.0)
+        db_version = await asyncio.wait_for(_probe_database_connection(engine), timeout=3.0)
+        expected_head = get_expected_migration_head()
+
+        if db_version is not None and expected_head and db_version != expected_head:
+            logger.warning(
+                "Database readiness rejected: migration pending (DB revision: %s, Head: %s)",
+                db_version,
+                expected_head,
+            )
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "status": "unready",
+                    "database": "migration_pending",
+                    "current_revision": db_version,
+                    "expected_head": expected_head,
+                },
+            )
+
         return JSONResponse(
             status_code=200,
             content={"status": "ready", "database": "connected"},
