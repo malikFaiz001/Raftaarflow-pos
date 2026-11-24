@@ -26,6 +26,7 @@ export default function BrandBottomWave({
   height = '32%',
   animatedTranslateY = undefined,
   containerStyle = undefined,
+  pointerEvents = 'box-none',
 }) {
   const insetsContext = useContext(SafeAreaInsetsContext);
   const insets = insetsContext || { top: 0, right: 0, bottom: 0, left: 0 };
@@ -36,7 +37,7 @@ export default function BrandBottomWave({
 
   return (
     <Container
-      pointerEvents="box-none"
+      pointerEvents={pointerEvents}
       style={[
         styles.waveContainer,
         { height },

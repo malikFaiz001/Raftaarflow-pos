@@ -1,6 +1,24 @@
 {
-  "name": "lumapos",
-  "displayName": "Raftaar Flow",
+  "name": "Raftar Flow",
+  "displayName": "Raftar Flow",
+  "icon": "./assets/icon.png",
+  "android": {
+    "adaptiveIcon": {
+      "foregroundImage": "./assets/adaptive-icon.png",
+      "backgroundColor": "#FFFFFF"
+    }
+  },
+  "expo": {
+    "name": "Raftar Flow",
+    "slug": "raftar-flow",
+    "icon": "./assets/icon.png",
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FFFFFF"
+      }
+    }
+  },
   "splash": {
     "backgroundColor": "#FFFFFF",
     "resizeMode": "contain"

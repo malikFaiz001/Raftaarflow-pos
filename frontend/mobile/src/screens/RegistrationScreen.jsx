@@ -142,12 +142,22 @@ export default function RegistrationScreen() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.background : '#FFFFFF' }]}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
+
+      {/* Two-Tone Sweeping Wave with Global Bitneka Attribution (Rendered FIRST behind form) */}
+      <BrandBottomWave
+        height={190}
+        pointerEvents="none"
+        containerStyle={styles.waveBehind}
+      >
+        <BitnekaFooter variant="onDark" />
+      </BrandBottomWave>
+
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.keyboardView}
+        style={[styles.keyboardView, { zIndex: 1, elevation: 1 }]}
       >
         <ScrollView
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: 40 }]}
+          contentContainerStyle={[styles.scrollContent, { flexGrow: 1, paddingBottom: 190 }]}
           keyboardShouldPersistTaps="handled"
         >
           {/* Header: Seamless Logo with zero sticker framing */}
@@ -385,11 +395,6 @@ export default function RegistrationScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
-
-      {/* Two-Tone Sweeping Wave with Global Bitneka Attribution */}
-      <BrandBottomWave height={190}>
-        <BitnekaFooter variant="onDark" />
-      </BrandBottomWave>
     </SafeAreaView>
   );
 }
@@ -397,6 +402,14 @@ export default function RegistrationScreen() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
+  },
+  waveBehind: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    zIndex: 0,
+    elevation: 0,
   },
   keyboardView: {
     flex: 1,
@@ -435,7 +448,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
     shadowRadius: 10,
-    elevation: 2,
+    elevation: 4,
   },
   cardHeader: {
     fontSize: 22,
