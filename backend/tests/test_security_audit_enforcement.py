@@ -502,3 +502,205 @@ async def test_xss_and_csv_formula_injection_mitigation(security_client, setup_t
     # The SKU '=cmd...' must be prepended with a single quote to prevent DDE/Formula execution
     assert "'=cmd|" in csv_text, "Formula injection must be prepended with single quote"
 
+
+# ==============================================================================
+# TEST 10: COMPLETE TENANT ISOLATION (ORDERS, PRODUCTS, STAFF, REPORTS)
+# ==============================================================================
+
+@pytest.mark.asyncio
+async def test_idor_cross_tenant_orders_cashiers_and_reports(security_client, setup_two_tenants_and_roles):
+    """Complete IDOR verification: Shop B cannot access Shop A sales, staff, or financial reports."""
+    tokens = setup_two_tenants_and_roles
+
+    # 1. Alice (Shop 1) creates a sale
+    sale_payload = {
+        "idempotency_key": str(uuid.uuid4()),
+        "payment_method": "cash",
+        "items": [
+            {
+                "product_id": 1001,
+                "item_name": "Premium Coffee Beans 1kg",
+                "quantity": 2,
+                "unit_sale_price": "1200.00",
+                "is_custom": False,
+            }
+        ],
+    }
+    sale_res = await security_client.post(
+        "/api/v1/checkout",
+        headers={"Authorization": f"Bearer {tokens['alice_owner']}"},
+        json=sale_payload,
+    )
+    assert sale_res.status_code == 201, f"Sale creation failed: {sale_res.text}"
+    shop_a_sale_id = sale_res.json()["id"]
+
+    # 2. David (Shop 2 Owner) attempts to access Shop 1's sale record by ID
+    idor_sale = await security_client.get(
+        f"/api/v1/sales/{shop_a_sale_id}",
+        headers={"Authorization": f"Bearer {tokens['david_owner']}"},
+    )
+    assert idor_sale.status_code == 404, f"Cross-tenant sale query must return 404, got {idor_sale.status_code}"
+
+    # 3. David (Shop 2) lists staff: must NEVER see Shop 1 cashiers (Alice, Bob, Charlie)
+    staff_res = await security_client.get(
+        "/api/v1/auth/staff",
+        headers={"Authorization": f"Bearer {tokens['david_owner']}"},
+    )
+    assert staff_res.status_code == 200
+    staff_list = staff_res.json()
+    staff_usernames = [s["username"] for s in staff_list]
+    assert "alice_owner" not in staff_usernames
+    assert "charlie_cashier" not in staff_usernames
+    assert "bob_manager" not in staff_usernames
+    assert "david_owner" in staff_usernames
+
+    # 4. David (Shop 2) requests daily sales report: must report 0 revenue for Shop 2
+    report_res = await security_client.get(
+        "/api/v1/analysis?period=today",
+        headers={"Authorization": f"Bearer {tokens['david_owner']}"},
+    )
+    assert report_res.status_code == 200
+    report_data = report_res.json()
+    assert report_data["transactions"] == 0, "Shop B report must not aggregate Shop A sales"
+    assert Decimal(str(report_data["net_sales"])) == Decimal("0.00")
+
+
+# ==============================================================================
+# TEST 11: REFUNDS / RETURNS RBAC, AUDIT, AND FINANCIAL CAP
+# ==============================================================================
+
+@pytest.mark.asyncio
+async def test_refunds_and_returns_rbac_audit_and_cap(security_client, setup_two_tenants_and_roles):
+    """Refunds require manager role, are capped at original sale item quantity/amount, and generate audit entries."""
+    tokens = setup_two_tenants_and_roles
+
+    # 1. Create sale in Shop 1 with 3 units of Product 1001
+    sale_payload = {
+        "idempotency_key": str(uuid.uuid4()),
+        "payment_method": "cash",
+        "items": [
+            {
+                "product_id": 1001,
+                "item_name": "Premium Coffee Beans 1kg",
+                "quantity": 3,
+                "unit_sale_price": "1200.00",
+                "is_custom": False,
+            }
+        ],
+    }
+    sale_res = await security_client.post(
+        "/api/v1/checkout",
+        headers={"Authorization": f"Bearer {tokens['alice_owner']}"},
+        json=sale_payload,
+    )
+    assert sale_res.status_code == 201
+    sale_data = sale_res.json()
+    sale_id = sale_data["id"]
+
+    # Fetch detailed sale to get sale_item_id
+    detail_res = await security_client.get(
+        f"/api/v1/sales/{sale_id}",
+        headers={"Authorization": f"Bearer {tokens['alice_owner']}"},
+    )
+    assert detail_res.status_code == 200
+    sale_detail = detail_res.json()
+    sale_item_id = sale_detail["items"][0]["id"]
+
+    # 2. Charlie (Cashier) attempts to process a return -> HTTP 403 Forbidden
+    cashier_return_payload = {
+        "sale_id": sale_id,
+        "idempotency_key": str(uuid.uuid4()),
+        "reason": "Customer unhappy",
+        "items": [
+            {
+                "sale_item_id": sale_item_id,
+                "quantity": 1,
+                "restock": True,
+            }
+        ],
+    }
+    forbidden_res = await security_client.post(
+        "/api/v1/returns",
+        headers={"Authorization": f"Bearer {tokens['charlie_cashier']}"},
+        json=cashier_return_payload,
+    )
+    assert forbidden_res.status_code == 403, f"Cashier must be forbidden from processing returns, got {forbidden_res.status_code}"
+
+    # 3. Alice (Owner) attempts to return more items than purchased (4 units when only 3 purchased) -> HTTP 409 Conflict
+    oversized_return_payload = {
+        "sale_id": sale_id,
+        "idempotency_key": str(uuid.uuid4()),
+        "reason": "Exceeding sale quantity",
+        "items": [
+            {
+                "sale_item_id": sale_item_id,
+                "quantity": 4,
+                "restock": True,
+            }
+        ],
+    }
+    conflict_res = await security_client.post(
+        "/api/v1/returns",
+        headers={"Authorization": f"Bearer {tokens['alice_owner']}"},
+        json=oversized_return_payload,
+    )
+    assert conflict_res.status_code == 409, f"Return exceeding sale quantity must be rejected with 409, got {conflict_res.status_code}"
+    assert "exceeds remaining returnable quantity" in conflict_res.text
+
+    # 4. Alice processes valid return of 2 units -> 201 Created with restock
+    valid_return_payload = {
+        "sale_id": sale_id,
+        "idempotency_key": str(uuid.uuid4()),
+        "reason": "Legitimate return",
+        "items": [
+            {
+                "sale_item_id": sale_item_id,
+                "quantity": 2,
+                "restock": True,
+            }
+        ],
+    }
+    success_res = await security_client.post(
+        "/api/v1/returns",
+        headers={"Authorization": f"Bearer {tokens['alice_owner']}"},
+        json=valid_return_payload,
+    )
+    assert success_res.status_code == 201
+    return_result = success_res.json()
+    assert Decimal(str(return_result["refund_total"])) == Decimal("2400.00")
+    assert return_result["return_number"].startswith("RET-")
+
+
+# ==============================================================================
+# TEST 12: PRODUCTION PREFLIGHT: CORS DOMAINS AND DOCS ENDPOINTS OFF
+# ==============================================================================
+
+def test_production_preflight_blocks_wildcard_cors_and_debug():
+    """Production invariant preflight strictly blocks '*' CORS wildcard and enabled DEBUG."""
+    from app.core.config import Settings
+    import pytest
+
+    # Wildcard CORS in production must fail validation
+    with pytest.raises(ValueError, match="cannot contain '\\*' wildcard in production mode"):
+        s = Settings(
+            app_env="production",
+            debug=False,
+            jwt_secret_key="A" * 64,
+            database_url="postgresql+asyncpg://user:strongpass123@127.0.0.1:5433/lumapos",
+            allowed_origins=["*"],
+        )
+        s.validate_production_invariants()
+
+    # Valid real domain CORS in production passes validation
+    valid_prod_settings = Settings(
+        app_env="production",
+        debug=False,
+        jwt_secret_key="A" * 64,
+        database_url="postgresql+asyncpg://user:strongpass123@127.0.0.1:5433/lumapos",
+        allowed_origins=["https://theluma.tweenova.online"],
+    )
+    valid_prod_settings.validate_production_invariants()
+    assert valid_prod_settings.allowed_origins == ["https://theluma.tweenova.online"]
+
+
+

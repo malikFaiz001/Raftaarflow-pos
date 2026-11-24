@@ -28,6 +28,16 @@ class CashierRepository:
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def list_by_shop(self, shop_id: int) -> list[Cashier]:
+        stmt = (
+            select(Cashier)
+            .options(selectinload(Cashier.shop))
+            .where(Cashier.shop_id == shop_id)
+            .order_by(Cashier.id.asc())
+        )
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
     async def get_count(self) -> int:
         """Return the total number of cashier accounts in the database."""
         stmt = select(func.count(Cashier.id))

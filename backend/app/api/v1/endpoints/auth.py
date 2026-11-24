@@ -157,6 +157,20 @@ async def create_staff(
 
 
 @router.get(
+    "/staff",
+    response_model=List[CashierResponse],
+    summary="List Staff Accounts (Owner / Manager only)",
+    description="Retrieve all staff accounts for the caller's shop with strict tenant isolation.",
+)
+async def list_staff(
+    session: DBSession,
+    current_user: RequireManager,
+) -> List[CashierResponse]:
+    service = AuthService(session)
+    return await service.list_staff(shop_id=current_user.shop_id)
+
+
+@router.get(
     "/admin/check",
     summary="Admin Access Verification",
     description="Verify admin privileges. Cashiers and non-owners receive 403 Forbidden.",

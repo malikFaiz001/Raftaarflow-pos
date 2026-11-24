@@ -439,6 +439,11 @@ class AuthService:
 
         return CashierResponse.model_validate(new_staff)
 
+    async def list_staff(self, shop_id: int) -> list[CashierResponse]:
+        """List all staff accounts belonging strictly to the specified shop."""
+        cashiers = await self.repo.list_by_shop(shop_id)
+        return [CashierResponse.model_validate(c) for c in cashiers]
+
 
     async def logout(self, token: str) -> LogoutResponse:
         """Revoke active JWT token in the database to prevent replay."""
