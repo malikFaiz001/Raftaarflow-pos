@@ -10,3 +10,6 @@ import App from './App';
 import { name as appName } from './app.json';
 
 AppRegistry.registerComponent(appName, () => App);
+if (appName !== 'lumapos') {
+  AppRegistry.registerComponent('lumapos', () => App);
+}
