@@ -94,6 +94,17 @@ def main() -> None:
     )
     reset_parser.add_argument("username", type=str, help="Username of the cashier")
 
+    # Subcommand: cleanup-ephemeral-data (PROP-06)
+    cleanup_parser = subparsers.add_parser(
+        "cleanup-ephemeral-data",
+        help="Prune expired tokens, stale rate-limit attempts, and old audit logs per PROP-06 retention policy.",
+    )
+    cleanup_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Simulate cleanup and print eligible row counts without deleting.",
+    )
+
     args = parser.parse_args()
 
     if args.command == "reset-password":
@@ -119,6 +130,22 @@ def main() -> None:
             print("Lockout counters cleared. Cashier can now log in.")
         except Exception as e:
             print(f"ERROR: Failed to reset password: {e}", file=sys.stderr)
+            sys.exit(1)
+
+    elif args.command == "cleanup-ephemeral-data":
+        from app.tasks.cleanup_worker import cleanup_ephemeral_data
+        dry_run = getattr(args, "dry_run", False)
+        mode_str = "[DRY RUN] " if dry_run else ""
+        print(f"{mode_str}Executing consolidated database cleanup worker (PROP-06)...")
+        try:
+            stats = asyncio.run(cleanup_ephemeral_data(dry_run=dry_run))
+            action_str = "Eligible for purge" if dry_run else "Successfully purged"
+            print(f"{action_str}:")
+            print(f"  - Expired Revoked Tokens: {stats['revoked_tokens']}")
+            print(f"  - Stale Login Attempts:   {stats['login_attempts']}")
+            print(f"  - Aged Audit Logs (>90d): {stats['audit_logs']}")
+        except Exception as e:
+            print(f"ERROR: Cleanup job failed: {e}", file=sys.stderr)
             sys.exit(1)
 
 
