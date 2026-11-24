@@ -50,13 +50,15 @@ describe('AnnouncementMarquee & Cash Drawer Live Math Tests', () => {
 
       const marquee = renderer!.root.findByProps({ testID: 'announcement-marquee' });
       expect(marquee).toBeDefined();
+      expect(marquee.props.accessibilityRole).toBe('header');
+      expect(marquee.props.accessibilityRole).not.toBe('banner');
 
       const allTexts = renderer!.root.findAllByType(Text);
       const combined = allTexts.map((t) => [].concat(t.props.children).join('')).join(' ');
 
-      expect(combined).toContain('Raftar Flow POS · Live Register 01');
-      expect(combined).toContain('Fast Thermal Billing & Real-Time Stock Sync');
-      expect(combined).toContain('Currency: PKR (Rs.)');
+      expect(combined).toContain('Raftar Flow POS · Product by Bitneka Technologies');
+      expect(combined).toContain('Customer Support & Inquiries: +923330200750');
+      expect(combined).toContain('Fast Thermal Billing & Live Stock Sync');
       expect(combined).toContain('•');
 
       act(() => {
@@ -84,6 +86,32 @@ describe('AnnouncementMarquee & Cash Drawer Live Math Tests', () => {
 
       expect(combined).toContain('Special Ramadan Offer');
       expect(combined).toContain('Extended Night Shift Active');
+
+      act(() => {
+        renderer.unmount();
+      });
+    });
+
+    it('enforces React Native compliant accessibilityRole and prohibits invalid banner role', () => {
+      let renderer: ReactTestRenderer.ReactTestRenderer;
+      act(() => {
+        renderer = ReactTestRenderer.create(
+          <ThemeProvider>
+            <AnnouncementMarquee />
+          </ThemeProvider>
+        );
+      });
+
+      const marquee = renderer!.root.findByProps({ testID: 'announcement-marquee' });
+      const validRoles = [
+        'none', 'button', 'togglebutton', 'link', 'search', 'image', 'keyboardkey',
+        'text', 'adjustable', 'imagebutton', 'header', 'summary', 'alert', 'checkbox',
+        'combobox', 'menu', 'menubar', 'menuitem', 'progressbar', 'radio', 'radiogroup',
+        'scrollbar', 'spinbutton', 'switch', 'tab', 'tabbar', 'tablist', 'timer',
+        'list', 'toolbar',
+      ];
+      expect(validRoles).toContain(marquee.props.accessibilityRole);
+      expect(marquee.props.accessibilityRole).not.toBe('banner');
 
       act(() => {
         renderer.unmount();

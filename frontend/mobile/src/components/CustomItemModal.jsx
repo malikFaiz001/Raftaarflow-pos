@@ -1,5 +1,5 @@
 // src/components/CustomItemModal.jsx
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Modal,
   View,
@@ -7,9 +7,11 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
 } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
-import KeyboardAwareForm from './KeyboardAwareForm';
 
 export default function CustomItemModal({ visible, onClose, onAdd }) {
   const { colors } = useTheme();
@@ -17,18 +19,38 @@ export default function CustomItemModal({ visible, onClose, onAdd }) {
   const [price, setPrice] = useState('');
   const priceInputRef = useRef(null);
 
+  // Reset fields whenever modal is opened
+  useEffect(() => {
+    if (visible) {
+      setName('');
+      setPrice('');
+    }
+  }, [visible]);
+
   const handleAdd = () => {
-    if (!name.trim() || !price || isNaN(price)) return;
-    onAdd({ name: name.trim(), price: parseFloat(price) });
+    const trimmedName = name.trim();
+    const parsedPrice = parseFloat(price);
+    if (!trimmedName || isNaN(parsedPrice) || parsedPrice <= 0) return;
+    onAdd({ name: trimmedName, price: parsedPrice });
     setName('');
     setPrice('');
   };
 
+  const isFormValid = Boolean(name.trim() && price && !isNaN(price) && parseFloat(price) > 0);
+
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={[styles.modalBg, { backgroundColor: colors.overlay }]}>
-        <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
-          <KeyboardAwareForm contentContainerStyle={{ paddingBottom: 16 }} testID="custom-item-form">
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay }}
+      >
+        <View style={[styles.modalContent, { backgroundColor: colors.surface, maxHeight: '85%' }]}>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: 24 }}
+            showsVerticalScrollIndicator={false}
+            testID="custom-item-form"
+          >
             <View style={styles.header}>
               <View style={[styles.iconBox, { backgroundColor: colors.surfaceMuted }]}>
                 <Text style={[styles.iconText, { color: colors.primary }]}>+</Text>
@@ -36,6 +58,7 @@ export default function CustomItemModal({ visible, onClose, onAdd }) {
               <TouchableOpacity
                 onPress={onClose}
                 style={[styles.closeBtn, { backgroundColor: colors.surfaceMuted }]}
+                accessibilityLabel="Close"
               >
                 <Text style={{ fontSize: 16, color: colors.textSecondary }}>✕</Text>
               </TouchableOpacity>
@@ -63,6 +86,7 @@ export default function CustomItemModal({ visible, onClose, onAdd }) {
               returnKeyType="next"
               onSubmitEditing={() => priceInputRef.current?.focus()}
               blurOnSubmit={false}
+              testID="custom-item-name-input"
             />
 
             <Text style={[styles.label, { color: colors.text }]}>Price</Text>
@@ -86,6 +110,7 @@ export default function CustomItemModal({ visible, onClose, onAdd }) {
                 onChangeText={setPrice}
                 returnKeyType="done"
                 onSubmitEditing={handleAdd}
+                testID="custom-item-price-input"
               />
             </View>
 
@@ -93,22 +118,22 @@ export default function CustomItemModal({ visible, onClose, onAdd }) {
               style={[
                 styles.submitBtn,
                 { backgroundColor: colors.primary },
-                (!name || !price) && { opacity: 0.5 },
+                !isFormValid && { opacity: 0.5 },
               ]}
               onPress={handleAdd}
-              disabled={!name || !price}
+              disabled={!isFormValid}
+              testID="custom-item-add-button"
             >
               <Text style={[styles.submitText, { color: colors.onPrimary }]}>+ Add to Cart</Text>
             </TouchableOpacity>
-          </KeyboardAwareForm>
+          </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  modalBg: { flex: 1, justifyContent: 'flex-end' },
   modalContent: {
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,

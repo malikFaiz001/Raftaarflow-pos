@@ -126,6 +126,7 @@ export interface ThemeContextType {
   colors: ThemeColors;
   preference: ThemePreference;
   resolvedMode: 'light' | 'dark';
+  isDark: boolean;
   ready: boolean;
   setPreference: (next: ThemePreference) => Promise<void>;
 }
@@ -136,6 +137,7 @@ const defaultContextValue: ThemeContextType = {
   colors: lightColors,
   preference: 'light',
   resolvedMode: 'light',
+  isDark: false,
   ready: false,
   setPreference: async () => {},
 };
@@ -188,11 +190,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const resolvedMode: 'light' | 'dark' =
     preference === 'system' ? (systemScheme === 'dark' ? 'dark' : 'light') : preference;
 
-  const colors = resolvedMode === 'dark' ? darkColors : lightColors;
+  const isDark = resolvedMode === 'dark';
+  const colors = isDark ? darkColors : lightColors;
 
   const value = useMemo(
-    () => ({ colors, preference, resolvedMode, ready, setPreference }),
-    [colors, preference, resolvedMode, ready, setPreference]
+    () => ({ colors, preference, resolvedMode, isDark, ready, setPreference }),
+    [colors, preference, resolvedMode, isDark, ready, setPreference]
   );
 
   return (

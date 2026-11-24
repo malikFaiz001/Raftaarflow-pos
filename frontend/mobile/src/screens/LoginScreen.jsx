@@ -101,11 +101,11 @@ export default function LoginScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.background : '#FFFFFF' }]}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardView}
       >
         <ScrollView
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: 220 }]}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: 40 }]}
           keyboardShouldPersistTaps="handled"
         >
           {/* Brand Header: Seamless Logo with zero sticker framing */}
@@ -120,23 +120,23 @@ export default function LoginScreen() {
 
           {/* Login Card */}
           <View style={[styles.card, { backgroundColor: isDark ? colors.surface : '#FFFFFF', borderColor: isDark ? colors.border : '#E2E8F0' }]}>
-            <Text style={[styles.cardHeader, { color: colors.text }]}>Sign in to your shift</Text>
-            <Text style={[styles.cardDesc, { color: colors.textSecondary }]}>
+            <Text style={[styles.cardHeader, { color: isDark ? colors.text : '#0F2942' }]}>Sign in to your shift</Text>
+            <Text style={[styles.cardDesc, { color: isDark ? colors.textSecondary : '#64748B' }]}>
               Enter your individual cashier credentials to begin transactions.
             </Text>
 
-            <Text style={[styles.label, { color: colors.text }]}>Username</Text>
+            <Text style={[styles.label, { color: isDark ? colors.text : '#0F2942' }]}>Username</Text>
             <TextInput
               style={[
                 styles.input,
                 {
-                  backgroundColor: colors.input,
-                  borderColor: usernameError ? '#EF4444' : colors.border,
-                  color: colors.text,
+                  backgroundColor: isDark ? colors.input : '#F8FAFC',
+                  borderColor: usernameError ? '#EF4444' : (isDark ? colors.border : '#CBD5E1'),
+                  color: isDark ? colors.text : '#0F2942',
                 },
               ]}
               placeholder="e.g. cashier_alice"
-              placeholderTextColor={colors.textSecondary}
+              placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
               autoCapitalize="none"
               autoCorrect={false}
               value={username}
@@ -148,20 +148,20 @@ export default function LoginScreen() {
             />
             <InlineFieldValidation error={usernameError} />
 
-            <Text style={[styles.label, { color: colors.text }]}>Password</Text>
+            <Text style={[styles.label, { color: isDark ? colors.text : '#0F2942' }]}>Password</Text>
             <View
               style={[
                 styles.passwordInputContainer,
                 {
-                  backgroundColor: colors.input,
-                  borderColor: passwordError ? '#EF4444' : colors.border,
+                  backgroundColor: isDark ? colors.input : '#F8FAFC',
+                  borderColor: passwordError ? '#EF4444' : (isDark ? colors.border : '#CBD5E1'),
                 },
               ]}
             >
               <TextInput
-                style={[styles.passwordInput, { color: colors.text }]}
+                style={[styles.passwordInput, { color: isDark ? colors.text : '#0F2942' }]}
                 placeholder="••••••••"
-                placeholderTextColor={colors.textSecondary}
+                placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
                 secureTextEntry={!passwordVisible}
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -194,8 +194,10 @@ export default function LoginScreen() {
                 onPress={() => setRememberMe((prev) => !prev)}
                 style={[
                   styles.rememberMeCheckbox,
-                  rememberMe && { backgroundColor: colors.primary, borderColor: colors.primary },
-                  { borderColor: colors.border },
+                  {
+                    borderColor: rememberMe ? (colors.primary || '#10A37F') : (isDark ? colors.border : '#CBD5E1'),
+                    backgroundColor: rememberMe ? (colors.primary || '#10A37F') : (isDark ? colors.surface : '#FFFFFF'),
+                  },
                 ]}
                 accessibilityLabel={rememberMe ? 'Remember me checked' : 'Remember me unchecked'}
                 accessibilityRole="checkbox"
@@ -207,7 +209,7 @@ export default function LoginScreen() {
                 onPress={() => setRememberMe((prev) => !prev)}
                 style={styles.rememberMeLabelContainer}
               >
-                <Text style={[styles.rememberMeLabel, { color: colors.text }]}>
+                <Text style={[styles.rememberMeLabel, { color: isDark ? colors.text : '#0F2942' }]}>
                   Remember me
                 </Text>
               </TouchableOpacity>
@@ -216,23 +218,23 @@ export default function LoginScreen() {
                 style={styles.forgotPasswordContainer}
                 accessibilityLabel="Forgot password"
               >
-                <Text style={[styles.forgotPasswordText, { color: colors.primary }]}>
+                <Text style={[styles.forgotPasswordText, { color: colors.primary || '#10A37F' }]}>
                   Forgot Password?
                 </Text>
               </TouchableOpacity>
             </View>
 
             {!!infoMessage && (
-              <View style={[styles.successBanner, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}>
+              <View style={[styles.successBanner, { backgroundColor: isDark ? '#064E3B' : '#ECFDF5', borderColor: isDark ? '#059669' : '#A7F3D0' }]}>
                 <Text style={styles.successIcon}>✓</Text>
-                <Text style={styles.successText}>{infoMessage}</Text>
+                <Text style={[styles.successText, { color: isDark ? '#6EE7B7' : '#059669' }]}>{infoMessage}</Text>
               </View>
             )}
 
             {!!errorMessage && (
-              <View style={[styles.errorBanner, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}>
+              <View style={[styles.errorBanner, { backgroundColor: isDark ? '#451A1A' : '#FEF2F2', borderColor: isDark ? '#DC2626' : '#FECACA' }]}>
                 <Text style={styles.errorIcon}>⚠️</Text>
-                <Text style={styles.errorText}>{errorMessage}</Text>
+                <Text style={[styles.errorText, { color: isDark ? '#FCA5A5' : '#DC2626' }]}>{errorMessage}</Text>
               </View>
             )}
 
@@ -246,16 +248,16 @@ export default function LoginScreen() {
             <TouchableOpacity
               style={[
                 styles.loginBtn,
-                { backgroundColor: colors.primary },
+                { backgroundColor: colors.primary || '#10A37F' },
                 (submitting || lockoutSeconds > 0) && styles.loginBtnDisabled,
               ]}
               onPress={handleLogin}
               disabled={submitting || lockoutSeconds > 0}
             >
               {submitting ? (
-                <ActivityIndicator color={colors.onPrimary} />
+                <ActivityIndicator color={colors.onPrimary || '#FFFFFF'} />
               ) : (
-                <Text style={[styles.loginBtnText, { color: colors.onPrimary }]}>Start Shift →</Text>
+                <Text style={[styles.loginBtnText, { color: colors.onPrimary || '#FFFFFF' }]}>Start Shift →</Text>
               )}
             </TouchableOpacity>
 
@@ -265,8 +267,9 @@ export default function LoginScreen() {
               disabled={submitting}
               accessibilityLabel="Create account"
             >
-              <Text style={[styles.registerLinkText, { color: colors.primary }]}>
-                New cashier? Create your account →
+              <Text style={styles.registerLinkText}>
+                <Text style={{ color: isDark ? colors.textSecondary : '#0F2942' }}>New cashier? </Text>
+                <Text style={{ color: colors.primary || '#10A37F', fontWeight: '700' }}>Create your account →</Text>
               </Text>
             </TouchableOpacity>
           </View>

@@ -9,6 +9,7 @@ import {
   StyleSheet,
   Platform,
   ScrollView,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { categoryService } from '../services/api';
@@ -243,14 +244,18 @@ export default function AddCategoryModal({
       transparent
       onRequestClose={isSaving ? undefined : onClose}
     >
-      <View style={[styles.overlay, { backgroundColor: 'rgba(0, 0, 0, 0.65)' }]}>
-        <View style={[styles.card, { backgroundColor: cardBg, borderColor: colors.border }]}>
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingBottom: 12 }}
-            testID="add-category-form"
-          >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+      >
+        <View style={[styles.overlay, { backgroundColor: 'rgba(0, 0, 0, 0.65)' }]}>
+          <View style={[styles.card, { backgroundColor: cardBg, borderColor: colors.border }]}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: 40 }}
+              testID="add-category-form"
+            >
             {/* Header */}
             <View style={styles.header}>
               <View>
@@ -429,7 +434,8 @@ export default function AddCategoryModal({
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </KeyboardAvoidingView>
+  </Modal>
   );
 }
 

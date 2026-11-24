@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   Platform,
   ScrollView,
+  KeyboardAvoidingView,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { receivingService } from '../services/api';
@@ -77,22 +78,26 @@ export const ReceiveStockModal = ({ visible, product, onClose, onSuccess }) => {
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
-      <View style={styles.overlay}>
-        <View style={[styles.modalBox, { backgroundColor: colors.card || '#FFFFFF' }]}>
-          <Text style={[styles.title, { color: colors.text || '#0F172A' }]}>
-            Receive Stock
-          </Text>
-          <Text style={[styles.subtitle, { color: colors.textSecondary || '#64748B' }]}>
-            {product.name} ({product.unit || 'Piece'}) • Current Stock: {product.stock}
-            {product.category_name ? ` • ${product.category_name}` : ''}
-          </Text>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+      >
+        <View style={styles.overlay}>
+          <View style={[styles.modalBox, { backgroundColor: colors.card || '#FFFFFF' }]}>
+            <Text style={[styles.title, { color: colors.text || '#0F172A' }]}>
+              Receive Stock
+            </Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary || '#64748B' }]}>
+              {product.name} ({product.unit || 'Piece'}) • Current Stock: {product.stock}
+              {product.category_name ? ` • ${product.category_name}` : ''}
+            </Text>
 
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingBottom: 12 }}
-            testID="receive-stock-form"
-          >
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: 40 }}
+              testID="receive-stock-form"
+            >
             <View style={styles.formGroup}>
               <Text style={[styles.label, { color: colors.text || '#0F172A' }]}>Quantity Received *</Text>
               <TextInput
@@ -183,7 +188,8 @@ export const ReceiveStockModal = ({ visible, product, onClose, onSuccess }) => {
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </KeyboardAvoidingView>
+  </Modal>
   );
 };
 

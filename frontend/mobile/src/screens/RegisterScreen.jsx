@@ -33,6 +33,7 @@ import VariantSelectionModal from '../components/VariantSelectionModal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import CategoryFilterBar from '../components/CategoryFilterBar';
 import { offlineDb } from '../services/offlineDb';
+import { printOrShareReceipt } from '../services/receiptService';
 import CartStore from '../store/cartStore';
 import { groupProductFamilies } from '../utils/productGrouping';
 import {
@@ -86,6 +87,7 @@ export default function RegisterScreen({ navigation }) {
   const [variantModalProduct, setVariantModalProduct] = useState(null);
   const [cashReceived, setCashReceived] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [checkoutAction, setCheckoutAction] = useState(null); // 'save' | 'print' | null
 
   // Completed sale confirmation modal
   const [completedSale, setCompletedSale] = useState(null);
@@ -261,7 +263,7 @@ export default function RegisterScreen({ navigation }) {
       if (!aInStock && bInStock) return 1;
       return a.name.localeCompare(b.name);
     });
-  }, [products, category, query]);
+  }, [products, category, query, categories]);
 
   // Cart Calculations
   const { totalItems, totalPrice, totalProfit } = useMemo(() => {
@@ -334,138 +336,201 @@ export default function RegisterScreen({ navigation }) {
     setShowConfirmModal(true);
   };
 
-  const executeCheckout = async () => {
-    if (totalItems === 0 || isSubmitting) return;
-
-    setIsSubmitting(true);
-    try {
-      const activeKey = idempotencyKey || generateUUIDv4();
-      if (!idempotencyKey) {
-        setIdempotencyKey(activeKey);
-      }
-
-      const itemsPayload = Object.values(cart).map(({ item, qty, finalPrice, billDescription }) => {
-        const isCustom = item.is_custom || String(item.id).startsWith('custom_');
-        return {
-          product_id: isCustom ? null : parseInt(item.id, 10),
-          item_name: item.name.trim(),
-          quantity: qty,
-          unit_sale_price: Number(finalPrice).toFixed(2),
-          unit_cost_price: null,
-          cost_unknown: isCustom,
-          is_custom: isCustom,
-          bill_description: billDescription?.trim() || null,
-        };
-      });
-
-      const receivedNum = cashReceived ? parseFloat(cashReceived) : totalPrice;
-      if (isNaN(receivedNum) || receivedNum < totalPrice) {
-        Toast.show({
-          type: 'error',
-          text1: 'Insufficient Cash Tendered',
-          text2: `Received PKR ${isNaN(receivedNum) ? '0.00' : receivedNum.toFixed(2)} is less than total payable PKR ${totalPrice.toFixed(2)}.`,
+  const handleCheckoutError = (e, activeKey) => {
+    if (e?.response?.status === 401 || e?.status === 401) {
+      setSessionExpired(true);
+      return;
+    }
+    const isTimeout =
+      e?.code === 'ECONNABORTED' ||
+      (e?.message && e.message.toLowerCase().includes('timeout')) ||
+      e?.response?.status === 504 ||
+      e?.status === 504;
+    if (isTimeout) {
+      setCheckoutTimeout({ activeKey });
+      return;
+    }
+    const rawDetail = e?.response?.data?.detail || e?.data?.detail || e?.message || '';
+    if (rawDetail.includes('is archived and cannot be sold') || e?.response?.status === 409 || e?.status === 409) {
+      if (rawDetail.includes('is archived and cannot be sold')) {
+        let matchingCartItemId = null;
+        for (const [id, cartItem] of Object.entries(cart)) {
+          if (rawDetail.includes(cartItem.item.name) || (cartItem.item.variant_name && rawDetail.includes(cartItem.item.variant_name))) {
+            matchingCartItemId = id;
+            break;
+          }
+        }
+        setArchivedItemConflict({
+          message: rawDetail,
+          itemId: matchingCartItemId,
         });
         return;
       }
-      const changeDue = receivedNum - totalPrice;
+    }
+    // Preserve key on error so retry uses identical idempotency key
+    Toast.show({ type: 'error', text1: 'Checkout Failed', text2: mapApiError(e).userMessage });
+  };
 
-      const payload = {
-        idempotency_key: activeKey,
-        items: itemsPayload,
-        payment_method: 'cash',
-        total_amount: Number(totalPrice).toFixed(2),
-        items_count: totalItems,
-        cash_received: Number(receivedNum).toFixed(2),
-        change_due: Number(changeDue).toFixed(2),
-        cash_session_id: activeCashSession?.id || null,
+  const submitSale = async () => {
+    const activeKey = idempotencyKey || generateUUIDv4();
+    if (!idempotencyKey) {
+      setIdempotencyKey(activeKey);
+    }
+
+    const itemsPayload = Object.values(cart).map(({ item, qty, finalPrice, billDescription }) => {
+      const isCustom = item.is_custom || String(item.id).startsWith('custom_');
+      return {
+        product_id: isCustom ? null : parseInt(item.id, 10),
+        item_name: item.name.trim(),
+        quantity: qty,
+        unit_sale_price: Number(finalPrice).toFixed(2),
+        unit_cost_price: null,
+        cost_unknown: isCustom,
+        is_custom: isCustom,
+        bill_description: billDescription?.trim() || null,
       };
+    });
 
-      let result;
-      try {
-        result = await checkoutService.processCheckout(payload);
-      } catch (networkErr) {
-        // Offline resilience (OFF-03): queue transaction in durable local outbox
-        const isOffline =
-          !networkErr?.status ||
-          networkErr?.status === 0 ||
-          networkErr?.code === 'ECONNABORTED' ||
-          networkErr?.message === 'Network Error';
-
-        if (isOffline) {
-          await offlineDb.enqueueOutbox('CHECKOUT', payload);
-          result = {
-            id: `offline_${Date.now()}`,
-            sale_number: `OFFLINE-${activeKey.slice(0, 8).toUpperCase()}`,
-            total_amount: payload.total_amount,
-            status: 'queued_offline',
-            cash_received: payload.cash_received,
-            change_due: payload.change_due,
-            items_count: totalItems,
-            created_at: new Date().toISOString(),
-          };
-          Toast.show({
-            type: 'info',
-            text1: 'Saved Offline',
-            text2: 'Receipt recorded offline. Will sync when reconnected.',
-          });
-        } else {
-          throw networkErr;
-        }
-      }
-
-      // On successful completion
-      setShowConfirmModal(false);
-      setCompletedSale({
-        ...result,
-        items: Object.values(cart),
+    const receivedNum = cashReceived ? parseFloat(cashReceived) : totalPrice;
+    if (isNaN(receivedNum) || receivedNum < totalPrice) {
+      Toast.show({
+        type: 'error',
+        text1: 'Insufficient Cash Tendered',
+        text2: `Received PKR ${isNaN(receivedNum) ? '0.00' : receivedNum.toFixed(2)} is less than total payable PKR ${totalPrice.toFixed(2)}.`,
       });
+      return null;
+    }
+    const changeDue = receivedNum - totalPrice;
+
+    const payload = {
+      idempotency_key: activeKey,
+      items: itemsPayload,
+      payment_method: 'cash',
+      total_amount: Number(totalPrice).toFixed(2),
+      items_count: totalItems,
+      cash_received: Number(receivedNum).toFixed(2),
+      change_due: Number(changeDue).toFixed(2),
+      cash_session_id: activeCashSession?.id || null,
+    };
+
+    let result;
+    try {
+      result = await checkoutService.processCheckout(payload);
+    } catch (networkErr) {
+      // Offline resilience (OFF-03): queue transaction in durable local outbox
+      const isOffline =
+        !networkErr?.status ||
+        networkErr?.status === 0 ||
+        networkErr?.code === 'ECONNABORTED' ||
+        networkErr?.message === 'Network Error';
+
+      if (isOffline) {
+        await offlineDb.enqueueOutbox('CHECKOUT', payload);
+        result = {
+          id: `offline_${Date.now()}`,
+          sale_number: `OFFLINE-${activeKey.slice(0, 8).toUpperCase()}`,
+          total_amount: payload.total_amount,
+          status: 'queued_offline',
+          cash_received: payload.cash_received,
+          change_due: payload.change_due,
+          items_count: totalItems,
+          created_at: new Date().toISOString(),
+        };
+        Toast.show({
+          type: 'info',
+          text1: 'Saved Offline',
+          text2: 'Receipt recorded offline. Will sync when reconnected.',
+        });
+      } else {
+        throw networkErr;
+      }
+    }
+
+    return {
+      ...result,
+      items: Object.values(cart),
+      cash_received: payload.cash_received,
+      change_due: payload.change_due,
+    };
+  };
+
+  const handleSaveSale = async () => {
+    if (totalItems === 0 || isSubmitting) return;
+
+    setIsSubmitting(true);
+    setCheckoutAction('save');
+    const activeKey = idempotencyKey || generateUUIDv4();
+    try {
+      const completed = await submitSale();
+      if (!completed) return;
+
+      // Close modal and present completed sale
+      setShowConfirmModal(false);
+      setCompletedSale(completed);
 
       // Clear cart ONLY on confirmed success
       await offlineDb.clearCart();
       setCart({});
       setCashReceived('');
-      // Reset key so next sale generates a fresh one
       setIdempotencyKey(null);
-      // Refresh inventory stock levels and active cash drawer totals
       loadProducts();
       fetchActiveCashSession();
+
+      Toast.show({
+        type: 'success',
+        text1: 'Sale Saved Successfully',
+        text2: `Receipt #${completed.sale_number} recorded.`,
+      });
     } catch (e) {
-      if (e?.response?.status === 401 || e?.status === 401) {
-        setSessionExpired(true);
-        return;
-      }
-      const isTimeout =
-        e?.code === 'ECONNABORTED' ||
-        (e?.message && e.message.toLowerCase().includes('timeout')) ||
-        e?.response?.status === 504 ||
-        e?.status === 504;
-      if (isTimeout) {
-        setCheckoutTimeout({ activeKey });
-        return;
-      }
-      const rawDetail = e?.response?.data?.detail || e?.data?.detail || e?.message || '';
-      if (rawDetail.includes('is archived and cannot be sold') || e?.response?.status === 409 || e?.status === 409) {
-        if (rawDetail.includes('is archived and cannot be sold')) {
-          let matchingCartItemId = null;
-          for (const [id, cartItem] of Object.entries(cart)) {
-            if (rawDetail.includes(cartItem.item.name) || (cartItem.item.variant_name && rawDetail.includes(cartItem.item.variant_name))) {
-              matchingCartItemId = id;
-              break;
-            }
-          }
-          setArchivedItemConflict({
-            message: rawDetail,
-            itemId: matchingCartItemId,
-          });
-          return;
-        }
-      }
-      // Preserve key on error so retry uses identical idempotency key
-      Toast.show({ type: 'error', text1: 'Checkout Failed', text2: mapApiError(e).userMessage });
+      handleCheckoutError(e, activeKey);
     } finally {
       setIsSubmitting(false);
+      setCheckoutAction(null);
     }
   };
+
+  const handlePrintBill = async () => {
+    if (totalItems === 0 || isSubmitting) return;
+
+    setIsSubmitting(true);
+    setCheckoutAction('print');
+    const activeKey = idempotencyKey || generateUUIDv4();
+    try {
+      const completed = await submitSale();
+      if (!completed) return;
+
+      // Close modal and present completed sale
+      setShowConfirmModal(false);
+      setCompletedSale(completed);
+
+      // Clear cart ONLY on confirmed success
+      await offlineDb.clearCart();
+      setCart({});
+      setCashReceived('');
+      setIdempotencyKey(null);
+      loadProducts();
+      fetchActiveCashSession();
+
+      // Attempt thermal printing with PDF fallback
+      try {
+        await printOrShareReceipt(completed, shopSettings);
+      } catch (printErr) {
+        console.warn('Printing / PDF fallback notice:', printErr);
+        Toast.show({
+          type: 'info',
+          text1: 'Sale Saved',
+          text2: 'Sale is recorded. Receipt printing could not launch.',
+        });
+      }
+    } catch (e) {
+      handleCheckoutError(e, activeKey);
+    } finally {
+      setIsSubmitting(false);
+      setCheckoutAction(null);
+    }
+  };
+
+  const executeCheckout = handlePrintBill;
 
   // Barcode search / scan handler
   const handleBarcodeScanOrSubmit = (code) => {
@@ -1090,31 +1155,56 @@ export default function RegisterScreen({ navigation }) {
                       </View>
                     )}
 
-                    {/* Primary Emerald Print Bill CTA */}
-                    <TouchableOpacity
-                      style={[
-                        styles.printBillBtn,
-                        {
-                          backgroundColor: isUnderpaid ? '#94A3B8' : colors.primary,
-                          marginTop: 14,
-                        },
-                        (isSubmitting || isUnderpaid) && { opacity: 0.7 },
-                      ]}
-                      onPress={executeCheckout}
-                      disabled={isSubmitting || isUnderpaid}
-                      activeOpacity={0.8}
-                    >
-                      {isSubmitting ? (
-                        <ActivityIndicator color={colors.onPrimary} />
-                      ) : (
-                        <View style={styles.printBtnContent}>
-                          <Text style={{ fontSize: 18, marginRight: 8, color: colors.onPrimary }}>{isUnderpaid ? '⚠️' : '🖨️'}</Text>
-                          <Text style={[styles.printBtnText, { color: colors.onPrimary }]}>
-                            {isUnderpaid ? 'Insufficient Cash Tender' : 'Print Bill'}
-                          </Text>
-                        </View>
-                      )}
-                    </TouchableOpacity>
+                    {/* Side-by-side Checkout Actions: Save Sale & Print Bill */}
+                    <View style={styles.checkoutActionsRow}>
+                      {/* Secondary Outlined Navy Button: Save Sale */}
+                      <TouchableOpacity
+                        style={[
+                          styles.saveSaleBtn,
+                          (isSubmitting || isUnderpaid) && { opacity: 0.6 },
+                        ]}
+                        onPress={handleSaveSale}
+                        disabled={isSubmitting || isUnderpaid}
+                        activeOpacity={0.8}
+                        testID="checkout-save-sale-btn"
+                        accessibilityLabel="Save Sale"
+                        accessibilityRole="button"
+                      >
+                        {isSubmitting && checkoutAction === 'save' ? (
+                          <ActivityIndicator color="#0F2942" size="small" />
+                        ) : (
+                          <Text style={styles.saveSaleBtnText}>Save Sale</Text>
+                        )}
+                      </TouchableOpacity>
+
+                      {/* Primary Emerald Button: Print Bill */}
+                      <TouchableOpacity
+                        style={[
+                          styles.printBillBtn,
+                          {
+                            backgroundColor: isUnderpaid ? '#94A3B8' : '#10A37F',
+                          },
+                          (isSubmitting || isUnderpaid) && { opacity: 0.7 },
+                        ]}
+                        onPress={handlePrintBill}
+                        disabled={isSubmitting || isUnderpaid}
+                        activeOpacity={0.8}
+                        testID="checkout-print-bill-btn"
+                        accessibilityLabel={isUnderpaid ? 'Insufficient Cash Tender' : 'Print Bill'}
+                        accessibilityRole="button"
+                      >
+                        {isSubmitting && checkoutAction === 'print' ? (
+                          <ActivityIndicator color="#FFFFFF" size="small" />
+                        ) : (
+                          <View style={styles.printBtnContent}>
+                            <Text style={{ fontSize: 16, marginRight: 6, color: '#FFFFFF' }}>{isUnderpaid ? '⚠️' : '🖨️'}</Text>
+                            <Text style={styles.printBtnText}>
+                              {isUnderpaid ? 'Insufficient Cash' : 'Print Bill'}
+                            </Text>
+                          </View>
+                        )}
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 );
               })()}
@@ -1568,16 +1658,38 @@ const styles = StyleSheet.create({
   summaryBottomRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   profitLabel: { fontSize: 12, fontWeight: '600' },
   profitValue: { fontSize: 13, fontWeight: '800' },
-  printBillBtn: {
+  checkoutActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 14,
+    marginBottom: 12,
+    width: '100%',
+  },
+  saveSaleBtn: {
+    flex: 1,
+    borderWidth: 1.5,
+    borderColor: '#0F2942',
+    backgroundColor: 'transparent',
     borderRadius: 14,
-    paddingVertical: 16,
+    paddingVertical: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 6,
-    marginBottom: 12,
+  },
+  saveSaleBtnText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0F2942',
+  },
+  printBillBtn: {
+    flex: 1,
+    borderRadius: 14,
+    paddingVertical: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   printBtnContent: { flexDirection: 'row', alignItems: 'center' },
-  printBtnText: { fontSize: 16, fontWeight: '800' },
+  printBtnText: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
   cashDrawerHeaderBtn: {
     backgroundColor: '#ECFDF5',
     paddingHorizontal: 10,

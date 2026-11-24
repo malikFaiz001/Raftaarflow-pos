@@ -93,16 +93,34 @@ android {
             keyPassword 'android'
         }
         release {
-            if (project.hasProperty('MYAPP_UPLOAD_STORE_FILE')) {
-                storeFile file(MYAPP_UPLOAD_STORE_FILE)
-                storePassword MYAPP_UPLOAD_STORE_PASSWORD
-                keyAlias MYAPP_UPLOAD_KEY_ALIAS
-                keyPassword MYAPP_UPLOAD_KEY_PASSWORD
+            def storeFilePath = project.findProperty('MYAPP_UPLOAD_STORE_FILE')
+            def storePasswordVal = project.findProperty('MYAPP_UPLOAD_STORE_PASSWORD')
+            def keyAliasVal = project.findProperty('MYAPP_UPLOAD_KEY_ALIAS')
+            def keyPasswordVal = project.findProperty('MYAPP_UPLOAD_KEY_PASSWORD')
+
+            if (!storeFilePath) {
+                def userGradleProps = new File(System.getProperty('user.home'), '.gradle/gradle.properties')
+                if (userGradleProps.exists()) {
+                    def props = new Properties()
+                    userGradleProps.withInputStream { props.load(it) }
+                    storeFilePath = props.getProperty('MYAPP_UPLOAD_STORE_FILE')
+                    storePasswordVal = props.getProperty('MYAPP_UPLOAD_STORE_PASSWORD')
+                    keyAliasVal = props.getProperty('MYAPP_UPLOAD_KEY_ALIAS')
+                    keyPasswordVal = props.getProperty('MYAPP_UPLOAD_KEY_PASSWORD')
+                }
+            }
+
+            if (storeFilePath && storePasswordVal && keyAliasVal && keyPasswordVal) {
+                def resolvedStoreFile = file(storeFilePath)
+                if (!resolvedStoreFile.exists()) {
+                    throw new GradleException("Release keystore not found at: ${resolvedStoreFile.absolutePath}")
+                }
+                storeFile resolvedStoreFile
+                storePassword storePasswordVal
+                keyAlias keyAliasVal
+                keyPassword keyPasswordVal
             } else {
-                storeFile file('debug.keystore')
-                storePassword 'android'
-                keyAlias 'androiddebugkey'
-                keyPassword 'android'
+                throw new GradleException("Release build requires signing configuration (MYAPP_UPLOAD_STORE_FILE, MYAPP_UPLOAD_KEY_ALIAS, MYAPP_UPLOAD_STORE_PASSWORD, MYAPP_UPLOAD_KEY_PASSWORD). Release build cannot proceed with debug keys.")
             }
         }
     }

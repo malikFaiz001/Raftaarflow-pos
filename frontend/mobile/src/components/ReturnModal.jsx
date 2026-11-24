@@ -11,6 +11,7 @@ import {
   Switch,
   Platform,
   ScrollView,
+  KeyboardAvoidingView,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { returnService } from '../services/api';
@@ -117,21 +118,25 @@ export const ReturnModal = ({ visible, sale, onClose, onSuccess }) => {
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
-      <View style={styles.overlay}>
-        <View style={[styles.modalBox, { backgroundColor: colors.card || '#FFFFFF' }]}>
-          <Text style={[styles.title, { color: colors.text || '#0F172A' }]}>
-            Process Return & Refund
-          </Text>
-          <Text style={[styles.subtitle, { color: colors.textSecondary || '#64748B' }]}>
-            Receipt #{sale.sale_number} • Total: PKR {parseFloat(sale.total_amount).toFixed(2)}
-          </Text>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+      >
+        <View style={styles.overlay}>
+          <View style={[styles.modalBox, { backgroundColor: colors.card || '#FFFFFF' }]}>
+            <Text style={[styles.title, { color: colors.text || '#0F172A' }]}>
+              Process Return & Refund
+            </Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary || '#64748B' }]}>
+              Receipt #{sale.sale_number} • Total: PKR {parseFloat(sale.total_amount).toFixed(2)}
+            </Text>
 
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingBottom: 12 }}
-            testID="return-form"
-          >
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: 40 }}
+              testID="return-form"
+            >
             {items.map((item) => {
               const retInfo = returnItems[item.id];
               const maxQty = parseFloat(item.quantity);
@@ -226,7 +231,8 @@ export const ReturnModal = ({ visible, sale, onClose, onSuccess }) => {
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </KeyboardAvoidingView>
+  </Modal>
   );
 };
 

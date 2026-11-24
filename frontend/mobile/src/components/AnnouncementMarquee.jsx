@@ -6,15 +6,13 @@ import {
   StyleSheet,
   Animated,
   Easing,
-  Dimensions,
 } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 
 const DEFAULT_ANNOUNCEMENTS = [
-  { icon: '✨', text: 'Raftar Flow POS · Live Register 01' },
-  { icon: '⚡', text: 'Fast Thermal Billing & Real-Time Stock Sync' },
-  { icon: '🇵🇰', text: 'Currency: PKR (Rs.)' },
-  { icon: '🛡️', text: 'Multi-Tenant Offline-Ready Data Protection' },
+  { icon: '✨', text: 'Raftar Flow POS · Product by Bitneka Technologies' },
+  { icon: '📞', text: 'Customer Support & Inquiries: +923330200750' },
+  { icon: '⚡', text: 'Fast Thermal Billing & Live Stock Sync' },
 ];
 
 export default function AnnouncementMarquee({
@@ -23,7 +21,6 @@ export default function AnnouncementMarquee({
   testID = 'announcement-marquee',
 }) {
   const { isDark } = useTheme();
-  const screenWidth = Dimensions.get('window').width;
   const [contentWidth, setContentWidth] = useState(0);
   const animatedValue = useRef(new Animated.Value(0)).current;
 
@@ -74,7 +71,7 @@ export default function AnnouncementMarquee({
   return (
     <View
       testID={testID}
-      accessibilityRole="banner"
+      accessibilityRole="header"
       accessibilityLabel="System Announcements Marquee"
       style={[
         styles.container,

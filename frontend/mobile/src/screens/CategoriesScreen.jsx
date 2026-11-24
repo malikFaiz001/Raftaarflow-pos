@@ -10,6 +10,7 @@ import {
   View,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { categoryService } from '../services/api';
@@ -327,44 +328,50 @@ export default function CategoriesScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={[styles.modalBg, { backgroundColor: colors.modalOverlay || 'rgba(15,23,42,0.5)' }]}
         >
-          <View style={[styles.modalContent, { backgroundColor: colors.card, borderColor: colors.cardBorder, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: colors.text }]}>Edit Category Name</Text>
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  backgroundColor: colors.input,
-                  borderColor: editNameError ? '#EF4444' : colors.border,
-                  color: colors.text,
-                },
-              ]}
-              placeholder="e.g. Beverages"
-              placeholderTextColor={colors.textSecondary}
-              value={editName}
-              onChangeText={(t) => {
-                setEditName(t);
-                if (editNameError) setEditNameError('');
-              }}
-              autoFocus
-            />
-            <InlineFieldValidation error={editNameError} />
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={[styles.modalBtn, styles.cancelBtn, { backgroundColor: colors.surfaceSubtle }]}
-                onPress={() => setEditModalVisible(false)}
-                disabled={isSaving}
-              >
-                <Text style={[styles.cancelText, { color: colors.textSecondary }]}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.modalBtn, styles.saveBtn, { backgroundColor: colors.primary }, isSaving && { opacity: 0.7 }]}
-                onPress={handleSaveEdit}
-                disabled={isSaving}
-              >
-                <Text style={styles.saveText}>{isSaving ? 'Saving...' : 'Save'}</Text>
-              </TouchableOpacity>
+          <ScrollView
+            contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 16 }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={[styles.modalContent, { backgroundColor: colors.card, borderColor: colors.cardBorder, borderWidth: 1 }]}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Edit Category Name</Text>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.input,
+                    borderColor: editNameError ? '#EF4444' : colors.border,
+                    color: colors.text,
+                  },
+                ]}
+                placeholder="e.g. Beverages"
+                placeholderTextColor={colors.textSecondary}
+                value={editName}
+                onChangeText={(t) => {
+                  setEditName(t);
+                  if (editNameError) setEditNameError('');
+                }}
+                autoFocus
+              />
+              <InlineFieldValidation error={editNameError} />
+              <View style={styles.modalActions}>
+                <TouchableOpacity
+                  style={[styles.modalBtn, styles.cancelBtn, { backgroundColor: colors.surfaceSubtle }]}
+                  onPress={() => setEditModalVisible(false)}
+                  disabled={isSaving}
+                >
+                  <Text style={[styles.cancelText, { color: colors.textSecondary }]}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.modalBtn, styles.saveBtn, { backgroundColor: colors.primary }, isSaving && { opacity: 0.7 }]}
+                  onPress={handleSaveEdit}
+                  disabled={isSaving}
+                >
+                  <Text style={styles.saveText}>{isSaving ? 'Saving...' : 'Save'}</Text>
+                </TouchableOpacity>
+              </View>
             </View>
-          </View>
+          </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
 

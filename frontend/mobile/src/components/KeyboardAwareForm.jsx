@@ -8,6 +8,7 @@ import {
   StyleSheet,
   findNodeHandle,
   UIManager,
+  KeyboardAvoidingView,
 } from 'react-native';
 
 /**
@@ -115,45 +116,50 @@ const KeyboardAwareForm = forwardRef(function KeyboardAwareForm(
     : basePaddingBottom;
 
   return (
-    <TouchableWithoutFeedback
-      onPress={handleDismiss}
-      accessible={false}
-      testID={`${testID}-dismiss-touchable`}
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      style={{ flex: 1 }}
     >
-      <View style={[styles.container, style]} testID={testID}>
-        <ScrollView
-          ref={scrollViewRef}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="none"
-          showsVerticalScrollIndicator={false}
-          scrollEnabled={scrollEnabled}
-          contentContainerStyle={[
-            styles.contentContainer,
-            contentContainerStyle,
-            { paddingBottom: dynamicPaddingBottom },
-          ]}
-          testID={`${testID}-scroll`}
-          {...rest}
-        >
-          {typeof children === 'function'
-            ? children({ scrollToInput, keyboardHeight })
-            : children}
-          {!stickyFooter && footer && (
-            <View style={styles.footerContainer} testID={`${testID}-inline-footer`}>
+      <TouchableWithoutFeedback
+        onPress={handleDismiss}
+        accessible={false}
+        testID={`${testID}-dismiss-touchable`}
+      >
+        <View style={[styles.container, style]} testID={testID}>
+          <ScrollView
+            ref={scrollViewRef}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="none"
+            showsVerticalScrollIndicator={false}
+            scrollEnabled={scrollEnabled}
+            contentContainerStyle={[
+              styles.contentContainer,
+              contentContainerStyle,
+              { paddingBottom: dynamicPaddingBottom },
+            ]}
+            testID={`${testID}-scroll`}
+            {...rest}
+          >
+            {typeof children === 'function'
+              ? children({ scrollToInput, keyboardHeight })
+              : children}
+            {!stickyFooter && footer && (
+              <View style={styles.footerContainer} testID={`${testID}-inline-footer`}>
+                {footer}
+              </View>
+            )}
+          </ScrollView>
+          {stickyFooter && footer && (
+            <View
+              style={[styles.stickyFooter, { bottom: keyboardHeight }]}
+              testID={`${testID}-sticky-footer`}
+            >
               {footer}
             </View>
           )}
-        </ScrollView>
-        {stickyFooter && footer && (
-          <View
-            style={[styles.stickyFooter, { bottom: keyboardHeight }]}
-            testID={`${testID}-sticky-footer`}
-          >
-            {footer}
-          </View>
-        )}
-      </View>
-    </TouchableWithoutFeedback>
+        </View>
+      </TouchableWithoutFeedback>
+    </KeyboardAvoidingView>
   );
 });
 

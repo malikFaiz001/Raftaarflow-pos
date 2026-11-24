@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   Platform,
   ScrollView,
+  KeyboardAvoidingView,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { cashSessionService } from '../services/api';
@@ -211,62 +212,66 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.overlay}>
-        <View style={[styles.modalBox, { backgroundColor: colors.card || '#FFFFFF' }]}>
-          <Text style={[styles.title, { color: colors.text || '#0F172A' }]}>
-            Cash Drawer Management
-          </Text>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+      >
+        <View style={styles.overlay}>
+          <View style={[styles.modalBox, { backgroundColor: colors.card || '#FFFFFF' }]}>
+            <Text style={[styles.title, { color: colors.text || '#0F172A' }]}>
+              Cash Drawer Management
+            </Text>
 
-          {/* Tab Selector */}
-          <View style={styles.tabBar}>
-            {currentSession && (
-              <TouchableOpacity
-                style={[styles.tab, activeTab === 'status' && styles.activeTab]}
-                onPress={() => handleTabChange('status')}
-              >
-                <Text style={[styles.tabText, activeTab === 'status' && styles.activeTabText]}>
-                  Status
-                </Text>
-              </TouchableOpacity>
-            )}
-            {!currentSession && (
-              <TouchableOpacity
-                style={[styles.tab, activeTab === 'open' && styles.activeTab]}
-                onPress={() => handleTabChange('open')}
-              >
-                <Text style={[styles.tabText, activeTab === 'open' && styles.activeTabText]}>
-                  Open Session
-                </Text>
-              </TouchableOpacity>
-            )}
-            {currentSession && (
-              <TouchableOpacity
-                style={[styles.tab, activeTab === 'movement' && styles.activeTab]}
-                onPress={() => handleTabChange('movement')}
-              >
-                <Text style={[styles.tabText, activeTab === 'movement' && styles.activeTabText]}>
-                  Pay In / Out
-                </Text>
-              </TouchableOpacity>
-            )}
-            {currentSession && (
-              <TouchableOpacity
-                style={[styles.tab, activeTab === 'close' && styles.activeTab]}
-                onPress={() => handleTabChange('close')}
-              >
-                <Text style={[styles.tabText, activeTab === 'close' && styles.activeTabText]}>
-                  Close Drawer
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
+            {/* Tab Selector */}
+            <View style={styles.tabBar}>
+              {currentSession && (
+                <TouchableOpacity
+                  style={[styles.tab, activeTab === 'status' && styles.activeTab]}
+                  onPress={() => handleTabChange('status')}
+                >
+                  <Text style={[styles.tabText, activeTab === 'status' && styles.activeTabText]}>
+                    Status
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {!currentSession && (
+                <TouchableOpacity
+                  style={[styles.tab, activeTab === 'open' && styles.activeTab]}
+                  onPress={() => handleTabChange('open')}
+                >
+                  <Text style={[styles.tabText, activeTab === 'open' && styles.activeTabText]}>
+                    Open Session
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {currentSession && (
+                <TouchableOpacity
+                  style={[styles.tab, activeTab === 'movement' && styles.activeTab]}
+                  onPress={() => handleTabChange('movement')}
+                >
+                  <Text style={[styles.tabText, activeTab === 'movement' && styles.activeTabText]}>
+                    Pay In / Out
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {currentSession && (
+                <TouchableOpacity
+                  style={[styles.tab, activeTab === 'close' && styles.activeTab]}
+                  onPress={() => handleTabChange('close')}
+                >
+                  <Text style={[styles.tabText, activeTab === 'close' && styles.activeTabText]}>
+                    Close Drawer
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
 
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingBottom: 12 }}
-            testID="cash-drawer-form"
-          >
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: 40 }}
+              testID="cash-drawer-form"
+            >
             {loading ? (
               <ActivityIndicator size="large" color="#10A37F" style={{ marginVertical: 32 }} />
             ) : activeTab === 'status' && currentSession ? (
@@ -468,6 +473,7 @@ export const CashDrawerModal = ({ visible, onClose, onSessionUpdated }) => {
           </TouchableOpacity>
         </View>
       </View>
+    </KeyboardAvoidingView>
 
       <ConfirmDialog
         visible={discrepancyConfirmVisible}

@@ -43,10 +43,10 @@ export default function EditPricesModal({ visible, cart, onClose, onSave }) {
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={[styles.modalBg, { backgroundColor: colors.overlay }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay }}
       >
-        <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+        <View style={[styles.modalContent, { backgroundColor: colors.surface, maxHeight: '85%' }]}>
           <View style={styles.header}>
             <Text style={[styles.title, { color: colors.text }]}>Edit cart prices</Text>
             <TouchableOpacity
@@ -60,7 +60,12 @@ export default function EditPricesModal({ visible, cart, onClose, onSave }) {
             Set the final agreed sale price for this customer.
           </Text>
 
-          <ScrollView style={{ maxHeight: 400, marginBottom: 16 }} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            style={{ flexShrink: 1, marginBottom: 16 }}
+            contentContainerStyle={{ paddingBottom: 24 }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
             {Object.entries(localCart).map(([id, data]) => {
               const profit = data.finalPrice - Number(data.item.cost_price || 0);
               return (

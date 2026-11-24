@@ -143,11 +143,11 @@ export default function RegistrationScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.background : '#FFFFFF' }]}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardView}
       >
         <ScrollView
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: 220 }]}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: 40 }]}
           keyboardShouldPersistTaps="handled"
         >
           {/* Header: Seamless Logo with zero sticker framing */}
@@ -167,24 +167,24 @@ export default function RegistrationScreen() {
 
           {/* Form Card */}
           <View style={[styles.card, { backgroundColor: isDark ? colors.surface : '#FFFFFF', borderColor: isDark ? colors.border : '#E2E8F0' }]}>
-            <Text style={[styles.cardHeader, { color: colors.text }]}>Create Your Account</Text>
-            <Text style={[styles.cardDesc, { color: colors.textSecondary }]}>
+            <Text style={[styles.cardHeader, { color: isDark ? colors.text : '#0F2942' }]}>Create Your Account</Text>
+            <Text style={[styles.cardDesc, { color: isDark ? colors.textSecondary : '#64748B' }]}>
               Set up your shop and start selling with fast, secure checkout.
             </Text>
 
             {/* Your Name (Required) */}
-            <Text style={[styles.label, { color: colors.text }]}>Your Name *</Text>
+            <Text style={[styles.label, { color: isDark ? colors.text : '#0F2942' }]}>Your Name *</Text>
             <TextInput
               style={[
                 styles.input,
                 {
-                  backgroundColor: colors.input,
-                  borderColor: nameError ? '#EF4444' : colors.border,
-                  color: colors.text,
+                  backgroundColor: isDark ? colors.input : '#F8FAFC',
+                  borderColor: nameError ? '#EF4444' : (isDark ? colors.border : '#CBD5E1'),
+                  color: isDark ? colors.text : '#0F2942',
                 },
               ]}
               placeholder="e.g. Muhammad Bilal"
-              placeholderTextColor={colors.textSecondary}
+              placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
               autoCapitalize="words"
               value={name}
               onChangeText={(val) => {
@@ -197,18 +197,18 @@ export default function RegistrationScreen() {
             <InlineFieldValidation error={nameError} />
 
             {/* Username (Required, unique) */}
-            <Text style={[styles.label, { color: colors.text }]}>Username *</Text>
+            <Text style={[styles.label, { color: isDark ? colors.text : '#0F2942' }]}>Username *</Text>
             <TextInput
               style={[
                 styles.input,
                 {
-                  backgroundColor: colors.input,
-                  borderColor: usernameError ? '#EF4444' : colors.border,
-                  color: colors.text,
+                  backgroundColor: isDark ? colors.input : '#F8FAFC',
+                  borderColor: usernameError ? '#EF4444' : (isDark ? colors.border : '#CBD5E1'),
+                  color: isDark ? colors.text : '#0F2942',
                 },
               ]}
               placeholder="e.g. bilal_shop"
-              placeholderTextColor={colors.textSecondary}
+              placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
               autoCapitalize="none"
               autoCorrect={false}
               value={username}
@@ -222,20 +222,20 @@ export default function RegistrationScreen() {
             <InlineFieldValidation error={usernameError} />
 
             {/* Password (Required) */}
-            <Text style={[styles.label, { color: colors.text }]}>Password (min 8 characters) *</Text>
+            <Text style={[styles.label, { color: isDark ? colors.text : '#0F2942' }]}>Password (min 8 characters) *</Text>
             <View
               style={[
                 styles.passwordInputContainer,
                 {
-                  backgroundColor: colors.input,
-                  borderColor: passwordError ? '#EF4444' : colors.border,
+                  backgroundColor: isDark ? colors.input : '#F8FAFC',
+                  borderColor: passwordError ? '#EF4444' : (isDark ? colors.border : '#CBD5E1'),
                 },
               ]}
             >
               <TextInput
-                style={[styles.passwordInput, { color: colors.text }]}
+                style={[styles.passwordInput, { color: isDark ? colors.text : '#0F2942' }]}
                 placeholder="••••••••"
-                placeholderTextColor={colors.textSecondary}
+                placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
                 secureTextEntry={!passwordVisible}
                 value={password}
                 onChangeText={(val) => {
@@ -260,20 +260,20 @@ export default function RegistrationScreen() {
             <InlineFieldValidation error={passwordError} />
 
             {/* Confirm Password (Required) */}
-            <Text style={[styles.label, { color: colors.text }]}>Confirm Password *</Text>
+            <Text style={[styles.label, { color: isDark ? colors.text : '#0F2942' }]}>Confirm Password *</Text>
             <View
               style={[
                 styles.passwordInputContainer,
                 {
-                  backgroundColor: colors.input,
-                  borderColor: confirmPasswordError ? '#EF4444' : colors.border,
+                  backgroundColor: isDark ? colors.input : '#F8FAFC',
+                  borderColor: confirmPasswordError ? '#EF4444' : (isDark ? colors.border : '#CBD5E1'),
                 },
               ]}
             >
               <TextInput
-                style={[styles.passwordInput, { color: colors.text }]}
+                style={[styles.passwordInput, { color: isDark ? colors.text : '#0F2942' }]}
                 placeholder="••••••••"
-                placeholderTextColor={colors.textSecondary}
+                placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
                 secureTextEntry={!confirmPasswordVisible}
                 value={confirmPassword}
                 onChangeText={(val) => {
@@ -298,18 +298,18 @@ export default function RegistrationScreen() {
             <InlineFieldValidation error={confirmPasswordError} />
 
             {/* Shop Name (Optional) */}
-            <Text style={[styles.label, { color: colors.text }]}>Shop Name (Optional)</Text>
+            <Text style={[styles.label, { color: isDark ? colors.text : '#0F2942' }]}>Shop Name (Optional)</Text>
             <TextInput
               style={[
                 styles.input,
                 {
-                  backgroundColor: colors.input,
-                  borderColor: colors.border,
-                  color: colors.text,
+                  backgroundColor: isDark ? colors.input : '#F8FAFC',
+                  borderColor: isDark ? colors.border : '#CBD5E1',
+                  color: isDark ? colors.text : '#0F2942',
                 },
               ]}
               placeholder="e.g. Bilal General Store"
-              placeholderTextColor={colors.textSecondary}
+              placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
               value={shopName}
               onChangeText={setShopName}
               editable={!submitting}
@@ -317,18 +317,18 @@ export default function RegistrationScreen() {
             />
 
             {/* Shop Logo URL (Optional) */}
-            <Text style={[styles.label, { color: colors.text }]}>Shop Logo URL / Image Link (Optional)</Text>
+            <Text style={[styles.label, { color: isDark ? colors.text : '#0F2942' }]}>Shop Logo URL / Image Link (Optional)</Text>
             <TextInput
               style={[
                 styles.input,
                 {
-                  backgroundColor: colors.input,
-                  borderColor: colors.border,
-                  color: colors.text,
+                  backgroundColor: isDark ? colors.input : '#F8FAFC',
+                  borderColor: isDark ? colors.border : '#CBD5E1',
+                  color: isDark ? colors.text : '#0F2942',
                 },
               ]}
               placeholder="e.g. https://example.com/logo.png"
-              placeholderTextColor={colors.textSecondary}
+              placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
               autoCapitalize="none"
               value={logoUrl}
               onChangeText={setLogoUrl}
@@ -338,17 +338,17 @@ export default function RegistrationScreen() {
 
             {/* Error Banner */}
             {!!errorMessage && (
-              <View style={[styles.errorBanner, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}>
+              <View style={[styles.errorBanner, { backgroundColor: isDark ? '#451A1A' : '#FEF2F2', borderColor: isDark ? '#DC2626' : '#FECACA' }]}>
                 <Text style={styles.errorIcon}>⚠️</Text>
-                <Text style={styles.errorText}>{errorMessage}</Text>
+                <Text style={[styles.errorText, { color: isDark ? '#FCA5A5' : '#DC2626' }]}>{errorMessage}</Text>
               </View>
             )}
 
             {/* Success Banner */}
             {!!successMessage && (
-              <View style={[styles.successBanner, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}>
+              <View style={[styles.successBanner, { backgroundColor: isDark ? '#064E3B' : '#ECFDF5', borderColor: isDark ? '#059669' : '#A7F3D0' }]}>
                 <Text style={styles.successIcon}>✓</Text>
-                <Text style={styles.successText}>{successMessage}</Text>
+                <Text style={[styles.successText, { color: isDark ? '#6EE7B7' : '#059669' }]}>{successMessage}</Text>
               </View>
             )}
 
@@ -356,7 +356,7 @@ export default function RegistrationScreen() {
             <TouchableOpacity
               style={[
                 styles.submitBtn,
-                { backgroundColor: colors.primary },
+                { backgroundColor: colors.primary || '#10A37F' },
                 submitting && styles.submitBtnDisabled,
               ]}
               onPress={handleRegister}
@@ -364,9 +364,9 @@ export default function RegistrationScreen() {
               accessibilityLabel="Create Account"
             >
               {submitting ? (
-                <ActivityIndicator color={colors.onPrimary} />
+                <ActivityIndicator color={colors.onPrimary || '#FFFFFF'} />
               ) : (
-                <Text style={[styles.submitBtnText, { color: colors.onPrimary }]}>Create Account →</Text>
+                <Text style={[styles.submitBtnText, { color: colors.onPrimary || '#FFFFFF' }]}>Create Account →</Text>
               )}
             </TouchableOpacity>
 
@@ -377,8 +377,9 @@ export default function RegistrationScreen() {
               disabled={submitting}
               accessibilityLabel="Already have an account? Sign In"
             >
-              <Text style={[styles.signInLinkText, { color: colors.primary }]}>
-                Already have an account? Sign In
+              <Text style={styles.signInLinkText}>
+                <Text style={{ color: isDark ? colors.textSecondary : '#0F2942' }}>Already have an account? </Text>
+                <Text style={{ color: colors.primary || '#10A37F', fontWeight: '700' }}>Sign In →</Text>
               </Text>
             </TouchableOpacity>
           </View>

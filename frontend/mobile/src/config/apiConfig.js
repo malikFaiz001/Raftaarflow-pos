@@ -34,6 +34,11 @@ const platformDevDefault = () =>
   Platform.OS === 'android' ? 'http://10.0.2.2:8000' : 'http://127.0.0.1:8000';
 
 const loadLocalConfigUrl = () => {
+  const isDev =
+    typeof __DEV__ !== 'undefined' ? __DEV__ : process.env.NODE_ENV !== 'production';
+  if (!isDev) {
+    return null;
+  }
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const local = require('./localConfig');
@@ -73,7 +78,7 @@ export const resolveApiBaseUrl = () => {
   if (!isDev) {
     if (!configuredUrl) {
       throw new Error(
-        'Production API_BASE_URL is not configured. Set process.env.API_BASE_URL or configure native build parameters.',
+        'Production API_BASE_URL is not configured. Provide an explicit API_BASE_URL in the build environment or native build parameters.',
       );
     }
     if (!configuredUrl.toLowerCase().startsWith('https://')) {
@@ -111,7 +116,7 @@ export const resolveApiBaseUrl = () => {
     console.warn(
       '[Raftaar Flow API] No API_BASE_URL configured. Using dev default: ' +
         devDefault +
-        '. For physical mobile devices, set process.env.API_BASE_URL or configure ' +
+        '. For physical mobile devices, set API_BASE_URL or configure ' +
         'src/config/localConfig.js. (USB reverse: http://127.0.0.1:8000 · ' +
         'Wi-Fi LAN: your workstation LAN IP · Android emulator: http://10.0.2.2:8000)',
     );

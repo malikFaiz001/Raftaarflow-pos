@@ -102,8 +102,14 @@ api.interceptors.response.use(
 
     const mapped = mapApiError(error);
 
+    // Preserve the original Axios error's response/config so downstream
+    // callers (e.g. LoginScreen) can inspect status, headers, and data.
+    // Without this, mapApiError() called again on the transformed error sees
+    // no `response` and misclassifies HTTP errors (e.g. 401) as network errors.
     const err = new Error(mapped.userMessage);
-    err.status = mapped.status;
+    err.response = error.response;
+    err.status = error.response?.status ?? mapped.status;
+    err.config = error.config;
     err.isNetwork = mapped.isNetwork;
     err.isTimeout = mapped.isTimeout;
     err.validationErrors = mapped.validationErrors;

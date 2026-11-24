@@ -78,5 +78,132 @@ describe('API Services & Interceptors', () => {
         'Invalid username or password.',
       );
     });
+
+    it('preserves original Axios response on transformed error for HTTP 401', async () => {
+      const responseHandlers = (api.interceptors.response as any).handlers;
+      const onRejected = responseHandlers[0].rejected;
+
+      const mockError = {
+        config: { url: '/auth/login', headers: {} },
+        response: {
+          status: 401,
+          data: { detail: 'Invalid credentials' },
+          headers: { 'content-type': 'application/json' },
+        },
+      };
+
+      await expect(onRejected(mockError)).rejects.toThrow(
+        'Invalid username or password.',
+      );
+
+      try {
+        await onRejected(mockError);
+      } catch (err: any) {
+        expect(err.response).toBeDefined();
+        expect(err.response.status).toBe(401);
+        expect(err.response.data).toEqual({ detail: 'Invalid credentials' });
+        expect(err.config).toBeDefined();
+        expect(err.isNetwork).toBe(false);
+        expect(err.isTimeout).toBe(false);
+      }
+    });
+
+    it('preserves network error classification on transformed error', async () => {
+      const responseHandlers = (api.interceptors.response as any).handlers;
+      const onRejected = responseHandlers[0].rejected;
+
+      const mockNetworkError = {
+        code: 'ECONNREFUSED',
+        message: 'connect ECONNREFUSED 127.0.0.1:8000',
+        config: { url: '/auth/login', headers: {} },
+      };
+
+      await expect(onRejected(mockNetworkError)).rejects.toThrow(
+        'Unable to connect. Check your connection and try again.',
+      );
+
+      try {
+        await onRejected(mockNetworkError);
+      } catch (err: any) {
+        expect(err.response).toBeUndefined();
+        expect(err.isNetwork).toBe(true);
+        expect(err.isTimeout).toBe(false);
+      }
+    });
+
+    it('preserves timeout error classification on transformed error', async () => {
+      const responseHandlers = (api.interceptors.response as any).handlers;
+      const onRejected = responseHandlers[0].rejected;
+
+      const mockTimeoutError = {
+        code: 'ECONNABORTED',
+        message: 'timeout of 10000ms exceeded',
+        config: { url: '/auth/login', headers: {} },
+      };
+
+      await expect(onRejected(mockTimeoutError)).rejects.toThrow(
+        'The request took too long. Please try again.',
+      );
+
+      try {
+        await onRejected(mockTimeoutError);
+      } catch (err: any) {
+        expect(err.response).toBeUndefined();
+        expect(err.isNetwork).toBe(true);
+        expect(err.isTimeout).toBe(true);
+      }
+    });
+
+    it('does not invalidate session for 401 on /auth/login', async () => {
+      jest.spyOn(storage, 'clearAuth').mockResolvedValue();
+      const onUnauthorizedHandler = jest.fn().mockResolvedValue(undefined);
+      const { setUnauthorizedHandler } = require('../src/services/api');
+      setUnauthorizedHandler(onUnauthorizedHandler);
+
+      const responseHandlers = (api.interceptors.response as any).handlers;
+      const onRejected = responseHandlers[0].rejected;
+
+      const mockLogin401 = {
+        config: { url: '/auth/login', headers: {} },
+        response: { status: 401, data: { detail: 'Invalid credentials' } },
+      };
+
+      try {
+        await onRejected(mockLogin401);
+      } catch {
+        // expected - error is rethrown
+      }
+
+      expect(storage.clearAuth).not.toHaveBeenCalled();
+      expect(onUnauthorizedHandler).not.toHaveBeenCalled();
+
+      jest.restoreAllMocks();
+    });
+
+    it('invalidates session for 401 on protected endpoint (not /auth/login)', async () => {
+      jest.spyOn(storage, 'clearAuth').mockResolvedValue();
+      const onUnauthorizedHandler = jest.fn().mockResolvedValue(undefined);
+      const { setUnauthorizedHandler } = require('../src/services/api');
+      setUnauthorizedHandler(onUnauthorizedHandler);
+
+      const responseHandlers = (api.interceptors.response as any).handlers;
+      const onRejected = responseHandlers[0].rejected;
+
+      const mockProtected401 = {
+        config: { url: '/products', headers: {} },
+        response: { status: 401, data: { detail: 'Token expired' } },
+      };
+
+      try {
+        await onRejected(mockProtected401);
+      } catch {
+        // expected - error is rethrown
+      }
+
+      expect(storage.clearAuth).toHaveBeenCalled();
+      expect(onUnauthorizedHandler).toHaveBeenCalled();
+
+      jest.restoreAllMocks();
+    });
   });
 });
