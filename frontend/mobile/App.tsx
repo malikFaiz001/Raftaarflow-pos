@@ -1,5 +1,7 @@
 // App.tsx
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+
+declare const process: any;
 
 // Suppress console output in production builds to prevent credential/state leakage
 if (typeof __DEV__ !== 'undefined' && !__DEV__) {
@@ -169,18 +171,36 @@ function LaunchSplashScreen() {
   );
 }
 
+const SPLASH_MIN_DURATION_MS =
+  process.env.NODE_ENV === 'test' || process.env.JEST_WORKER_ID ? 0 : 3000;
+
 function NavigationRoot() {
   const { isAuthenticated, isLoading: authLoading, showPostLoginAd, setShowPostLoginAd } = useAuth();
   const { colors, ready: themeReady, resolvedMode } = useTheme();
   const coldStartTriggeredRef = useRef(false);
+  const [minSplashDone, setMinSplashDone] = useState(SPLASH_MIN_DURATION_MS === 0);
+
+  // Guarantee minimum 3-second splash screen display before transitioning to Login/Register
+  useEffect(() => {
+    if (SPLASH_MIN_DURATION_MS === 0) {
+      setMinSplashDone(true);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setMinSplashDone(true);
+    }, SPLASH_MIN_DURATION_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const isSplashVisible = authLoading || !themeReady || !minSplashDone;
 
   // Trigger promo ad on cold start with restored session (immediately after splash transitions)
   useEffect(() => {
-    if (!authLoading && themeReady && isAuthenticated && !coldStartTriggeredRef.current) {
+    if (!isSplashVisible && isAuthenticated && !coldStartTriggeredRef.current) {
       coldStartTriggeredRef.current = true;
       setShowPostLoginAd(true);
     }
-  }, [authLoading, themeReady, isAuthenticated, setShowPostLoginAd]);
+  }, [isSplashVisible, isAuthenticated, setShowPostLoginAd]);
 
   // Trigger promo ad when app returns to foreground from background
   useEffect(() => {
@@ -198,8 +218,8 @@ function NavigationRoot() {
     };
   }, [isAuthenticated, setShowPostLoginAd]);
 
-  // Prevent initial theme flash and race conditions during startup
-  if (authLoading || !themeReady) {
+  // Prevent initial theme flash, auth race conditions, and ensure smooth 3s brand splash
+  if (isSplashVisible) {
     return <LaunchSplashScreen />;
   }
 

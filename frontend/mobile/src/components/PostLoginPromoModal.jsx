@@ -22,7 +22,7 @@ const naturalRatio = resolvedSource?.width && resolvedSource?.height
   : 0.6748;
 
 export default function PostLoginPromoModal({ visible, onClose }) {
-  const [secondsLeft, setSecondsLeft] = useState(10);
+  const [secondsLeft, setSecondsLeft] = useState(5);
   const timerRef = useRef(null);
 
   // Compute dynamic card dimensions strictly sized to fit screen without cropping
@@ -39,7 +39,7 @@ export default function PostLoginPromoModal({ visible, onClose }) {
 
   useEffect(() => {
     if (visible) {
-      setSecondsLeft(10);
+      setSecondsLeft(5);
       if (timerRef.current) clearInterval(timerRef.current);
       timerRef.current = setInterval(() => {
         setSecondsLeft((prev) => {

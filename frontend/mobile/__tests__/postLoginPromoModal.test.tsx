@@ -17,7 +17,7 @@ describe('PostLoginPromoModal Component', () => {
     jest.useRealTimers();
   });
 
-  it('renders modal with promo ad image and initial 10s countdown badge', () => {
+  it('renders modal with promo ad image and initial 5s countdown badge', () => {
     let tree: any;
     act(() => {
       tree = ReactTestRenderer.create(
@@ -32,10 +32,10 @@ describe('PostLoginPromoModal Component', () => {
       expect.objectContaining({ aspectRatio: 0.68, width: '100%' })
     );
 
-    // Initial countdown should display 10s
+    // Initial countdown should display 5s
     const textNodes = root.findAllByType(Text);
     const countdown = textNodes.find(
-      (t: any) => String(t.props.children) === '10s'
+      (t: any) => String(t.props.children) === '5s'
     );
     expect(countdown).toBeDefined();
 
@@ -72,21 +72,21 @@ describe('PostLoginPromoModal Component', () => {
       );
     });
 
-    // Advance 5 seconds -> should show 5s
+    // Advance 2 seconds -> should show 3s
     act(() => {
-      jest.advanceTimersByTime(5000);
+      jest.advanceTimersByTime(2000);
     });
     let textNodes = tree.root.findAllByType(Text);
-    expect(textNodes.some((t: any) => String(t.props.children) === '5s')).toBe(true);
+    expect(textNodes.some((t: any) => String(t.props.children) === '3s')).toBe(true);
     expect(
       tree.root
         .findAllByType(TouchableOpacity)
         .filter((t: any) => t.props.testID === 'close-promo-ad-btn').length
     ).toBe(0);
 
-    // Advance remaining 5 seconds (total 10s)
+    // Advance remaining 3 seconds (total 5s)
     act(() => {
-      jest.advanceTimersByTime(5000);
+      jest.advanceTimersByTime(3000);
     });
 
     // Close button should now be visible
@@ -101,7 +101,7 @@ describe('PostLoginPromoModal Component', () => {
     });
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    // Hardware back button now works after 10s
+    // Hardware back button now works after 5s
     const modal = tree.root.findByType('Modal');
     act(() => {
       modal.props.onRequestClose();
