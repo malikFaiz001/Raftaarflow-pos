@@ -21,7 +21,6 @@ import { useTheme } from '../theme/ThemeContext';
 import { mapApiError } from '../services/apiError';
 import BrandBottomWave from '../components/BrandBottomWave';
 import BitnekaFooter from '../components/BitnekaFooter';
-import AnimatedDoorButton from '../components/AnimatedDoorButton';
 import { TooManyAttemptsState, InlineFieldValidation } from '../components/states';
 
 function useSafeInsets() {
@@ -268,22 +267,24 @@ export default function LoginScreen() {
               />
             ) : null}
 
-            <AnimatedDoorButton
-              mode="login"
-              label="Sign In"
-              onPress={handleLogin}
-              loading={submitting}
-              disabled={submitting || lockoutSeconds > 0}
-              backgroundColor="#10A37F"
-              color="#FFFFFF"
+            <TouchableOpacity
               style={[
                 styles.loginBtn,
                 (submitting || lockoutSeconds > 0) && styles.loginBtnDisabled,
               ]}
-              textStyle={[styles.loginBtnText, { color: '#FFFFFF' }]}
+              onPress={handleLogin}
+              disabled={submitting || lockoutSeconds > 0}
+              accessibilityRole="button"
               accessibilityLabel="Sign In"
               testID="login-submit-btn"
-            />
+              activeOpacity={0.8}
+            >
+              {submitting ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.loginBtnText}>Sign In →</Text>
+              )}
+            </TouchableOpacity>
 
             <TouchableOpacity
               onPress={() => navigation.navigate('Registration')}
@@ -441,17 +442,32 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   loginBtn: {
-    paddingVertical: 16,
-    borderRadius: 12,
+    height: 52,
+    borderRadius: 14,
+    backgroundColor: '#10A37F',
     alignItems: 'center',
+    justifyContent: 'center',
     marginTop: 8,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.15,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 3,
+      },
+    }),
   },
   loginBtnDisabled: {
-    opacity: 0.7,
+    opacity: 0.6,
   },
   loginBtnText: {
     fontSize: 16,
     fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: 0.2,
   },
   registerLink: {
     alignItems: 'center',
