@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { Text, TouchableOpacity } from 'react-native';
 import VariantSelectionModal from '../src/components/VariantSelectionModal';
 import { ThemeProvider } from '../src/theme/ThemeContext';
 jest.mock('../src/theme/ThemeContext', () => ({
@@ -84,6 +84,7 @@ describe('Checkpoint 6: Register & Inventory Variant UI & Stepper Tests', () => 
   it('2. increments quantity with stepper and caps at available stock', () => {
     const mockSelect = jest.fn();
     const mockClose = jest.fn();
+    const mockUpdateQty = jest.fn();
 
     let renderer: ReactTestRenderer.ReactTestRenderer;
     act(() => {
@@ -92,7 +93,9 @@ describe('Checkpoint 6: Register & Inventory Variant UI & Stepper Tests', () => 
           <VariantSelectionModal
             visible={true}
             product={sampleProduct}
+            cart={{ 101: { qty: 1 } }}
             onSelectVariant={mockSelect}
+            onUpdateVariantQty={mockUpdateQty}
             onClose={mockClose}
           />
         </ThemeProvider>
@@ -109,32 +112,17 @@ describe('Checkpoint 6: Register & Inventory Variant UI & Stepper Tests', () => 
     });
     expect(plusBtn).toBeDefined();
 
-    // Press plus button 2 times (qty goes from 1 to 3)
+    // Press plus button
     act(() => {
       plusBtn!.props.onPress();
     });
-    act(() => {
-      plusBtn!.props.onPress();
-    });
 
-    // Find "+ Add" button and press it
-    const addBtn = touchables.find((t) => {
-      const texts = t.findAllByType(Text);
-      return texts.some((tx) => [].concat(tx.props.children).join('').includes('+ Add'));
-    });
-    expect(addBtn).toBeDefined();
-
-    act(() => {
-      addBtn!.props.onPress();
-    });
-
-    // Verified that onSelectVariant was called with variant, parentProduct, and capped qty = 3
-    expect(mockSelect).toHaveBeenCalledWith(
+    // Verified that onUpdateVariantQty was called with variant, parentProduct, and delta = 1
+    expect(mockUpdateQty).toHaveBeenCalledWith(
       sampleProduct.variants[0],
       sampleProduct,
-      3
+      1
     );
-    expect(mockClose).toHaveBeenCalled();
 
     act(() => {
       renderer.unmount();

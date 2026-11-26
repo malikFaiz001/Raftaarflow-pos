@@ -109,13 +109,20 @@ async def update_category(
     "/{category_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete Category",
-    description="Hard delete an empty category. Returns 409 Conflict if products or subcategories are assigned to it.",
+    description="Delete a category. Supports action='move_to_general' | 'delete_products', and backwards-compatible reassign_to_general=true.",
 )
 async def delete_category(
     category_id: int,
     session: DBSession,
     current_cashier: AuthenticatedCashier,
+    action: Optional[str] = Query(default=None, description="Action: 'move_to_general' or 'delete_products'"),
+    reassign_to_general: bool = Query(default=False, description="Legacy flag for move_to_general"),
 ) -> Response:
     service = CategoryService(session)
-    await service.delete_category(shop_id=current_cashier.shop_id, category_id=category_id)
+    await service.delete_category(
+        shop_id=current_cashier.shop_id,
+        category_id=category_id,
+        action=action,
+        reassign_to_general=reassign_to_general,
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

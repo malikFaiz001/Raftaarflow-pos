@@ -379,8 +379,15 @@ export const categoryService = {
     const { data } = await api.put('/categories/' + id, { name });
     return data;
   },
-  deleteCategory: async (id) => {
-    await api.delete('/categories/' + id);
+  deleteCategory: async (id, { action, reassignToGeneral = false } = {}) => {
+    const params = {};
+    if (action) {
+      params.action = action;
+    } else if (reassignToGeneral) {
+      params.action = 'move_to_general';
+      params.reassign_to_general = true;
+    }
+    await api.delete('/categories/' + id, { params });
   },
 };
 

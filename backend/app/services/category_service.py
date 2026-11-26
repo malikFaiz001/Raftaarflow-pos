@@ -204,17 +204,78 @@ class CategoryService:
 
         return CategoryResponse.model_validate(category)
 
-    async def delete_category(self, shop_id: int, category_id: int) -> None:
+    async def delete_category(
+        self,
+        shop_id: int,
+        category_id: int,
+        action: Optional[str] = None,
+        reassign_to_general: bool = False,
+    ) -> None:
         category = await self.repo.get_by_id(shop_id=shop_id, category_id=category_id)
         if category is None:
             raise ResourceNotFoundException("Category not found")
 
-        child_count = await self.repo.count_children(shop_id=shop_id, category_id=category_id)
-        if child_count > 0:
-            raise ConflictException("Category cannot be deleted while sub-categories are assigned to it. Archive it instead.")
+        child_categories = await self.repo.get_child_categories(shop_id=shop_id, category_id=category_id)
+        all_category_ids = [category_id] + [c.id for c in child_categories]
 
-        product_count = await self.repo.count_products_for_category(shop_id=shop_id, category_id=category_id)
-        if product_count > 0:
-            raise ConflictException("Category cannot be deleted while products are assigned to it. Archive it instead.")
+        product_count = await self.repo.count_products_for_category_ids(
+            shop_id=shop_id, category_ids=all_category_ids
+        )
 
-        await self.repo.delete(category)
+        effective_action = action
+        if not effective_action and reassign_to_general:
+            effective_action = "move_to_general"
+
+        if effective_action == "move_to_general":
+            general_cat = await self.repo.get_by_name(shop_id=shop_id, name="General")
+            if not general_cat:
+                general_cat = Category(
+                    shop_id=shop_id,
+                    name="General",
+                    parent_id=None,
+                    is_active=True,
+                )
+                general_cat = await self.repo.create(general_cat)
+
+            if product_count > 0:
+                await self.repo.reassign_products_for_categories(
+                    shop_id=shop_id,
+                    category_ids=all_category_ids,
+                    new_category_id=general_cat.id,
+                )
+
+            for child in child_categories:
+                await self.repo.delete(child)
+
+            await self.repo.delete(category)
+
+        elif effective_action == "delete_products":
+            general_cat = await self.repo.get_by_name(shop_id=shop_id, name="General")
+            if not general_cat:
+                general_cat = Category(
+                    shop_id=shop_id,
+                    name="General",
+                    parent_id=None,
+                    is_active=True,
+                )
+                general_cat = await self.repo.create(general_cat)
+
+            if product_count > 0:
+                await self.repo.archive_products_for_categories(
+                    shop_id=shop_id,
+                    category_ids=all_category_ids,
+                    fallback_category_id=general_cat.id,
+                )
+
+            for child in child_categories:
+                await self.repo.delete(child)
+
+            await self.repo.delete(category)
+
+        else:
+            if child_categories:
+                raise ConflictException("Category cannot be deleted while sub-categories are assigned to it. Archive it instead.")
+            if product_count > 0:
+                raise ConflictException("Category cannot be deleted while products are assigned to it. Archive it instead.")
+
+            await self.repo.delete(category)

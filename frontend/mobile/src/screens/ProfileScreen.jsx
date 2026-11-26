@@ -2,10 +2,10 @@
 import React, { useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, TextInput, TouchableOpacity,
-  ActivityIndicator, Platform, Image
+  ActivityIndicator, Platform, Image, ScrollView, KeyboardAvoidingView
 } from 'react-native';
 import Toast from 'react-native-toast-message';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { api, formatMoney, csvExportService } from '../services/api';
 import { mapApiError } from '../services/apiError';
@@ -15,10 +15,22 @@ import ThemeSelector from '../components/ThemeSelector';
 import AppHeader from '../components/AppHeader';
 import RaftarFlowLogo from '../components/RaftarFlowLogo';
 import LogoutModal from '../components/LogoutModal';
-import KeyboardAwareForm from '../components/KeyboardAwareForm';
+import AnimatedDoorButton from '../components/AnimatedDoorButton';
 import BitnekaFooter from '../components/BitnekaFooter';
 
+const PROFILE_AVATAR = require('../../assets/profile-avatar-3d.png');
+
+function useSafeInsets() {
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    return useSafeAreaInsets();
+  } catch (_) {
+    return { top: 0, bottom: 0, left: 0, right: 0 };
+  }
+}
+
 export default function ProfileScreen({ navigation }) {
+  const insets = useSafeInsets();
   const { cashier, logout } = useAuth();
   const { colors } = useTheme();
   const [loading, setLoading] = useState(true);
@@ -34,6 +46,7 @@ export default function ProfileScreen({ navigation }) {
     timezone: 'Asia/Karachi',
     logo_url: '',
     retention_days: '90',
+    warning_notice_days: '15',
   });
 
   // Fetch settings when screen is focused
@@ -53,13 +66,14 @@ export default function ProfileScreen({ navigation }) {
         tax_info: data.tax_info || '',
         timezone: data.timezone || 'Asia/Karachi',
         logo_url: data.logo_url || '',
-        retention_days: String(data.retention_days || 90),
+        retention_days: '90',
+        warning_notice_days: String(data.warning_notice_days || 15),
       });
 
       try {
         const retRes = await api.get('/settings/retention');
         setRetentionStatus(retRes.data);
-      } catch (_) {}
+      } catch (_) { }
     } catch (e) {
       console.log('No settings found or error:', e.message);
     } finally {
@@ -113,7 +127,8 @@ export default function ProfileScreen({ navigation }) {
         shop_address: formData.shop_address,
         tax_info: formData.tax_info,
         timezone: formData.timezone,
-        retention_days: parseInt(formData.retention_days, 10) || 90,
+        retention_days: 90,
+        warning_notice_days: parseInt(formData.warning_notice_days, 10) || 15,
       });
       Toast.show({ type: 'success', text1: 'Success', text2: 'Receipt settings saved successfully!' });
     } catch (e) {
@@ -156,9 +171,22 @@ export default function ProfileScreen({ navigation }) {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <AppHeader subtitle="REGISTER 01" />
 
-      <KeyboardAwareForm
-        contentContainerStyle={styles.scrollContent}
-        testID="profile-settings-form">
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={{ flex: 1 }}
+      >
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { flexGrow: 1, paddingBottom: (insets?.bottom || 0) + 100 },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled={true}
+          scrollEnabled={true}
+          showsVerticalScrollIndicator={true}
+          testID="profile-settings-form"
+        >
 
           {/* Title Section */}
           <View style={styles.titleSection}>
@@ -172,10 +200,10 @@ export default function ProfileScreen({ navigation }) {
                 <Text style={{ fontSize: 16, color: colors.primary, fontWeight: '700' }}>← Back</Text>
               </TouchableOpacity>
             ) : null}
-            <Text style={[styles.sectionEyebrow, { color: colors.primary }]}>CASHIER & BUSINESS</Text>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>Shift & Settings</Text>
+            <Text style={[styles.sectionEyebrow, { color: colors.primary }]}>STORE & BUSINESS</Text>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>Store & Settings</Text>
             <Text style={[styles.sectionDesc, { color: colors.textSecondary }]}>
-              Manage active cashier session and store receipt configuration.
+              Manage your store account and receipt configuration.
             </Text>
           </View>
 
@@ -184,240 +212,245 @@ export default function ProfileScreen({ navigation }) {
           {/* Cashier Account Card */}
           <View style={[styles.cashierCard, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
             <View style={styles.cashierCardTop}>
-              <View style={[styles.cashierAvatar, { backgroundColor: colors.surfaceSubtle }]}>
-                <Text style={{ fontSize: 24 }}>👤</Text>
+              <View style={styles.cashierAvatarRing}>
+                <Image
+                  source={PROFILE_AVATAR}
+                  style={styles.cashierAvatarImage}
+                  resizeMode="cover"
+                  accessibilityLabel="Profile Avatar"
+                />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.cashierName, { color: colors.text }]}>{cashier?.name || 'Active Cashier'}</Text>
-                <Text style={[styles.cashierUsername, { color: colors.textMuted }]}>@{cashier?.username || 'cashier'}</Text>
-              </View>
-              <View style={[styles.activeShiftBadge, { backgroundColor: colors.successLight }]}>
-                <Text style={[styles.activeShiftText, { color: colors.success }]}>ON SHIFT</Text>
+                <Text style={[styles.cashierName, { color: colors.text }]}>{cashier?.name || 'Store Owner'}</Text>
+                <Text style={[styles.cashierUsername, { color: colors.textMuted }]}>@{cashier?.username || 'owner'}</Text>
               </View>
             </View>
 
-            <TouchableOpacity
-              style={[styles.logoutBtn, { backgroundColor: colors.dangerLight, borderColor: colors.dangerLight }, loggingOut && { opacity: 0.7 }]}
+            <AnimatedDoorButton
+              mode="logout"
+              label="Log Out"
               onPress={handleLogout}
-              disabled={loggingOut}>
-              {loggingOut ? (
-                <ActivityIndicator color={colors.danger} />
-              ) : (
-                <Text style={[styles.logoutBtnText, { color: colors.danger }]}>🚪 End Shift / Log Out</Text>
-              )}
-            </TouchableOpacity>
+              loading={loggingOut}
+              disabled={loggingOut}
+              backgroundColor={colors.dangerLight}
+              color={colors.danger}
+              style={[styles.logoutBtn, { borderColor: colors.dangerLight }]}
+              textStyle={[styles.logoutBtnText, { color: colors.danger }]}
+              accessibilityLabel="Log Out"
+              testID="profile-logout-btn"
+            />
           </View>
 
-          {/* Retention 5-day warning banner */}
-          {retentionStatus?.warning_active && (
-            <View style={[styles.warningBanner, { backgroundColor: '#FEF3C7', borderColor: '#F59E0B' }]}>
-              <Text style={{ fontSize: 18, marginRight: 8 }}>⚠️</Text>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.warningTitle, { color: '#92400E' }]}>Data Retention Notice</Text>
-                <Text style={[styles.warningText, { color: '#78350F' }]}>
-                  Records older than {retentionStatus.retention_days} days ({retentionStatus.eligible_sales_count || 0} sales) will become eligible for retention cleanup. You can export a CSV backup anytime.
-                </Text>
-                <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-                  <TouchableOpacity
-                    style={[styles.warningBtn, { backgroundColor: '#F59E0B' }]}
-                    onPress={handleAcknowledgeWarning}
-                  >
-                    <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>Acknowledge</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.warningBtn, { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D97706' }]}
-                    onPress={() => handleExportCsv('sales')}
-                  >
-                    <Text style={{ color: '#92400E', fontSize: 12, fontWeight: '700' }}>Export Sales CSV</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            </View>
-          )}
-
-          {/* Form Card */}
-          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
-            <Text style={[styles.cardTitle, { color: colors.text }]}>Shop information</Text>
-
-            <Text style={[styles.label, { color: colors.text }]}>Shop Name</Text>
-            <TextInput
-              style={[styles.input, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder, color: colors.text }]}
-              value={formData.shop_name}
-              onChangeText={t => handleChange('shop_name', t)}
-              placeholder="e.g. Northstar Retail"
-              placeholderTextColor={colors.textMuted}
-            />
-
-            <Text style={[styles.label, { color: colors.text }]}>Phone Number</Text>
-            <TextInput
-              style={[styles.input, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder, color: colors.text }]}
-              value={formData.phone_number}
-              onChangeText={t => handleChange('phone_number', t)}
-              placeholder="e.g. +92 300 123 4567"
-              placeholderTextColor={colors.textMuted}
-              keyboardType="phone-pad"
-            />
-
-            <Text style={[styles.label, { color: colors.text }]}>Shop Address</Text>
-            <TextInput
-              style={[styles.input, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder, color: colors.text }]}
-              value={formData.shop_address}
-              onChangeText={t => handleChange('shop_address', t)}
-              placeholder="e.g. 85 Main Boulevard, Lahore"
-              placeholderTextColor={colors.textMuted}
-            />
-
-            <Text style={[styles.label, { color: colors.text }]}>Tax / VAT Info</Text>
-            <TextInput
-              style={[styles.input, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder, color: colors.text }]}
-              value={formData.tax_info}
-              onChangeText={t => handleChange('tax_info', t)}
-              placeholder="e.g. NTN 2048849-1"
-              placeholderTextColor={colors.textMuted}
-            />
-
-            <Text style={[styles.label, { color: colors.text }]}>Data Retention Period (Days)</Text>
-            <TextInput
-              style={[styles.input, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder, color: colors.text }]}
-              value={formData.retention_days}
-              onChangeText={t => handleChange('retention_days', t)}
-              placeholder="90"
-              placeholderTextColor={colors.textMuted}
-              keyboardType="number-pad"
-            />
-            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2, marginBottom: 12 }}>
-              Default: 90 days. Configure data retention duration for shop transactions.
-            </Text>
-
-            {/* Save Button */}
-            <TouchableOpacity
-              style={[styles.saveBtn, { backgroundColor: colors.primary }, saving && { opacity: 0.7 }]}
-              onPress={handleSave}
-              disabled={saving}>
-              <Text style={styles.saveBtnText}>{saving ? 'Saving...' : 'Save Settings'}</Text>
-            </TouchableOpacity>
-
-            <View style={[styles.divider, { backgroundColor: colors.border }]} />
-
-            {/* Logo Upload UI (Mocked) */}
-            <Text style={[styles.label, { color: colors.text }]}>Company Logo</Text>
-            <TouchableOpacity style={[styles.uploadBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
-              <View style={[styles.uploadIconCircle, { backgroundColor: colors.surfaceMuted }]}>
-                <Text style={{ fontSize: 20, color: colors.primary }}>⬆️</Text>
-              </View>
-              <Text style={[styles.uploadTitle, { color: colors.text }]}>Upload Company Logo</Text>
-              <Text style={[styles.uploadSub, { color: colors.textMuted }]}>Prints on every bill · PNG or JPG</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* CSV Export & Financial Data Backup Card */}
-          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
-            <Text style={[styles.cardTitle, { color: colors.text }]}>Data Export & Financial Backup</Text>
-            <Text style={[styles.uploadSub, { color: colors.textMuted, marginBottom: 14 }]}>
-              Export clean, tenant-scoped CSV spreadsheets with spreadsheet formula injection protection.
-            </Text>
-
-            <View style={{ gap: 10 }}>
-              <TouchableOpacity
-                style={[styles.exportBtn, { borderColor: colors.border, backgroundColor: colors.surfaceSubtle }]}
-                onPress={() => handleExportCsv('sales')}
-              >
-                <Text style={{ fontSize: 18 }}>📊</Text>
-                <View style={{ flex: 1, marginLeft: 10 }}>
-                  <Text style={[styles.exportBtnTitle, { color: colors.text }]}>Export Sales Transactions</Text>
-                  <Text style={[styles.exportBtnSub, { color: colors.textMuted }]}>CSV receipt ledger with amounts & lines</Text>
-                </View>
-                <Text style={{ color: colors.primary, fontWeight: '700' }}>Export ›</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.exportBtn, { borderColor: colors.border, backgroundColor: colors.surfaceSubtle }]}
-                onPress={() => handleExportCsv('products')}
-              >
-                <Text style={{ fontSize: 18 }}>📦</Text>
-                <View style={{ flex: 1, marginLeft: 10 }}>
-                  <Text style={[styles.exportBtnTitle, { color: colors.text }]}>Export Catalog & Inventory</Text>
-                  <Text style={[styles.exportBtnSub, { color: colors.textMuted }]}>All products, pack variants & stock levels</Text>
-                </View>
-                <Text style={{ color: colors.primary, fontWeight: '700' }}>Export ›</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.exportBtn, { borderColor: colors.border, backgroundColor: colors.surfaceSubtle }]}
-                onPress={() => handleExportCsv('returns')}
-              >
-                <Text style={{ fontSize: 18 }}>↩️</Text>
-                <View style={{ flex: 1, marginLeft: 10 }}>
-                  <Text style={[styles.exportBtnTitle, { color: colors.text }]}>Export Returns & Refunds</Text>
-                  <Text style={[styles.exportBtnSub, { color: colors.textMuted }]}>Refund audit trail and items returned</Text>
-                </View>
-                <Text style={{ color: colors.primary, fontWeight: '700' }}>Export ›</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          {/* Live Preview Section */}
-          <View style={styles.previewHeader}>
-            <Text style={[styles.previewTitle, { color: colors.text }]}>Live bill preview</Text>
-            <View style={[styles.liveBadge, { backgroundColor: colors.successLight }]}>
-              <Text style={[styles.liveText, { color: colors.success }]}>LIVE</Text>
-            </View>
-          </View>
-
-          {/* Receipt Paper */}
-          <View style={[styles.receiptContainer, { backgroundColor: colors.surfaceSubtle }]}>
-            <View style={styles.receiptPaper}>
-              <View style={styles.receiptLogoBox}>
-                {formData.logo_url ? (
-                  <Image
-                    source={{ uri: `${(api.defaults.baseURL || '').replace(/\/api\/v1\/?$/, '')}${formData.logo_url}` }}
-                    style={{ width: 44, height: 44, borderRadius: 8 }}
-                    resizeMode="contain"
-                  />
-                ) : (
-                  <RaftarFlowLogo size={36} showBackground={true} />
-                )}
-              </View>
-
-              <Text style={styles.receiptShopName}>
-                {formData.shop_name.toUpperCase() || 'NORTHSTAR RETAIL'}
+        {/* Retention 5-day warning banner */}
+        {retentionStatus?.warning_active && (
+          <View style={[styles.warningBanner, { backgroundColor: '#FEF3C7', borderColor: '#F59E0B' }]}>
+            <Text style={{ fontSize: 18, marginRight: 8 }}>⚠️</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.warningTitle, { color: '#92400E' }]}>Data Retention Notice</Text>
+              <Text style={[styles.warningText, { color: '#78350F' }]}>
+                Records older than {retentionStatus.retention_days} days ({retentionStatus.eligible_sales_count || 0} sales) will become eligible for retention cleanup. You can export a CSV backup anytime.
               </Text>
-              <Text style={styles.receiptText}>{formData.shop_address || '85 Main Boulevard, Lahore'}</Text>
-              <Text style={styles.receiptText}>{formData.phone_number || '+92 300 123 4567'}</Text>
-              <Text style={styles.receiptText}>{formData.tax_info || 'NTN 2048849-1'}</Text>
-
-              <View style={styles.dashedLine} />
-
-              <View style={styles.receiptRow}>
-                <Text style={styles.receiptItemName}>Sample item × 1</Text>
-                <Text style={styles.receiptItemPrice}>{formatMoney(1200)}</Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                <TouchableOpacity
+                  style={[styles.warningBtn, { backgroundColor: '#F59E0B' }]}
+                  onPress={handleAcknowledgeWarning}
+                >
+                  <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>Acknowledge</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.warningBtn, { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D97706' }]}
+                  onPress={() => handleExportCsv('sales')}
+                >
+                  <Text style={{ color: '#92400E', fontSize: 12, fontWeight: '700' }}>Export Sales CSV</Text>
+                </TouchableOpacity>
               </View>
-
-              <View style={styles.receiptRow}>
-                <Text style={styles.receiptItemName}>Another item × 2</Text>
-                <Text style={styles.receiptItemPrice}>{formatMoney(1800)}</Text>
-              </View>
-
-              <View style={styles.dashedLine} />
-
-              <View style={styles.receiptTotalRow}>
-                <Text style={styles.receiptTotalText}>TOTAL</Text>
-                <Text style={styles.receiptTotalAmount}>{formatMoney(3000)}</Text>
-              </View>
-
-              <View style={styles.dashedLine} />
-
-              <Text style={styles.receiptFooter}>WWW.BITNEKA.COM</Text>
-              <Text style={styles.receiptSubFooter}>Product by Bitneka Technologies</Text>
-              <Text style={styles.receiptSubFooter}>Cell: +923330200750</Text>
             </View>
           </View>
+        )}
 
-          {/* Global Attribution */}
-          <BitnekaFooter variant="onLight" style={{ marginTop: 24, marginBottom: 8 }} />
+            {/* Form Card */}
+            <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>Shop information</Text>
 
-          <View style={{ height: 40 }} />
-      </KeyboardAwareForm>
+              <Text style={[styles.label, { color: colors.text }]}>Shop Name</Text>
+              <TextInput
+                style={[styles.input, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder, color: colors.text }]}
+                value={formData.shop_name}
+                onChangeText={t => handleChange('shop_name', t)}
+                placeholder="e.g. Northstar Retail"
+                placeholderTextColor={colors.textMuted}
+              />
+
+              <Text style={[styles.label, { color: colors.text }]}>Phone Number</Text>
+              <TextInput
+                style={[styles.input, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder, color: colors.text }]}
+                value={formData.phone_number}
+                onChangeText={t => handleChange('phone_number', t)}
+                placeholder="e.g. +92 300 123 4567"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="phone-pad"
+              />
+
+              <Text style={[styles.label, { color: colors.text }]}>Shop Address</Text>
+              <TextInput
+                style={[styles.input, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder, color: colors.text }]}
+                value={formData.shop_address}
+                onChangeText={t => handleChange('shop_address', t)}
+                placeholder="e.g. 85 Main Boulevard, Lahore"
+                placeholderTextColor={colors.textMuted}
+              />
+
+              <Text style={[styles.label, { color: colors.text }]}>Tax / VAT Info</Text>
+              <TextInput
+                style={[styles.input, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder, color: colors.text }]}
+                value={formData.tax_info}
+                onChangeText={t => handleChange('tax_info', t)}
+                placeholder="e.g. NTN 2048849-1"
+                placeholderTextColor={colors.textMuted}
+              />
+
+              <Text style={[styles.label, { color: colors.text }]}>Deletion Warning Notice (Days Before)</Text>
+              <TextInput
+                style={[styles.input, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder, color: colors.text }]}
+                value={formData.warning_notice_days}
+                onChangeText={t => handleChange('warning_notice_days', t)}
+                placeholder="15"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="number-pad"
+                testID="warning-notice-days-input"
+              />
+              <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: -8, marginBottom: 16 }}>
+                Choose how many days before the 3-month data cleanup you want to be notified.
+              </Text>
+
+              {/* Save Button */}
+              <TouchableOpacity
+                style={[styles.saveBtn, { backgroundColor: colors.primary }, saving && { opacity: 0.7 }]}
+                onPress={handleSave}
+                disabled={saving}>
+                <Text style={styles.saveBtnText}>{saving ? 'Saving...' : 'Save Settings'}</Text>
+              </TouchableOpacity>
+
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+              {/* Logo Upload UI (Mocked) */}
+              <Text style={[styles.label, { color: colors.text }]}>Company Logo</Text>
+              <TouchableOpacity style={[styles.uploadBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+                <View style={[styles.uploadIconCircle, { backgroundColor: colors.surfaceMuted }]}>
+                  <Text style={{ fontSize: 20, color: colors.primary }}>⬆️</Text>
+                </View>
+                <Text style={[styles.uploadTitle, { color: colors.text }]}>Upload Company Logo</Text>
+                <Text style={[styles.uploadSub, { color: colors.textMuted }]}>Prints on every bill · PNG or JPG</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* CSV Export & Financial Data Backup Card */}
+            <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>Data Export & Financial Backup</Text>
+              <Text style={[styles.uploadSub, { color: colors.textMuted, marginBottom: 14 }]}>
+                Export clean, tenant-scoped CSV spreadsheets with spreadsheet formula injection protection.
+              </Text>
+
+              <View style={{ gap: 10 }}>
+                <TouchableOpacity
+                  style={[styles.exportBtn, { borderColor: colors.border, backgroundColor: colors.surfaceSubtle }]}
+                  onPress={() => handleExportCsv('sales')}
+                >
+                  <Text style={{ fontSize: 18 }}>📊</Text>
+                  <View style={{ flex: 1, marginLeft: 10 }}>
+                    <Text style={[styles.exportBtnTitle, { color: colors.text }]}>Export Sales Transactions</Text>
+                    <Text style={[styles.exportBtnSub, { color: colors.textMuted }]}>CSV receipt ledger with amounts & lines</Text>
+                  </View>
+                  <Text style={{ color: colors.primary, fontWeight: '700' }}>Export ›</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.exportBtn, { borderColor: colors.border, backgroundColor: colors.surfaceSubtle }]}
+                  onPress={() => handleExportCsv('products')}
+                >
+                  <Text style={{ fontSize: 18 }}>📦</Text>
+                  <View style={{ flex: 1, marginLeft: 10 }}>
+                    <Text style={[styles.exportBtnTitle, { color: colors.text }]}>Export Catalog & Inventory</Text>
+                    <Text style={[styles.exportBtnSub, { color: colors.textMuted }]}>All products, pack variants & stock levels</Text>
+                  </View>
+                  <Text style={{ color: colors.primary, fontWeight: '700' }}>Export ›</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.exportBtn, { borderColor: colors.border, backgroundColor: colors.surfaceSubtle }]}
+                  onPress={() => handleExportCsv('returns')}
+                >
+                  <Text style={{ fontSize: 18 }}>↩️</Text>
+                  <View style={{ flex: 1, marginLeft: 10 }}>
+                    <Text style={[styles.exportBtnTitle, { color: colors.text }]}>Export Returns & Refunds</Text>
+                    <Text style={[styles.exportBtnSub, { color: colors.textMuted }]}>Refund audit trail and items returned</Text>
+                  </View>
+                  <Text style={{ color: colors.primary, fontWeight: '700' }}>Export ›</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Live Preview Section */}
+            <View style={styles.previewHeader}>
+              <Text style={[styles.previewTitle, { color: colors.text }]}>Live bill preview</Text>
+              <View style={[styles.liveBadge, { backgroundColor: colors.successLight }]}>
+                <Text style={[styles.liveText, { color: colors.success }]}>LIVE</Text>
+              </View>
+            </View>
+
+            {/* Receipt Paper */}
+            <View style={[styles.receiptContainer, { backgroundColor: colors.surfaceSubtle }]}>
+              <View style={styles.receiptPaper}>
+                {formData.logo_url ? (
+                  <View style={styles.receiptLogoBox}>
+                    <Image
+                      source={{ uri: `${(api.defaults.baseURL || '').replace(/\/api\/v1\/?$/, '')}${formData.logo_url}` }}
+                      style={{ width: 44, height: 44, borderRadius: 8 }}
+                      resizeMode="contain"
+                    />
+                  </View>
+                ) : null}
+
+                <Text style={styles.receiptShopName}>
+                  {formData.shop_name.toUpperCase() || 'NORTHSTAR RETAIL'}
+                </Text>
+                <Text style={styles.receiptText}>{formData.shop_address || '85 Main Boulevard, Lahore'}</Text>
+                <Text style={styles.receiptText}>{formData.phone_number || '+92 300 123 4567'}</Text>
+                <Text style={styles.receiptText}>{formData.tax_info || 'NTN 2048849-1'}</Text>
+
+                <View style={styles.dashedLine} />
+
+                <View style={styles.receiptRow}>
+                  <Text style={styles.receiptItemName}>Sample item × 1</Text>
+                  <Text style={styles.receiptItemPrice}>{formatMoney(1200)}</Text>
+                </View>
+
+                <View style={styles.receiptRow}>
+                  <Text style={styles.receiptItemName}>Another item × 2</Text>
+                  <Text style={styles.receiptItemPrice}>{formatMoney(1800)}</Text>
+                </View>
+
+                <View style={styles.dashedLine} />
+
+                <View style={styles.receiptTotalRow}>
+                  <Text style={styles.receiptTotalText}>TOTAL</Text>
+                  <Text style={styles.receiptTotalAmount}>{formatMoney(3000)}</Text>
+                </View>
+
+                <View style={styles.dashedLine} />
+
+                <Text style={styles.receiptFooter}>WWW.BITNEKA.COM</Text>
+                <Text style={styles.receiptSubFooter}>Product by Bitneka Technologies</Text>
+                <Text style={styles.receiptSubFooter}>Cell: +923330200750</Text>
+              </View>
+            </View>
+
+            {/* Global Attribution */}
+            <BitnekaFooter variant="onLight" style={{ marginTop: 24, marginBottom: 8 }} />
+
+            <View style={{ height: 40 }} />
+          </ScrollView>
+      </KeyboardAvoidingView>
       <LogoutModal
         visible={isLogoutModalVisible}
         onConfirm={confirmLogout}
@@ -448,7 +481,22 @@ const styles = StyleSheet.create({
   // Cashier Card
   cashierCard: { backgroundColor: '#FFF', borderRadius: 16, padding: 16, marginBottom: 20, borderWidth: 1, borderColor: '#D1FAE5', shadowColor: '#10A37F', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 1 },
   cashierCardTop: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
-  cashierAvatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#ECFDF5', alignItems: 'center', justifyContent: 'center' },
+  cashierAvatarRing: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    borderWidth: 2,
+    borderColor: '#10A37F',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
+  },
+  cashierAvatarImage: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+  },
   cashierName: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
   cashierUsername: { fontSize: 13, color: '#64748B' },
   activeShiftBadge: { backgroundColor: '#DCFCE7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
@@ -483,7 +531,7 @@ const styles = StyleSheet.create({
   receiptContainer: { backgroundColor: '#F1F5F9', borderRadius: 16, padding: 16, alignItems: 'center' },
   receiptPaper: { backgroundColor: '#FFF', width: '100%', padding: 24, borderRadius: 8, alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 },
 
-  receiptLogoBox: { width: 48, height: 48, backgroundColor: '#0F172A', borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
+  receiptLogoBox: { alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
   receiptShopName: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 16, fontWeight: '700', color: '#0F172A', marginBottom: 8, textAlign: 'center' },
   receiptText: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 12, color: '#64748B', marginBottom: 4, textAlign: 'center' },
 

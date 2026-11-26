@@ -160,6 +160,8 @@ class ProductService:
             stock=Decimal("0.000"),
             min_stock=data.min_stock,
             unit=data.unit,
+            pack_quantity=getattr(data, "pack_quantity", None) or getattr(data, "content_quantity", None),
+            content_unit=getattr(data, "content_unit", None),
             is_active=data.is_active,
             description=data.description,
             has_variants=bool(getattr(data, "has_variants", False) or (getattr(data, "variants", None) and len(data.variants) > 0)),
@@ -216,7 +218,8 @@ class ProductService:
                     stock=Decimal("0.000"),
                     min_stock=v_data.min_stock,
                     unit=data.unit,  # Unit strictly inherits parent product's Unit of Measurement
-                    pack_quantity=v_data.pack_quantity,
+                    pack_quantity=getattr(v_data, "pack_quantity", None) or getattr(v_data, "content_quantity", None),
+                    content_unit=getattr(v_data, "content_unit", None),
                     is_active=True,
                     description=v_data.description or data.description,
                     has_variants=False,
@@ -298,6 +301,13 @@ class ProductService:
             if product.variants:
                 for v in product.variants:
                     v.unit = data.unit
+
+        # Content Quantity and Measurement Unit updates
+        qty_to_update = data.pack_quantity if data.pack_quantity is not None else data.content_quantity
+        if qty_to_update is not None:
+            product.pack_quantity = qty_to_update
+        if data.content_unit is not None:
+            product.content_unit = data.content_unit
 
         # SKU update & validation within shop
         target_sku = data.sku if data.sku is not None else product.sku
@@ -410,7 +420,8 @@ class ProductService:
             stock=Decimal("0.000"),
             min_stock=data.min_stock,
             unit=parent.unit,  # Variant strictly inherits parent's Unit of Measurement
-            pack_quantity=data.pack_quantity,
+            pack_quantity=getattr(data, "pack_quantity", None) or getattr(data, "content_quantity", None),
+            content_unit=getattr(data, "content_unit", None),
             is_active=True,
             description=data.description or parent.description,
             has_variants=False,
@@ -433,6 +444,30 @@ class ProductService:
             )
 
         if not parent.has_variants:
+            # Preserve parent product's original single item as the base variant
+            base_sku = f"{parent.sku}-BASE"
+            existing_base = await self.repo.get_by_sku_upper(shop_id=shop_id, sku=base_sku, active_only=False)
+            if existing_base is None:
+                base_prod = Product(
+                    shop_id=shop_id,
+                    name=f"{parent.name} - Standard",
+                    sku=base_sku,
+                    category_id=parent.category_id,
+                    cost_price=parent.cost_price,
+                    sale_price=parent.sale_price,
+                    stock=parent.stock,
+                    min_stock=parent.min_stock,
+                    unit=parent.unit,
+                    pack_quantity=parent.pack_quantity or getattr(parent, "content_quantity", None),
+                    content_unit=parent.content_unit,
+                    is_active=True,
+                    description=parent.description,
+                    has_variants=False,
+                    parent_id=parent.id,
+                    variant_name=parent.variant_name or "Standard",
+                    version=1,
+                )
+                await self.repo.create(base_prod)
             parent.has_variants = True
             await self.repo.update(parent)
 

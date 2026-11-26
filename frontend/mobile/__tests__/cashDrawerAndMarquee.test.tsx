@@ -57,7 +57,7 @@ describe('AnnouncementMarquee & Cash Drawer Live Math Tests', () => {
       const combined = allTexts.map((t) => [].concat(t.props.children).join('')).join(' ');
 
       expect(combined).toContain('Raftar Flow POS · Product by Bitneka Technologies');
-      expect(combined).toContain('Customer Support & Inquiries: +923330200750');
+      expect(combined).toContain('Customer Support: +923330200750');
       expect(combined).toContain('Fast Thermal Billing & Live Stock Sync');
       expect(combined).toContain('•');
 

@@ -13,6 +13,7 @@ class ShopSettingsUpdate(BaseModel):
     tax_info: Optional[str] = Field(default=None, max_length=100, description="Receipt tax registration info")
     timezone: Optional[str] = Field(default=None, max_length=50, description="IANA timezone identifier")
     retention_days: Optional[int] = Field(default=None, ge=1, le=3650, description="Data retention period in days (default 90)")
+    warning_notice_days: Optional[int] = Field(default=None, ge=1, le=90, description="Days before retention cleanup to notify")
     retention_auto_purge: Optional[bool] = Field(default=None, description="Whether automatic purging is enabled (default False)")
 
     @field_validator("timezone")
@@ -39,6 +40,7 @@ class ShopSettingsResponse(BaseModel):
     logo_url: Optional[str] = None
     timezone: str
     retention_days: int = 90
+    warning_notice_days: int = 15
     retention_auto_purge: bool = False
     retention_warning_acknowledged_at: Optional[datetime] = None
     updated_at: datetime

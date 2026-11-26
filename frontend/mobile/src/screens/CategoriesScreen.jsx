@@ -13,11 +13,10 @@ import {
   ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { categoryService } from '../services/api';
+import { categoryService, productService } from '../services/api';
 import { mapApiError } from '../services/apiError';
 import { useTheme } from '../theme/ThemeContext';
 import Toast from 'react-native-toast-message';
-import ConfirmDialog from '../components/ConfirmDialog';
 import AddCategoryModal from '../components/AddCategoryModal';
 import { SyncStatusBar } from '../components/SyncStatusBar';
 import { useAuth } from '../context/AuthContext';
@@ -30,7 +29,7 @@ import {
   SessionExpiredSheet,
 } from '../components/states';
 
-export default function CategoriesScreen() {
+export default function CategoriesScreen({ navigation }) {
   const { colors, isDark } = useTheme();
   const { cashier, login } = useAuth();
   const [categories, setCategories] = useState([]);
@@ -49,9 +48,10 @@ export default function CategoriesScreen() {
   const [editNameError, setEditNameError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
-  // Delete & Archive modal state
+  // Delete modal state
+  const [deleteModalVisible, setDeleteModalVisible] = useState(false);
   const [categoryPendingAction, setCategoryPendingAction] = useState(null);
-  const [actionType, setActionType] = useState('delete'); // 'delete' | 'archive'
+  const [productConflictCount, setProductConflictCount] = useState(0);
   const [isActionInProgress, setIsActionInProgress] = useState(false);
 
   const loadCategories = useCallback(async () => {
@@ -119,43 +119,49 @@ export default function CategoriesScreen() {
     });
   }, [categories, searchQuery]);
 
-  const handleDeleteRequest = (cat) => {
-    const hasSubs = Array.isArray(cat.children) && cat.children.length > 0;
-    if (hasSubs) {
-      // Main category with subs cannot be hard-deleted; offer archive instead
+  const handleDeleteRequest = async (cat) => {
+    try {
+      const catIds = [cat.id];
+      if (Array.isArray(cat.children)) {
+        cat.children.forEach((c) => catIds.push(c.id));
+      }
+      let totalProducts = 0;
+      const results = await Promise.all(
+        catIds.map((cid) =>
+          productService.getProducts({ category_id: cid, limit: 100 }).catch(() => [])
+        )
+      );
+      for (const res of results) {
+        const prods = Array.isArray(res) ? res : (res?.items || []);
+        totalProducts += prods.length;
+      }
+      setProductConflictCount(totalProducts);
       setCategoryPendingAction(cat);
-      setActionType('archive');
-    } else {
+      setDeleteModalVisible(true);
+    } catch (_) {
+      setProductConflictCount(0);
       setCategoryPendingAction(cat);
-      setActionType('delete');
+      setDeleteModalVisible(true);
     }
   };
 
-  const handleConfirmAction = async () => {
+  const handleExecuteDelete = async (action) => {
     if (!categoryPendingAction) return;
     setIsActionInProgress(true);
     try {
-      if (actionType === 'delete') {
-        try {
-          await categoryService.deleteCategory(categoryPendingAction.id);
-          Toast.show({ type: 'success', text1: 'Deleted', text2: `Category "${categoryPendingAction.name}" removed.` });
-        } catch (err) {
-          // If 409 Conflict (products assigned), switch to offering archive
-          if (err?.response?.status === 409) {
-            setActionType('archive');
-            setIsActionInProgress(false);
-            return;
-          }
-          throw err;
-        }
-      } else {
-        // Archive category
-        await categoryService.updateCategory(categoryPendingAction.id, {
-          name: categoryPendingAction.name,
-          is_active: false,
-        });
-        Toast.show({ type: 'success', text1: 'Archived', text2: `Category "${categoryPendingAction.name}" archived.` });
-      }
+      await categoryService.deleteCategory(categoryPendingAction.id, {
+        action: action || undefined,
+        reassignToGeneral: action === 'move_to_general',
+      });
+      Toast.show({
+        type: 'success',
+        text1: 'Category Deleted',
+        text2:
+          action === 'move_to_general'
+            ? `Category "${categoryPendingAction.name}" deleted and products moved to General.`
+            : `Category "${categoryPendingAction.name}" removed.`,
+      });
+      setDeleteModalVisible(false);
       setCategoryPendingAction(null);
       loadCategories();
     } catch (e) {
@@ -198,12 +204,12 @@ export default function CategoriesScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.actionBtn, { backgroundColor: hasSubs ? '#FEF3C7' : '#FEF2F2' }]}
+              style={[styles.actionBtn, { backgroundColor: '#FEF2F2' }]}
               onPress={() => handleDeleteRequest(item)}
-              accessibilityLabel={hasSubs ? `Archive ${item.name}` : `Delete ${item.name}`}
+              accessibilityLabel={`Delete ${item.name}`}
             >
-              <Text style={[styles.actionBtnText, { color: hasSubs ? '#D97706' : '#DC2626' }]}>
-                {hasSubs ? '📦 Archive' : '🗑️ Delete'}
+              <Text style={[styles.actionBtnText, { color: '#DC2626' }]}>
+                🗑️ Delete
               </Text>
             </TouchableOpacity>
           </View>
@@ -252,9 +258,21 @@ export default function CategoriesScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       {/* Header */}
       <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
-        <View>
-          <Text style={[styles.title, { color: colors.text }]}>Category Hierarchy</Text>
-          <Text style={{ fontSize: 12, color: colors.textSecondary }}>2-Level Categories (Main → Sub)</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          {navigation?.canGoBack?.() ? (
+            <TouchableOpacity
+              onPress={() => navigation.goBack()}
+              style={{ padding: 6, marginRight: 2 }}
+              accessibilityRole="button"
+              accessibilityLabel="Back to Inventory"
+            >
+              <Text style={{ fontSize: 20, color: colors.primary, fontWeight: '800' }}>←</Text>
+            </TouchableOpacity>
+          ) : null}
+          <View>
+            <Text style={[styles.title, { color: colors.text }]}>Category Hierarchy</Text>
+            <Text style={{ fontSize: 12, color: colors.textSecondary }}>2-Level Categories (Main → Sub)</Text>
+          </View>
         </View>
         <TouchableOpacity
           style={[styles.addBtn, { backgroundColor: colors.primary }]}
@@ -375,23 +393,128 @@ export default function CategoriesScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Confirmation Dialog (Delete or Archive) */}
-      <ConfirmDialog
-        visible={!!categoryPendingAction}
-        title={actionType === 'archive' ? 'Archive Category' : 'Delete Category'}
-        message={
-          categoryPendingAction
-            ? actionType === 'archive'
-              ? `"${categoryPendingAction.name}" has subcategories or products assigned to it and cannot be hard-deleted. Would you like to archive it instead? Past records will remain safe.`
-              : `Are you sure you want to permanently delete "${categoryPendingAction.name}"?`
-            : ''
-        }
-        confirmLabel={actionType === 'archive' ? 'Archive' : 'Delete'}
-        variant={actionType === 'archive' ? 'primary' : 'destructive'}
-        isConfirming={isActionInProgress}
-        onCancel={() => setCategoryPendingAction(null)}
-        onConfirm={handleConfirmAction}
-      />
+      {/* Delete Confirmation Modal with Stacked Buttons */}
+      <Modal
+        visible={deleteModalVisible}
+        animationType="fade"
+        transparent
+        onRequestClose={() => !isActionInProgress && setDeleteModalVisible(false)}
+      >
+        <View style={[styles.modalBg, { backgroundColor: colors.modalOverlay || 'rgba(15,23,42,0.65)' }]}>
+          <View
+            style={[
+              styles.modalContent,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.cardBorder,
+                borderWidth: 1,
+                padding: 24,
+                maxWidth: 400,
+                alignSelf: 'center',
+                width: '100%',
+              },
+            ]}
+          >
+            <View style={{ alignItems: 'center', marginBottom: 16 }}>
+              <View
+                style={{
+                  width: 52,
+                  height: 52,
+                  borderRadius: 26,
+                  backgroundColor: '#FEE2E2',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginBottom: 12,
+                }}
+              >
+                <Text style={{ fontSize: 24 }}>🗑️</Text>
+              </View>
+              <Text style={[styles.modalTitle, { color: colors.text, textAlign: 'center', marginBottom: 6 }]}>
+                Delete &quot;{categoryPendingAction?.name}&quot;
+              </Text>
+              <Text style={{ fontSize: 14, color: colors.textSecondary, textAlign: 'center', lineHeight: 20 }}>
+                {productConflictCount > 0
+                  ? `${productConflictCount} product(s) ${
+                      Array.isArray(categoryPendingAction?.children) && categoryPendingAction.children.length > 0
+                        ? 'across this category and its subcategories'
+                        : 'in this category'
+                    } are currently active. Choose how you want to handle these products:`
+                  : Array.isArray(categoryPendingAction?.children) && categoryPendingAction.children.length > 0
+                  ? `This category contains ${categoryPendingAction.children.length} subcategory(s). Are you sure you want to permanently delete it?`
+                  : `Are you sure you want to permanently delete category "${categoryPendingAction?.name}"? Past records will retain snapshots.`}
+              </Text>
+            </View>
+
+            <View style={{ gap: 10, width: '100%' }}>
+              {productConflictCount > 0 ? (
+                <>
+                  <TouchableOpacity
+                    style={[
+                      styles.stackedBtn,
+                      { backgroundColor: '#10A37F' },
+                      isActionInProgress && { opacity: 0.7 },
+                    ]}
+                    onPress={() => handleExecuteDelete('move_to_general')}
+                    disabled={isActionInProgress}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.stackedBtnText}>
+                      {isActionInProgress ? 'Processing...' : 'Move Products to General & Delete'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.stackedBtn,
+                      { backgroundColor: '#EF4444' },
+                      isActionInProgress && { opacity: 0.7 },
+                    ]}
+                    onPress={() => handleExecuteDelete('delete_products')}
+                    disabled={isActionInProgress}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.stackedBtnText}>
+                      {isActionInProgress ? 'Processing...' : 'Delete Category & All Products'}
+                    </Text>
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <TouchableOpacity
+                  style={[
+                    styles.stackedBtn,
+                    { backgroundColor: '#EF4444' },
+                    isActionInProgress && { opacity: 0.7 },
+                  ]}
+                  onPress={() => handleExecuteDelete(null)}
+                  disabled={isActionInProgress}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.stackedBtnText}>
+                    {isActionInProgress ? 'Deleting...' : 'Delete Category'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity
+                style={[
+                  styles.stackedBtn,
+                  { backgroundColor: isDark ? '#1E293B' : '#F1F5F9' },
+                ]}
+                onPress={() => {
+                  if (!isActionInProgress) {
+                    setDeleteModalVisible(false);
+                    setCategoryPendingAction(null);
+                  }
+                }}
+                disabled={isActionInProgress}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.stackedBtnText, { color: colors.textSecondary }]}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Session Expired Re-authentication Sheet (A5) */}
       <SessionExpiredSheet
@@ -468,4 +591,19 @@ const styles = StyleSheet.create({
   saveBtn: {},
   cancelText: { fontSize: 14, fontWeight: '700' },
   saveText: { fontSize: 14, fontWeight: '800', color: '#FFF' },
+  stackedBtn: {
+    width: '100%',
+    minHeight: 48,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stackedBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
 });

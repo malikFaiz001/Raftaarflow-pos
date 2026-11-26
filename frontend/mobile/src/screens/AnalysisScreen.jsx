@@ -174,7 +174,14 @@ export default function AnalysisScreen() {
             {(data.by_category || []).map((cat, index) => (
               <View key={index} style={styles.categoryRow}>
                 <View style={styles.categoryHeader}>
-                  <Text style={[styles.categoryName, { color: colors.text }]}>{cat.category}</Text>
+                  <View style={{ flex: 1, marginRight: 8 }}>
+                    <Text style={[styles.categoryName, { color: colors.text }]}>{cat.category}</Text>
+                    {Array.isArray(cat.subcategories) && cat.subcategories.length > 0 && (
+                      <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>
+                        ↳ {cat.subcategories.join(', ')}
+                      </Text>
+                    )}
+                  </View>
                   <Text style={[styles.categoryPercent, { color: colors.text }]}>{cat.percentage}%</Text>
                 </View>
                 <Text style={[styles.categoryAmount, { color: colors.textMuted }]}>{formatMoney(cat.amount)}</Text>

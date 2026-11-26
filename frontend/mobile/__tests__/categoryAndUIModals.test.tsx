@@ -330,11 +330,11 @@ describe('Category Management, Profit Indicator & Logout Modal Tests', () => {
         );
       });
 
-      const title = renderer!.root.findAllByType(Text).find((t) => t.props.children === 'End Cashier Shift');
+      const title = renderer!.root.findAllByType(Text).find((t) => t.props.children === 'Log Out');
       expect(title).toBeDefined();
 
       const message = renderer!.root.findAllByType(Text).find((t) =>
-        t.props.children === 'Are you sure you want to log out and end your shift?'
+        t.props.children === 'Are you sure you want to log out of your store account?'
       );
       expect(message).toBeDefined();
     });

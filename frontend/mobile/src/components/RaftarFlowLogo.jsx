@@ -47,7 +47,7 @@ export default function RaftarFlowLogo({
   const iconSource = ICON_TWO_TONE;
 
   if (showBackground) {
-    // Standard white badge container: borderRadius 10, padding 4, subtle border in light mode
+    // Pure white badge container: zero gray tint or border
     const borderRadius = 10;
     const padding = 4;
     const innerSize = Math.max(12, size - padding * 2);
@@ -59,11 +59,11 @@ export default function RaftarFlowLogo({
           {
             width: size,
             height: size,
-            backgroundColor: '#FFFFFF', // Always white in both Light and Dark mode
+            backgroundColor: '#FFFFFF', // Pure white in all modes, seamless with header
             borderRadius,
             padding,
-            borderWidth: isDark ? 0 : 1,
-            borderColor: isDark ? 'transparent' : '#E2E8F0',
+            borderWidth: 0,
+            borderColor: 'transparent',
             alignItems: 'center',
             justifyContent: 'center',
           },

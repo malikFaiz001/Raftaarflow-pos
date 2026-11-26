@@ -15,6 +15,7 @@
 **/outputs/
 **/*.apk
 **/*.aab
+frontend/mobile/releases/
 **/*.hprof
 **/.metro-health-check*
 **/coverage/

@@ -6,7 +6,7 @@ export default function ThemeSelector() {
   const { colors, preference, setPreference } = useTheme();
   return <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
     <Text style={[styles.title, { color: colors.text }]}>Appearance</Text>
-    <Text style={[styles.description, { color: colors.textSecondary }]}>Choose how Raftaar Flow looks on this device.</Text>
+    <Text style={[styles.description, { color: colors.textSecondary }]}>Choose how Raftar Flow looks on this device.</Text>
     <View style={styles.options}>{['light', 'dark', 'system'].map((option) => {
       const selected = preference === option;
       return <TouchableOpacity key={option} accessibilityRole="radio" accessibilityState={{ selected }} onPress={() => setPreference(option)} style={[styles.option, { borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? colors.surfaceMuted : colors.surface }]}>

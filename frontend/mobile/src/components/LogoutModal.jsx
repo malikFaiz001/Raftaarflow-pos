@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { offlineDb } from '../services/offlineDb';
+import AnimatedDoorButton from './AnimatedDoorButton';
 
 /**
  * LogoutModal: Custom confirmation modal for ending cashier shift and logging out.
@@ -93,11 +94,11 @@ export default function LogoutModal({ visible, onConfirm, onCancel }) {
           </View>
 
           {/* Title */}
-          <Text style={[styles.title, { color: titleColor }]}>End Cashier Shift</Text>
+          <Text style={[styles.title, { color: titleColor }]}>Log Out</Text>
 
           {/* Message */}
           <Text style={[styles.message, { color: messageColor }]}>
-            Are you sure you want to log out and end your shift?
+            Are you sure you want to log out of your store account?
           </Text>
 
           {/* Unsynced Outbox Warning */}
@@ -121,15 +122,17 @@ export default function LogoutModal({ visible, onConfirm, onCancel }) {
               <Text style={[styles.cancelBtnText, { color: cancelTextColor }]}>Cancel</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.logoutBtn, { backgroundColor: '#EF4444' }]}
+            <AnimatedDoorButton
+              mode="logout"
+              label="Log Out"
               onPress={onConfirm}
-              activeOpacity={0.7}
-              accessibilityRole="button"
+              backgroundColor="#EF4444"
+              color="#FFFFFF"
+              style={styles.logoutBtn}
+              textStyle={styles.logoutBtnText}
               accessibilityLabel="Log Out"
-            >
-              <Text style={styles.logoutBtnText}>Log Out</Text>
-            </TouchableOpacity>
+              testID="logout-confirm-btn"
+            />
           </View>
         </Animated.View>
       </View>

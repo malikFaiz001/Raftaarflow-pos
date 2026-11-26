@@ -226,7 +226,7 @@ describe('Authentication Flow & Token Storage', () => {
       const submitBtn = touchables.find(
         (t: any) =>
           t.props.onPress &&
-          t.findAll((node: any) => node.props && (node.props.children === 'Sign In →' || node.props.children === 'Start Shift →')).length > 0
+          t.findAll((node: any) => node.props && (node.props.children === 'Sign In' || node.props.children === 'Sign In →' || node.props.children === 'Start Shift →')).length > 0
       );
       expect(submitBtn).toBeDefined();
 
@@ -278,7 +278,7 @@ describe('Authentication Flow & Token Storage', () => {
       const submitBtn = touchables.find(
         (t: any) =>
           t.props.onPress &&
-          t.findAll((node: any) => node.props && (node.props.children === 'Sign In →' || node.props.children === 'Start Shift →')).length > 0
+          t.findAll((node: any) => node.props && (node.props.children === 'Sign In' || node.props.children === 'Sign In →' || node.props.children === 'Start Shift →')).length > 0
       );
       await ReactTestRenderer.act(async () => {
         submitBtn.props.onPress();

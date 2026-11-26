@@ -1,5 +1,5 @@
 const productionApiUrlPlugin = ({ types: t }) => {
-  const configuredUrl = process.env.API_BASE_URL?.trim();
+  const configuredUrl = process.env.API_BASE_URL?.trim() || 'https://theluma.tweenova.online';
 
   if (!configuredUrl) {
     throw new Error(

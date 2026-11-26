@@ -21,9 +21,53 @@ def validate_description_words(v: Optional[str]) -> Optional[str]:
     return trimmed
 
 
+SUPPORTED_CONTENT_UNITS = {
+    # Volume
+    "litre": "Litre",
+    "liter": "Litre",
+    "l": "Litre",
+    "millilitre": "Millilitre",
+    "milliliter": "Millilitre",
+    "ml": "Millilitre",
+    # Weight
+    "kilogram": "Kilogram",
+    "kg": "Kilogram",
+    "gram": "Gram",
+    "g": "Gram",
+    # Length
+    "metre": "Metre",
+    "meter": "Metre",
+    "m": "Metre",
+    "centimetre": "Centimetre",
+    "centimeter": "Centimetre",
+    "cm": "Centimetre",
+    # Piece / count
+    "piece": "Piece",
+    "pieces": "Piece",
+    "pcs": "Piece",
+    "pc": "Piece",
+}
+
+
+def validate_content_unit(v: Optional[str]) -> Optional[str]:
+    """Validate and normalize content measurement unit."""
+    if v is None:
+        return None
+    trimmed = v.strip()
+    if not trimmed:
+        return None
+    lower = trimmed.lower()
+    if lower in SUPPORTED_CONTENT_UNITS:
+        return SUPPORTED_CONTENT_UNITS[lower]
+    valid_names = "Litre (L), Millilitre (ml), Kilogram (kg), Gram (g), Metre (m), Centimetre (cm), Piece (pcs)"
+    raise ValueError(f"Unsupported content measurement unit '{trimmed}'. Supported units: {valid_names}")
+
+
 class VariantCreate(BaseModel):
     variant_name: str = Field(..., min_length=1, max_length=100, description="Pack size / variant label (e.g. 'Small', '500 ml', '5 kg')")
     pack_quantity: Optional[Decimal] = Field(default=None, gt=0, description="Independent numeric pack quantity (e.g. 250, 500, 1.5)")
+    content_quantity: Optional[Decimal] = Field(default=None, gt=0, description="Content quantity per unit (e.g. 250, 500, 1.5)")
+    content_unit: Optional[str] = Field(default=None, max_length=50, description="Content measurement unit (e.g. 'ml', 'Litre', 'kg', 'g')")
     sku: Optional[str] = Field(default=None, max_length=100, description="Variant SKU or Barcode")
     barcode: Optional[str] = Field(default=None, max_length=100, description="Optional barcode alias for SKU")
     unit: Optional[str] = Field(default=None, max_length=50, description="Unit of measurement inherited from parent product")
@@ -35,10 +79,19 @@ class VariantCreate(BaseModel):
     is_active: bool = Field(default=True, description="Whether variant is active")
 
     @model_validator(mode="after")
-    def populate_sku_from_barcode(self) -> "VariantCreate":
+    def sync_quantities_and_populate_sku(self) -> "VariantCreate":
         if not self.sku and self.barcode:
             self.sku = self.barcode.strip()
+        if self.content_quantity is not None and self.pack_quantity is None:
+            self.pack_quantity = self.content_quantity
+        elif self.pack_quantity is not None and self.content_quantity is None:
+            self.content_quantity = self.pack_quantity
         return self
+
+    @field_validator("content_unit")
+    @classmethod
+    def check_content_unit(cls, v: Optional[str]) -> Optional[str]:
+        return validate_content_unit(v)
 
     @field_validator("description")
     @classmethod
@@ -56,7 +109,10 @@ class ProductCreate(BaseModel):
     sale_price: MoneyAmount = Field(default=Decimal("0.00"), description="Sale price (>= 0.00)")
     stock: Decimal = Field(default=Decimal("0.000"), ge=0, description="Initial stock level (>= 0)")
     min_stock: Decimal = Field(default=Decimal("5.000"), ge=0, description="Low stock threshold alert (>= 0)")
-    unit: str = Field(default="Piece", max_length=50, description="Unit of measurement")
+    unit: str = Field(default="Piece", max_length=50, description="Selling unit of measurement")
+    pack_quantity: Optional[Decimal] = Field(default=None, gt=0, description="Content quantity per selling unit (e.g. 1, 500, 250)")
+    content_quantity: Optional[Decimal] = Field(default=None, gt=0, description="Content quantity per selling unit (e.g. 1, 500, 250)")
+    content_unit: Optional[str] = Field(default=None, max_length=50, description="Content measurement unit (e.g. 'Litre', 'kg', 'ml')")
     variant_name: Optional[str] = Field(default=None, max_length=100, description="Optional variant name for standalone variant")
     description: Optional[str] = Field(default=None, max_length=255, description="Short product description (<= 30 words)")
     has_variants: bool = Field(default=False, description="Whether product has pack size variants")
@@ -64,9 +120,13 @@ class ProductCreate(BaseModel):
     variants: Optional[List[VariantCreate]] = Field(default=None, description="Optional list of variants sharing product name")
 
     @model_validator(mode="after")
-    def populate_sku_from_barcode(self) -> "ProductCreate":
+    def sync_quantities_and_populate_sku(self) -> "ProductCreate":
         if not self.sku and self.barcode:
             self.sku = self.barcode.strip()
+        if self.content_quantity is not None and self.pack_quantity is None:
+            self.pack_quantity = self.content_quantity
+        elif self.pack_quantity is not None and self.content_quantity is None:
+            self.content_quantity = self.pack_quantity
         return self
 
     @field_validator("name")
@@ -101,6 +161,11 @@ class ProductCreate(BaseModel):
         trimmed = v.strip()
         return trimmed if trimmed else "Piece"
 
+    @field_validator("content_unit")
+    @classmethod
+    def check_content_unit(cls, v: Optional[str]) -> Optional[str]:
+        return validate_content_unit(v)
+
     @field_validator("description")
     @classmethod
     def check_desc_words(cls, v: Optional[str]) -> Optional[str]:
@@ -118,15 +183,22 @@ class ProductUpdate(BaseModel):
     stock: Optional[Decimal] = Field(default=None, ge=0, description="Updated stock level")
     min_stock: Optional[Decimal] = Field(default=None, ge=0, description="Updated low stock threshold")
     unit: Optional[str] = Field(default=None, max_length=50, description="Updated unit of measurement")
+    pack_quantity: Optional[Decimal] = Field(default=None, gt=0, description="Updated content quantity")
+    content_quantity: Optional[Decimal] = Field(default=None, gt=0, description="Updated content quantity")
+    content_unit: Optional[str] = Field(default=None, max_length=50, description="Updated content measurement unit")
     variant_name: Optional[str] = Field(default=None, max_length=100, description="Updated variant label")
     description: Optional[str] = Field(default=None, max_length=255, description="Updated description (<= 30 words)")
     is_active: Optional[bool] = Field(default=None, description="Updated active/archival status")
     version: Optional[int] = Field(default=None, ge=1, description="Expected product version for optimistic concurrency control")
 
     @model_validator(mode="after")
-    def populate_sku_from_barcode(self) -> "ProductUpdate":
+    def sync_quantities_and_populate_sku(self) -> "ProductUpdate":
         if not self.sku and self.barcode:
             self.sku = self.barcode.strip()
+        if self.content_quantity is not None and self.pack_quantity is None:
+            self.pack_quantity = self.content_quantity
+        elif self.pack_quantity is not None and self.content_quantity is None:
+            self.content_quantity = self.pack_quantity
         return self
 
     @field_validator("name")
@@ -165,6 +237,11 @@ class ProductUpdate(BaseModel):
         trimmed = v.strip()
         return trimmed if trimmed else "Piece"
 
+    @field_validator("content_unit")
+    @classmethod
+    def check_content_unit(cls, v: Optional[str]) -> Optional[str]:
+        return validate_content_unit(v)
+
     @field_validator("description")
     @classmethod
     def check_desc_words(cls, v: Optional[str]) -> Optional[str]:
@@ -189,6 +266,8 @@ class ProductVariantResponse(BaseModel):
     parent_id: Optional[int] = None
     variant_name: Optional[str] = None
     pack_quantity: Optional[Decimal] = None
+    content_quantity: Optional[Union[int, float]] = None
+    content_unit: Optional[str] = None
     description: Optional[str] = None
     has_variants: bool = False
     is_active: bool
@@ -210,7 +289,7 @@ class ProductVariantResponse(BaseModel):
         except Exception:
             return v
 
-    @field_serializer("pack_quantity", mode="plain")
+    @field_serializer("pack_quantity", "content_quantity", mode="plain")
     def serialize_pack_quantity(self, v: Any) -> Optional[Union[int, float]]:
         if v is None:
             return None
@@ -232,6 +311,17 @@ class ProductVariantResponse(BaseModel):
         elif self.category_name:
             self.main_category = self.category_name
             self.sub_category = None
+        if self.content_quantity is None and self.pack_quantity is not None:
+            try:
+                d = Decimal(str(self.pack_quantity))
+                self.content_quantity = int(d) if d % 1 == 0 else float(d)
+            except Exception:
+                self.content_quantity = self.pack_quantity
+        elif self.pack_quantity is None and self.content_quantity is not None:
+            try:
+                self.pack_quantity = Decimal(str(self.content_quantity))
+            except Exception:
+                pass
         return self
 
 
@@ -253,6 +343,8 @@ class ProductResponse(BaseModel):
     parent_id: Optional[int] = None
     variant_name: Optional[str] = None
     pack_quantity: Optional[Decimal] = None
+    content_quantity: Optional[Union[int, float]] = None
+    content_unit: Optional[str] = None
     description: Optional[str] = None
     has_variants: bool = False
     variants: List[ProductVariantResponse] = []
@@ -275,7 +367,7 @@ class ProductResponse(BaseModel):
         except Exception:
             return v
 
-    @field_serializer("pack_quantity", mode="plain")
+    @field_serializer("pack_quantity", "content_quantity", mode="plain")
     def serialize_pack_quantity(self, v: Any) -> Optional[Union[int, float]]:
         if v is None:
             return None
@@ -297,6 +389,17 @@ class ProductResponse(BaseModel):
         elif self.category_name:
             self.main_category = self.category_name
             self.sub_category = None
+        if self.content_quantity is None and self.pack_quantity is not None:
+            try:
+                d = Decimal(str(self.pack_quantity))
+                self.content_quantity = int(d) if d % 1 == 0 else float(d)
+            except Exception:
+                self.content_quantity = self.pack_quantity
+        elif self.pack_quantity is None and self.content_quantity is not None:
+            try:
+                self.pack_quantity = Decimal(str(self.content_quantity))
+            except Exception:
+                pass
         return self
 
 

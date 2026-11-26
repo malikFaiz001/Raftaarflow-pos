@@ -153,7 +153,7 @@ describe('Release Fixes Verification Tests', () => {
 
       const texts = root.findAllByType(Text).map((t) => t.props.children);
       expect(texts).toContain('Raftar Flow POS · Product by Bitneka Technologies');
-      expect(texts).toContain('Customer Support & Inquiries: +923330200750');
+      expect(texts).toContain('Customer Support: +923330200750');
       expect(texts).toContain('Fast Thermal Billing & Live Stock Sync');
     });
   });

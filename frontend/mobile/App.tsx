@@ -21,6 +21,7 @@ import {
   Platform,
   Image,
   Easing,
+  AppState,
 } from 'react-native';
 const RAFTAR_LOGO = require('./assets/raftar-flow-logo.png');
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -39,6 +40,8 @@ import InventoryScreen from './src/screens/InventoryScreen';
 import SalesHistoryScreen from './src/screens/SalesHistoryScreen';
 import AnalysisScreen from './src/screens/AnalysisScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
+import CategoriesScreen from './src/screens/CategoriesScreen';
+import PostLoginPromoModal from './src/components/PostLoginPromoModal';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -103,7 +106,6 @@ function MainTabs() {
 }
 
 function LaunchSplashScreen() {
-  const insets = useSafeAreaInsets();
   const scaleAnim = useRef(new Animated.Value(0.94)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
   const waveTranslateY = useRef(new Animated.Value(40)).current;
@@ -168,8 +170,33 @@ function LaunchSplashScreen() {
 }
 
 function NavigationRoot() {
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const { isAuthenticated, isLoading: authLoading, showPostLoginAd, setShowPostLoginAd } = useAuth();
   const { colors, ready: themeReady, resolvedMode } = useTheme();
+  const coldStartTriggeredRef = useRef(false);
+
+  // Trigger promo ad on cold start with restored session (immediately after splash transitions)
+  useEffect(() => {
+    if (!authLoading && themeReady && isAuthenticated && !coldStartTriggeredRef.current) {
+      coldStartTriggeredRef.current = true;
+      setShowPostLoginAd(true);
+    }
+  }, [authLoading, themeReady, isAuthenticated, setShowPostLoginAd]);
+
+  // Trigger promo ad when app returns to foreground from background
+  useEffect(() => {
+    const subscription = AppState?.addEventListener
+      ? AppState.addEventListener('change', (nextAppState) => {
+          if (nextAppState === 'active' && isAuthenticated) {
+            setShowPostLoginAd(true);
+          }
+        })
+      : null;
+    return () => {
+      if (subscription?.remove) {
+        subscription.remove();
+      }
+    };
+  }, [isAuthenticated, setShowPostLoginAd]);
 
   // Prevent initial theme flash and race conditions during startup
   if (authLoading || !themeReady) {
@@ -204,9 +231,16 @@ function NavigationRoot() {
           <>
             <Stack.Screen name="MainTabs" component={MainTabs} />
             <Stack.Screen name="Profile" component={ProfileScreen} />
+            <Stack.Screen name="Categories" component={CategoriesScreen} />
           </>
         )}
       </Stack.Navigator>
+      {isAuthenticated && (
+        <PostLoginPromoModal
+          visible={showPostLoginAd}
+          onClose={() => setShowPostLoginAd(false)}
+        />
+      )}
     </NavigationContainer>
   );
 }

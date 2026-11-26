@@ -42,13 +42,14 @@ export default function CustomItemModal({ visible, onClose, onAdd }) {
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay }}
+        style={[styles.modalOverlay, { backgroundColor: colors.overlay || 'rgba(15, 41, 66, 0.52)' }]}
       >
-        <View style={[styles.modalContent, { backgroundColor: colors.surface, maxHeight: '85%' }]}>
+        <View style={[styles.modalContent, { backgroundColor: colors.surface || '#FFFFFF', maxHeight: '85%' }]}>
           <ScrollView
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingBottom: 24 }}
+            contentContainerStyle={{ paddingBottom: 32 }}
             showsVerticalScrollIndicator={false}
+            bounces={false}
             testID="custom-item-form"
           >
             <View style={styles.header}>
@@ -134,11 +135,16 @@ export default function CustomItemModal({ visible, onClose, onAdd }) {
 }
 
 const styles = StyleSheet.create({
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
   modalContent: {
+    width: '100%',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 24,
-    paddingBottom: 40,
+    paddingBottom: 36,
   },
   header: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
   iconBox: {

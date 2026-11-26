@@ -126,12 +126,20 @@ export const offlineDb = {
       if (savedCatalog && Array.isArray(savedCatalog.products)) {
         const cacheVersion = savedCatalog.version || 1;
         if (cacheVersion < CATALOG_SCHEMA_VERSION) {
-          // Gracefully migrate legacy v1 cache to v2 schema without crashing
+          // Gracefully migrate legacy v1/v2 cache to current schema without crashing
           memoryStore.products = savedCatalog.products.map((p) => ({
             ...p,
             brand: p.brand ?? null,
+            content_quantity: p.content_quantity ?? p.pack_quantity ?? null,
+            content_unit: p.content_unit ?? null,
             has_variants: p.has_variants ?? false,
-            variants: Array.isArray(p.variants) ? p.variants : [],
+            variants: Array.isArray(p.variants)
+              ? p.variants.map((v) => ({
+                  ...v,
+                  content_quantity: v.content_quantity ?? v.pack_quantity ?? null,
+                  content_unit: v.content_unit ?? null,
+                }))
+              : [],
           }));
         } else {
           memoryStore.products = savedCatalog.products;
@@ -214,6 +222,8 @@ export const offlineDb = {
             brand: p.brand || vMatch.brand,
             category_id: p.category_id,
             parent_id: p.id,
+            content_quantity: vMatch.content_quantity ?? vMatch.pack_quantity ?? null,
+            content_unit: vMatch.content_unit ?? null,
           };
         }
       }
@@ -231,6 +241,7 @@ export const offlineDb = {
         (p.sku && p.sku.toLowerCase().includes(q)) ||
         (p.barcode && p.barcode.toLowerCase().includes(q)) ||
         (p.brand && p.brand.toLowerCase().includes(q)) ||
+        (p.content_unit && p.content_unit.toLowerCase().includes(q)) ||
         (p.has_variants &&
           Array.isArray(p.variants) &&
           p.variants.some(
@@ -238,7 +249,8 @@ export const offlineDb = {
               (v.name && v.name.toLowerCase().includes(q)) ||
               (v.variant_name && v.variant_name.toLowerCase().includes(q)) ||
               (v.sku && v.sku.toLowerCase().includes(q)) ||
-              (v.brand && v.brand.toLowerCase().includes(q))
+              (v.brand && v.brand.toLowerCase().includes(q)) ||
+              (v.content_unit && v.content_unit.toLowerCase().includes(q))
           ))
     );
   },

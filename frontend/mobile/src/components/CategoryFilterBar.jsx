@@ -22,6 +22,7 @@ export default function CategoryFilterBar({
   categories = [],
   selectedCategoryId = 'All',
   onSelectCategory,
+  onManageCategories,
   style,
 }) {
   const { colors, isDark } = useTheme();
@@ -118,6 +119,7 @@ export default function CategoryFilterBar({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        nestedScrollEnabled={true}
         contentContainerStyle={styles.scrollContent}
       >
         <TouchableOpacity
@@ -141,6 +143,24 @@ export default function CategoryFilterBar({
             All
           </Text>
         </TouchableOpacity>
+
+        {onManageCategories ? (
+          <TouchableOpacity
+            style={[
+              styles.chip,
+              { backgroundColor: colors.surfaceSubtle || '#F1F5F9', borderColor: colors.border },
+            ]}
+            onPress={onManageCategories}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Manage categories"
+            testID="manage-categories-btn"
+          >
+            <Text style={[styles.chipText, { color: colors.primary, fontWeight: '700' }]}>
+              ⚙️ Manage
+            </Text>
+          </TouchableOpacity>
+        ) : null}
 
         {mainList.map((m) => {
           const mId = String(m.id);
@@ -183,6 +203,7 @@ export default function CategoryFilterBar({
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
+          nestedScrollEnabled={true}
           contentContainerStyle={[styles.scrollContent, styles.subScrollContent]}
         >
           {currentSubs.map((s) => {

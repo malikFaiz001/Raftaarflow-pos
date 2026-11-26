@@ -356,3 +356,75 @@ async def test_category_cross_shop_isolation():
             assert sub_b.status_code in (404, 422)
     finally:
         pass
+
+
+async def test_category_delete_action_move_to_general():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # Create Main and Sub
+        m_res = await client.post("/api/v1/categories", json={"name": "Drinks Parent"})
+        assert m_res.status_code == 201
+        m_id = m_res.json()["id"]
+
+        s_res = await client.post("/api/v1/categories", json={"name": "Soda Sub", "parent_id": m_id})
+        assert s_res.status_code == 201
+        s_id = s_res.json()["id"]
+
+        # Product in main
+        p1 = await client.post(
+            "/api/v1/products",
+            json={"name": "Mineral Water", "category_id": m_id, "sale_price": "60.00"},
+        )
+        assert p1.status_code == 201
+        p1_id = p1.json()["id"]
+
+        # Product in sub
+        p2 = await client.post(
+            "/api/v1/products",
+            json={"name": "Cola Can", "category_id": s_id, "sale_price": "100.00"},
+        )
+        assert p2.status_code == 201
+        p2_id = p2.json()["id"]
+
+        # Delete with action=move_to_general
+        del_res = await client.delete(f"/api/v1/categories/{m_id}?action=move_to_general")
+        assert del_res.status_code == 204
+
+        # Main and sub are gone
+        assert (await client.get(f"/api/v1/categories/{m_id}")).status_code == 404
+        assert (await client.get(f"/api/v1/categories/{s_id}")).status_code == 404
+
+        # Both products moved to General
+        p1_check = (await client.get(f"/api/v1/products/{p1_id}")).json()
+        p2_check = (await client.get(f"/api/v1/products/{p2_id}")).json()
+        assert p1_check["category_name"] == "General"
+        assert p2_check["category_name"] == "General"
+        assert p1_check["is_active"] is True
+        assert p2_check["is_active"] is True
+
+
+async def test_category_delete_action_delete_products():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        m_res = await client.post("/api/v1/categories", json={"name": "Hardware Parent"})
+        m_id = m_res.json()["id"]
+
+        s_res = await client.post("/api/v1/categories", json={"name": "Tools Sub", "parent_id": m_id})
+        s_id = s_res.json()["id"]
+
+        p_res = await client.post(
+            "/api/v1/products",
+            json={"name": "Hammer", "category_id": s_id, "sale_price": "500.00"},
+        )
+        p_id = p_res.json()["id"]
+
+        # Delete with action=delete_products
+        del_res = await client.delete(f"/api/v1/categories/{m_id}?action=delete_products")
+        assert del_res.status_code == 204
+
+        assert (await client.get(f"/api/v1/categories/{m_id}")).status_code == 404
+        assert (await client.get(f"/api/v1/categories/{s_id}")).status_code == 404
+
+        # Product is archived
+        p_check = (await client.get(f"/api/v1/products/{p_id}")).json()
+        assert p_check["is_active"] is False

@@ -213,11 +213,12 @@ const styles = StyleSheet.create({
   },
   button: {
     flex: 1,
-    height: 48,
+    minHeight: 48,
     borderRadius: 14,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   cancelButton: {},
   cancelLabel: {

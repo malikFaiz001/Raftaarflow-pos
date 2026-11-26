@@ -1,7 +1,6 @@
-import React from 'react';
 import { offlineDb } from '../src/services/offlineDb';
 import { syncWorker } from '../src/services/syncWorker';
-import { checkoutService, productService, receivingService, returnService } from '../src/services/api';
+import { checkoutService } from '../src/services/api';
 
 // Mock API services for syncWorker tests
 jest.mock('../src/services/api', () => ({

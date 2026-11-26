@@ -11,7 +11,7 @@ import { useTheme } from '../theme/ThemeContext';
 
 const DEFAULT_ANNOUNCEMENTS = [
   { icon: '✨', text: 'Raftar Flow POS · Product by Bitneka Technologies' },
-  { icon: '📞', text: 'Customer Support & Inquiries: +923330200750' },
+  { icon: '📞', text: 'Customer Support: +923330200750' },
   { icon: '⚡', text: 'Fast Thermal Billing & Live Stock Sync' },
 ];
 

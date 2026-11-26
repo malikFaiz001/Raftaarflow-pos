@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { View, Text, TextInput, Keyboard, TouchableWithoutFeedback } from 'react-native';
+import { Text, TextInput, Keyboard } from 'react-native';
 import KeyboardAwareForm from '../src/components/KeyboardAwareForm';
 
 describe('KeyboardAwareForm Component Tests', () => {
@@ -147,7 +147,6 @@ describe('KeyboardAwareForm Component Tests', () => {
 
   it('supports input focus order chain with returnKeyType next and done', () => {
     const onSubmitDone = jest.fn();
-    const secondInputFocus = jest.fn();
 
     const TestFormComponent = () => {
       const secondRef = useRef<any>(null);

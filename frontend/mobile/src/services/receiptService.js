@@ -2,7 +2,7 @@
 import { Platform, NativeModules, Share } from 'react-native';
 
 export const generate58mmReceiptHtml = (sale, shopSettings = {}) => {
-  const shopName = (shopSettings.shop_name || 'Raftaar Flow Retail').toUpperCase();
+  const shopName = (shopSettings.shop_name || sale.shop_name || 'Raftaar Flow Retail').toUpperCase();
   const shopAddress = shopSettings.shop_address || 'Main Commercial Area';
   const phoneNumber = shopSettings.phone_number || '+92 333 0200750';
   const taxInfo = shopSettings.tax_info || 'Tax Inclusive Flat Rate';
@@ -25,10 +25,16 @@ export const generate58mmReceiptHtml = (sale, shopSettings = {}) => {
   const itemRows = items
     .map((it) => {
       const item = it.item || it;
-      const name = item.name || it.item_name || 'Item';
-      const qty = it.qty || it.quantity || 1;
-      const unitPrice = Number(it.finalPrice || it.unit_sale_price || 0).toFixed(2);
-      const lineTotal = Number(qty * (it.finalPrice || it.unit_sale_price || 0)).toFixed(2);
+      const baseName = item.name || it.item_name || 'Item';
+      const variantSuffix = it.variant_name_snapshot ? ` (${it.variant_name_snapshot})` : '';
+      const name = `${baseName}${variantSuffix}`;
+      const qty = it.qty !== undefined && it.qty !== null ? it.qty : (it.quantity || 1);
+      const unitPriceNum = Number(it.finalPrice || it.unit_sale_price || it.unit_sale_price_snapshot || 0);
+      const unitPrice = unitPriceNum.toFixed(2);
+      const lineTotalNum = it.line_total !== undefined && it.line_total !== null
+        ? Number(it.line_total)
+        : Number(qty * unitPriceNum);
+      const lineTotal = lineTotalNum.toFixed(2);
       const desc = it.billDescription || it.bill_description || '';
       return `
         <div style="margin-bottom: 3px;">
@@ -69,6 +75,7 @@ export const generate58mmReceiptHtml = (sale, shopSettings = {}) => {
 </head>
 <body>
   <div class="center">
+    ${shopSettings.logo_url ? `<div style="margin-bottom: 6px;"><img src="${shopSettings.logo_url}" style="max-height: 48px; max-width: 48mm;" /></div>` : ''}
     <div class="title">${shopName}</div>
     <div>${shopAddress}</div>
     <div>${phoneNumber}</div>
@@ -105,7 +112,7 @@ export const generate58mmReceiptHtml = (sale, shopSettings = {}) => {
 };
 
 export const generate58mmReceiptText = (sale, shopSettings = {}) => {
-  const shopName = (shopSettings.shop_name || 'Raftaar Flow Retail').toUpperCase();
+  const shopName = (shopSettings.shop_name || sale.shop_name || 'Raftaar Flow Retail').toUpperCase();
   const shopAddress = shopSettings.shop_address || 'Main Commercial Area';
   const phoneNumber = shopSettings.phone_number || '+92 333 0200750';
   const saleNumber = sale.sale_number || `SALE-${Date.now()}`;
@@ -136,10 +143,15 @@ export const generate58mmReceiptText = (sale, shopSettings = {}) => {
 
   items.forEach((it) => {
     const item = it.item || it;
-    const name = item.name || it.item_name || 'Item';
-    const qty = it.qty || it.quantity || 1;
-    const lineTotal = Number(qty * (it.finalPrice || it.unit_sale_price || 0)).toFixed(2);
-    lines.push(`${qty}x ${name}  Rs. ${lineTotal}`);
+    const baseName = item.name || it.item_name || 'Item';
+    const variantSuffix = it.variant_name_snapshot ? ` (${it.variant_name_snapshot})` : '';
+    const name = `${baseName}${variantSuffix}`;
+    const qty = it.qty !== undefined && it.qty !== null ? it.qty : (it.quantity || 1);
+    const unitPriceNum = Number(it.finalPrice || it.unit_sale_price || it.unit_sale_price_snapshot || 0);
+    const lineTotalNum = it.line_total !== undefined && it.line_total !== null
+      ? Number(it.line_total)
+      : Number(qty * unitPriceNum);
+    lines.push(`${qty}x ${name}  Rs. ${lineTotalNum.toFixed(2)}`);
     if (it.billDescription || it.bill_description) {
       lines.push(`  ↳ ${it.billDescription || it.bill_description}`);
     }

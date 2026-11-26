@@ -13,12 +13,15 @@ const AuthContext = createContext({
   register: async () => {},
   registerFirst: async () => {},
   logout: async () => {},
+  showPostLoginAd: false,
+  setShowPostLoginAd: (_show = false) => {},
 });
 
 export const AuthProvider = ({ children }) => {
   const [cashier, setCashier] = useState(null);
   const [shop, setShop] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [showPostLoginAd, setShowPostLoginAd] = useState(false);
 
   // Restore session from secure storage on startup
   useEffect(() => {
@@ -36,6 +39,7 @@ export const AuthProvider = ({ children }) => {
             if (shopId) {
               await offlineDb.setActiveShop(shopId);
             }
+            setShowPostLoginAd(true);
           } catch (e) {
             console.warn('Session verification failed, clearing stale auth:', e.message);
             await storage.clearAuth();
@@ -71,6 +75,7 @@ export const AuthProvider = ({ children }) => {
     if (shopId) {
       await offlineDb.setActiveShop(shopId);
     }
+    setShowPostLoginAd(true);
     return data;
   };
 
@@ -97,6 +102,7 @@ export const AuthProvider = ({ children }) => {
       offlineDb.clearSession();
       setCashier(null);
       setShop(null);
+      setShowPostLoginAd(false);
     }
   };
 
@@ -109,7 +115,9 @@ export const AuthProvider = ({ children }) => {
     register,
     registerFirst,
     logout,
-  }), [cashier, shop, isLoading]);
+    showPostLoginAd,
+    setShowPostLoginAd,
+  }), [cashier, shop, isLoading, showPostLoginAd]);
 
   return (
     <AuthContext.Provider value={value}>

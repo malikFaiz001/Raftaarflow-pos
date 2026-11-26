@@ -1,6 +1,6 @@
 // __tests__/imagePickerAndHeaderLogo.test.tsx
 import React from 'react';
-import { Text, Image, TouchableOpacity, NativeModules } from 'react-native';
+import { Text, Image, TouchableOpacity } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { ThemeProvider } from '../src/theme/ThemeContext';
 import * as AuthContextModule from '../src/context/AuthContext';
@@ -164,11 +164,11 @@ describe('Image Picker, Header Logo & Banner Removal Verification', () => {
   });
 
   describe('3. Header Logo & Two-Tone Brand Mark Consistency', () => {
-    it('renders white badge container with subtle border in Light Mode', () => {
+    it('renders seamless logo without sticker box in Light Mode and removes REGISTER 01', () => {
       let tree: any;
       act(() => {
         tree = ReactTestRenderer.create(
-          <ThemeProvider initialMode="light">
+          <ThemeProvider>
             <AppHeader subtitle="REGISTER 01" />
           </ThemeProvider>
         );
@@ -176,18 +176,17 @@ describe('Image Picker, Header Logo & Banner Removal Verification', () => {
 
       const logoComponent = tree.root.findByType(RaftarFlowLogo);
       expect(logoComponent).toBeDefined();
-      expect(logoComponent.props.showBackground).toBe(true);
+      expect(logoComponent.props.showBackground).toBe(false);
 
       const jsonStr = JSON.stringify(tree.toJSON());
-      expect(jsonStr).toContain('#FFFFFF'); // Always white badge
-      expect(jsonStr).toContain('#E2E8F0'); // Subtle border in light mode
+      expect(jsonStr).not.toContain('REGISTER 01');
     });
 
-    it('renders white badge container in Dark Mode without changing to dark navy', () => {
+    it('renders seamless logo in Dark Mode without sticker frame', () => {
       let tree: any;
       act(() => {
         tree = ReactTestRenderer.create(
-          <ThemeProvider initialMode="dark">
+          <ThemeProvider>
             <AppHeader subtitle="INVENTORY 01" />
           </ThemeProvider>
         );
@@ -195,10 +194,10 @@ describe('Image Picker, Header Logo & Banner Removal Verification', () => {
 
       const logoComponent = tree.root.findByType(RaftarFlowLogo);
       expect(logoComponent).toBeDefined();
+      expect(logoComponent.props.showBackground).toBe(false);
 
       const jsonStr = JSON.stringify(tree.toJSON());
-      // Container background must remain white (#FFFFFF)
-      expect(jsonStr).toContain('#FFFFFF');
+      expect(jsonStr).not.toContain('INVENTORY 01');
     });
 
     it('RaftarFlowLogo renders the two-tone image asset with contain resizeMode', () => {

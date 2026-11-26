@@ -4,7 +4,6 @@ import { TextInput, TouchableOpacity, Text } from 'react-native';
 import AddCategoryModal from '../src/components/AddCategoryModal';
 import CategoryFilterBar from '../src/components/CategoryFilterBar';
 import CategoryChipSelector from '../src/components/CategoryChipSelector';
-import { categoryService } from '../src/services/api';
 import { offlineDb } from '../src/services/offlineDb';
 
 const mockResolveCategory = jest.fn();

@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { Text, TouchableOpacity } from 'react-native';
+import { Text } from 'react-native';
 import ConfirmDialog from '../src/components/ConfirmDialog';
 import { useConfirm } from '../src/hooks/useConfirm';
 import { ThemeProvider } from '../src/theme/ThemeContext';
@@ -88,9 +88,8 @@ describe('Checkpoint 8: Professional Dialogs (ConfirmDialog & useConfirm Hook)',
       return <ConfirmDialog {...dialogProps} />;
     };
 
-    let renderer: ReactTestRenderer.ReactTestRenderer;
     act(() => {
-      renderer = ReactTestRenderer.create(
+      ReactTestRenderer.create(
         <ThemeProvider>
           <TestComponent />
         </ThemeProvider>
@@ -141,9 +140,8 @@ describe('Checkpoint 8: Professional Dialogs (ConfirmDialog & useConfirm Hook)',
       return <ConfirmDialog {...dialogProps} />;
     };
 
-    let renderer: ReactTestRenderer.ReactTestRenderer;
     act(() => {
-      renderer = ReactTestRenderer.create(
+      ReactTestRenderer.create(
         <ThemeProvider>
           <TestComponent />
         </ThemeProvider>

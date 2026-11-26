@@ -2,6 +2,7 @@
 
 import csv
 from datetime import datetime
+from decimal import Decimal
 import io
 from typing import List, Optional, Union
 from fastapi import APIRouter, HTTPException, Query, Response, status
@@ -71,20 +72,54 @@ async def export_sales_csv(
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow([
-        "Sale Number", "Date", "Status", "Payment Method", "Items Count",
-        "Total Amount", "Cash Received", "Change Due", "Cashier Reference"
+        "Bill Number",
+        "Date & Time",
+        "Status",
+        "Cashier / Account",
+        "Payment Method",
+        "Items Count",
+        "Items Summary",
+        "Subtotal (PKR)",
+        "Discount (PKR)",
+        "Total Amount (PKR)",
+        "Profit (PKR)",
     ])
     for s in sales:
+        formatted_dt = s.created_at.strftime("%d %b %Y %I:%M %p") if s.created_at else ""
+        cashier_acc = s.cashier_reference or (s.cashier.username if hasattr(s, "cashier") and s.cashier else "") or current_cashier.username
+        if cashier_acc and cashier_acc.startswith("cashier:"):
+            cashier_acc = cashier_acc[8:]
+
+        summary_parts = []
+        calc_subtotal = Decimal("0.00")
+        for item in (s.items or []):
+            name = item.item_name
+            if item.variant_name_snapshot and item.variant_name_snapshot not in name:
+                name = f"{name} {item.variant_name_snapshot}"
+            qty = item.quantity
+            qty_str = f"{qty:g}" if isinstance(qty, Decimal) else str(qty)
+            summary_parts.append(f"{name} x{qty_str}")
+            if item.line_total is not None:
+                calc_subtotal += Decimal(str(item.line_total))
+
+        items_summary = "; ".join(summary_parts) if summary_parts else f"{s.items_count} items"
+        subtotal_val = calc_subtotal if calc_subtotal > Decimal("0.00") else Decimal(str(s.total_amount))
+        total_amount_val = Decimal(str(s.total_amount))
+        discount_val = (subtotal_val - total_amount_val) if subtotal_val > total_amount_val else Decimal("0.00")
+        profit_val = Decimal(str(s.gross_profit)) if s.gross_profit is not None else Decimal("0.00")
+
         writer.writerow([
             _sanitize_csv(s.sale_number),
-            _sanitize_csv(s.created_at.isoformat() if s.created_at else ""),
-            _sanitize_csv(s.status),
-            _sanitize_csv(s.payment_method),
+            _sanitize_csv(formatted_dt),
+            _sanitize_csv(s.status.upper() if s.status else "COMPLETED"),
+            _sanitize_csv(cashier_acc),
+            _sanitize_csv(s.payment_method.upper() if s.payment_method else "CASH"),
             _sanitize_csv(s.items_count),
-            _sanitize_csv(s.total_amount),
-            _sanitize_csv(s.cash_received or ""),
-            _sanitize_csv(s.change_due or ""),
-            _sanitize_csv(s.cashier_reference or ""),
+            _sanitize_csv(items_summary),
+            _sanitize_csv(f"{subtotal_val:.2f}"),
+            _sanitize_csv(f"{discount_val:.2f}"),
+            _sanitize_csv(f"{total_amount_val:.2f}"),
+            _sanitize_csv(f"{profit_val:.2f}"),
         ])
     csv_bytes = output.getvalue().encode("utf-8-sig")
     return Response(

@@ -1,5 +1,5 @@
 // src/components/VariantSelectionModal.jsx
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import {
   Modal,
   View,
@@ -10,35 +10,21 @@ import {
 } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { formatMoney } from '../services/api';
+import { formatSellingUnitWithContent } from '../utils/productMeasurement';
 
 export default function VariantSelectionModal({
   visible,
   product,
+  cart = {},
   onSelectVariant,
+  onUpdateVariantQty,
   onClose,
 }) {
   const { colors, isDark } = useTheme();
-  const [selectedQtys, setSelectedQtys] = useState({});
-
-  useEffect(() => {
-    if (visible) {
-      setSelectedQtys({});
-    }
-  }, [visible, product]);
 
   if (!product) return null;
 
   const variants = product.variants || [];
-
-  const handleQtyChange = (variantId, delta, maxStock) => {
-    setSelectedQtys((prev) => {
-      const current = prev[variantId] || 1;
-      const next = current + delta;
-      if (next < 1) return prev;
-      if (maxStock !== undefined && next > maxStock) return prev;
-      return { ...prev, [variantId]: next };
-    });
-  };
 
   return (
     <Modal
@@ -50,12 +36,13 @@ export default function VariantSelectionModal({
     >
       <View style={styles.backdrop}>
         <View style={[styles.card, { backgroundColor: colors.card || '#FFFFFF' }]}>
+          {/* Modal Header */}
           <View style={styles.header}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.title, { color: colors.text || '#0F172A' }]}>
+            <View style={{ flex: 1, paddingRight: 8 }}>
+              <Text style={[styles.title, { color: colors.text || '#0F172A' }]} numberOfLines={1}>
                 {product.name}
               </Text>
-              <Text style={[styles.subtitle, { color: colors.textSecondary || '#64748B' }]}>
+              <Text style={[styles.subtitle, { color: colors.textSecondary || '#64748B' }]} numberOfLines={1}>
                 {product.brand ? `${product.brand} · ` : ''}Select pack size / variant
               </Text>
             </View>
@@ -69,6 +56,7 @@ export default function VariantSelectionModal({
             </TouchableOpacity>
           </View>
 
+          {/* Variants List */}
           <FlatList
             data={variants}
             keyExtractor={(item) => String(item.id)}
@@ -77,11 +65,14 @@ export default function VariantSelectionModal({
               const maxStock = Math.floor(parseFloat(item.stock || 0));
               const isOutOfStock = maxStock <= 0;
               const inheritedUnit = item.unit || product.unit || 'Piece';
-              const displayPack = item.pack_quantity
-                ? `${item.pack_quantity} ${inheritedUnit}`
-                : (item.variant_name || inheritedUnit);
-              const qty = selectedQtys[item.id] || 1;
-              const isMaxStockReached = qty >= maxStock;
+              const contentQty = item.content_quantity !== undefined && item.content_quantity !== null
+                ? item.content_quantity
+                : item.pack_quantity;
+              const contentUnit = item.content_unit;
+              const formattedSellingWithContent = formatSellingUnitWithContent(inheritedUnit, contentQty, contentUnit);
+              const displayPack = item.variant_name || formattedSellingWithContent;
+              const cartQty = cart?.[item.id]?.qty || 0;
+              const isMaxStockReached = cartQty >= maxStock;
 
               return (
                 <View
@@ -97,69 +88,95 @@ export default function VariantSelectionModal({
                   ]}
                   testID={`variant-row-${item.id}`}
                 >
+                  {/* Left Column: Variant Info */}
                   <View style={styles.variantLeft}>
-                    <Text style={[styles.variantName, { color: colors.text || '#0F172A' }]}>
+                    <Text style={[styles.variantName, { color: colors.text || '#0F172A' }]} numberOfLines={2}>
                       {item.variant_name || displayPack}
                     </Text>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
-                      <View style={{ backgroundColor: colors.surfaceSubtle || '#F1F5F9', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: colors.border || '#E2E8F0' }}>
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: colors.primary || '#0284C7' }}>
-                          {item.pack_quantity ? `${item.pack_quantity} ${inheritedUnit}` : inheritedUnit}
+
+                    <View style={styles.metaRow}>
+                      <View style={[styles.sizePill, { backgroundColor: colors.surfaceSubtle || '#F1F5F9', borderColor: colors.border || '#E2E8F0' }]}>
+                        <Text style={[styles.sizePillText, { color: colors.primary || '#0284C7' }]}>
+                          {contentUnit ? formattedSellingWithContent : (contentQty ? `${contentQty} ${inheritedUnit}` : inheritedUnit)}
                         </Text>
                       </View>
-                      <Text style={[styles.variantUnit, { color: isOutOfStock ? '#DC2626' : (colors.textSecondary || '#64748B') }]}>
+                      <Text style={[styles.stockText, { color: isOutOfStock ? '#DC2626' : (colors.textSecondary || '#64748B') }]}>
                         Stock: {item.stock || 0}
                       </Text>
                     </View>
+
                     {item.description ? (
-                      <Text style={[styles.variantDesc, { color: colors.textSecondary || '#64748B', marginTop: 3 }]}>
+                      <Text style={[styles.variantDesc, { color: colors.textSecondary || '#64748B' }]} numberOfLines={2}>
                         {item.description}
                       </Text>
                     ) : null}
                   </View>
 
+                  {/* Right Column: Price + Stepper or Add button */}
                   <View style={styles.variantRight}>
                     <Text style={[styles.variantPrice, { color: colors.primary || '#0284C7' }]}>
                       {formatMoney(item.sale_price)}
                     </Text>
+
                     {isOutOfStock ? (
                       <View style={styles.outOfStockBadge}>
                         <Text style={styles.outOfStockText}>Out of Stock</Text>
                       </View>
-                    ) : (
-                      <View style={styles.actionRow}>
-                        {/* Stepper (- / +) */}
-                        <View style={[styles.stepperContainer, { borderColor: colors.border || '#E2E8F0', backgroundColor: isDark ? '#1E293B' : '#F1F5F9' }]}>
-                          <TouchableOpacity
-                            onPress={() => handleQtyChange(item.id, -1, maxStock)}
-                            style={styles.stepperBtn}
-                            disabled={qty <= 1}
-                            accessibilityLabel={`Decrease quantity for ${item.variant_name}`}
-                          >
-                            <Text style={[styles.stepperBtnText, { color: qty <= 1 ? (colors.textMuted || '#94A3B8') : (colors.primary || '#0284C7') }]}>−</Text>
-                          </TouchableOpacity>
-                          <Text style={[styles.stepperQtyText, { color: colors.text || '#0F172A' }]}>{qty}</Text>
-                          <TouchableOpacity
-                            onPress={() => handleQtyChange(item.id, 1, maxStock)}
-                            style={styles.stepperBtn}
-                            disabled={isMaxStockReached}
-                            accessibilityLabel={`Increase quantity for ${item.variant_name}`}
-                          >
-                            <Text style={[styles.stepperBtnText, { color: isMaxStockReached ? (colors.textMuted || '#94A3B8') : (colors.primary || '#0284C7') }]}>+</Text>
-                          </TouchableOpacity>
-                        </View>
-                        {/* Add Button */}
+                    ) : cartQty > 0 ? (
+                      /* Live Stepper when variant is already in cart */
+                      <View style={[styles.stepperContainer, { borderColor: colors.border || '#E2E8F0', backgroundColor: isDark ? '#1E293B' : '#F1F5F9' }]}>
                         <TouchableOpacity
-                          style={[styles.addBtn, { backgroundColor: colors.primary || '#0284C7' }]}
                           onPress={() => {
-                            onSelectVariant(item, product, qty);
-                            onClose();
+                            if (onUpdateVariantQty) {
+                              onUpdateVariantQty(item, product, -1);
+                            } else if (onSelectVariant) {
+                              onSelectVariant(item, product, cartQty - 1);
+                            }
                           }}
-                          accessibilityLabel={`Add ${qty} of ${item.variant_name} to cart`}
+                          style={styles.stepperBtn}
+                          accessibilityLabel={`Decrease quantity for ${item.variant_name || 'variant'}`}
+                          testID={`variant-minus-btn-${item.id}`}
                         >
-                          <Text style={styles.addBtnText}>+ Add</Text>
+                          <Text style={[styles.stepperBtnText, { color: colors.primary || '#0284C7' }]}>−</Text>
+                        </TouchableOpacity>
+
+                        <Text style={[styles.stepperQtyText, { color: colors.text || '#0F172A' }]}>
+                          {cartQty}
+                        </Text>
+
+                        <TouchableOpacity
+                          onPress={() => {
+                            if (isMaxStockReached) return;
+                            if (onUpdateVariantQty) {
+                              onUpdateVariantQty(item, product, 1);
+                            } else if (onSelectVariant) {
+                              onSelectVariant(item, product, cartQty + 1);
+                            }
+                          }}
+                          style={styles.stepperBtn}
+                          disabled={isMaxStockReached}
+                          accessibilityLabel={`Increase quantity for ${item.variant_name || 'variant'}`}
+                          testID={`variant-plus-btn-${item.id}`}
+                        >
+                          <Text style={[styles.stepperBtnText, { color: isMaxStockReached ? (colors.textMuted || '#94A3B8') : (colors.primary || '#0284C7') }]}>+</Text>
                         </TouchableOpacity>
                       </View>
+                    ) : (
+                      /* + Add button when variant is not yet in cart */
+                      <TouchableOpacity
+                        style={[styles.addBtn, { backgroundColor: colors.primary || '#0284C7' }]}
+                        onPress={() => {
+                          if (onUpdateVariantQty) {
+                            onUpdateVariantQty(item, product, 1);
+                          } else if (onSelectVariant) {
+                            onSelectVariant(item, product, 1);
+                          }
+                        }}
+                        accessibilityLabel={`Add ${item.variant_name || 'variant'} to cart`}
+                        testID={`variant-add-btn-${item.id}`}
+                      >
+                        <Text style={styles.addBtnText}>+ Add</Text>
+                      </TouchableOpacity>
                     )}
                   </View>
                 </View>
@@ -185,14 +202,14 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15, 23, 42, 0.55)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: 16,
   },
   card: {
     width: '100%',
     maxWidth: 440,
-    maxHeight: '80%',
+    maxHeight: '82%',
     borderRadius: 20,
-    padding: 20,
+    padding: 18,
     elevation: 8,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
@@ -203,17 +220,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
-    paddingBottom: 12,
+    marginBottom: 14,
+    paddingBottom: 10,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(0,0,0,0.06)',
   },
   title: {
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   subtitle: {
-    fontSize: 13,
+    fontSize: 12,
     marginTop: 2,
   },
   closeBtn: {
@@ -229,45 +246,67 @@ const styles = StyleSheet.create({
   },
   listContent: {
     gap: 10,
+    paddingBottom: 8,
   },
   variantItem: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
+    gap: 10,
   },
   variantLeft: {
     flex: 1,
-    marginRight: 8,
+    paddingRight: 6,
   },
   variantName: {
     fontSize: 14,
     fontWeight: '700',
+    lineHeight: 18,
   },
-  variantUnit: {
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 5,
+    flexWrap: 'wrap',
+  },
+  sizePill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  sizePillText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  stockText: {
     fontSize: 12,
-    marginTop: 3,
+    fontWeight: '600',
   },
   variantDesc: {
     fontSize: 11,
     fontStyle: 'italic',
-    marginTop: 2,
-    opacity: 0.85,
+    marginTop: 4,
   },
   variantRight: {
     alignItems: 'flex-end',
+    justifyContent: 'center',
+    minWidth: 100,
+    flexShrink: 0,
   },
   variantPrice: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 15,
+    fontWeight: '800',
     marginBottom: 6,
   },
   outOfStockBadge: {
     backgroundColor: '#FEE2E2',
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 4,
     borderRadius: 6,
   },
   outOfStockText: {
@@ -275,43 +314,42 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
   },
-  actionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
   stepperContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: 8,
     borderWidth: 1,
     overflow: 'hidden',
+    height: 34,
   },
   stepperBtn: {
-    width: 28,
-    height: 28,
+    width: 32,
+    height: 34,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepperBtnText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   stepperQtyText: {
-    paddingHorizontal: 6,
+    minWidth: 26,
+    textAlign: 'center',
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '800',
+    paddingHorizontal: 4,
   },
   addBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 7,
     borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
+    minHeight: 34,
   },
   addBtnText: {
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
   },
   empty: {

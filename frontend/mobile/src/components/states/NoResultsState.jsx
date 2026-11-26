@@ -4,6 +4,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 
 export default function NoResultsState({
+  title = 'No results found',
   query = '',
   onClear = null,
   testID = 'no-results-state',
@@ -14,7 +15,7 @@ export default function NoResultsState({
     <View style={styles.container} testID={testID}>
       <Text style={styles.icon}>🔍</Text>
       <Text style={[styles.title, { color: colors.text || '#0F172A' }]}>
-        No results found
+        {title}
       </Text>
       <Text style={[styles.message, { color: colors.textSecondary || '#64748B' }]}>
         {query ? `No items matching "${query}".` : 'Try checking your search spelling or filters.'}

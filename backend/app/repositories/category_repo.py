@@ -1,7 +1,7 @@
 """Repository for Category database operations."""
 
 from typing import List, Optional, Tuple
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.category import Category
@@ -117,3 +117,77 @@ class CategoryRepository:
         )
         result = await self.session.execute(stmt)
         return result.scalar_one() or 0
+
+    async def get_by_name(self, shop_id: int, name: str) -> Optional[Category]:
+        stmt = select(Category).where(
+            Category.shop_id == shop_id,
+            func.lower(func.trim(Category.name)) == func.lower(func.trim(name)),
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def get_child_categories(self, shop_id: int, category_id: int) -> List[Category]:
+        stmt = select(Category).where(
+            Category.shop_id == shop_id,
+            Category.parent_id == category_id,
+        )
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def count_products_for_category_ids(self, shop_id: int, category_ids: List[int]) -> int:
+        if not category_ids:
+            return 0
+        stmt = select(func.count(Product.id)).where(
+            Product.category_id.in_(category_ids),
+            Product.shop_id == shop_id,
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one() or 0
+
+    async def reassign_products_to_category(self, shop_id: int, old_category_id: int, new_category_id: int) -> int:
+        stmt = (
+            update(Product)
+            .where(Product.category_id == old_category_id, Product.shop_id == shop_id)
+            .values(category_id=new_category_id)
+        )
+        result = await self.session.execute(stmt)
+        await self.session.flush()
+        return result.rowcount
+
+    async def reassign_products_for_categories(
+        self, shop_id: int, category_ids: List[int], new_category_id: Optional[int]
+    ) -> int:
+        if not category_ids:
+            return 0
+        stmt = (
+            update(Product)
+            .where(Product.category_id.in_(category_ids), Product.shop_id == shop_id)
+            .values(category_id=new_category_id)
+        )
+        result = await self.session.execute(stmt)
+        await self.session.flush()
+        return result.rowcount
+
+    async def archive_products_for_categories(
+        self, shop_id: int, category_ids: List[int], fallback_category_id: Optional[int] = None
+    ) -> int:
+        if not category_ids:
+            return 0
+        stmt = (
+            update(Product)
+            .where(Product.category_id.in_(category_ids), Product.shop_id == shop_id)
+            .values(is_active=False, category_id=fallback_category_id)
+        )
+        result = await self.session.execute(stmt)
+        await self.session.flush()
+        return result.rowcount
+
+    async def detach_children(self, shop_id: int, category_id: int) -> int:
+        stmt = (
+            update(Category)
+            .where(Category.parent_id == category_id, Category.shop_id == shop_id)
+            .values(parent_id=None)
+        )
+        result = await self.session.execute(stmt)
+        await self.session.flush()
+        return result.rowcount

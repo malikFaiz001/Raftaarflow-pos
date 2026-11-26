@@ -6,8 +6,10 @@ from decimal import Decimal
 from typing import List, Optional
 import zoneinfo
 from sqlalchemy import and_, func, select
+from sqlalchemy.orm import aliased
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.category import Category
 from app.models.product import Product
 from app.models.sale import Sale, SaleItem
 from app.models.sale_return import SaleReturn
@@ -123,35 +125,72 @@ class AnalyticsService:
         )
         inventory_valuation = Decimal(str((await self.session.execute(valuation_stmt)).scalar() or "0.00"))
 
-        # 5. Sales by Category share
+        # 5. Sales by Category share (rolls up subcategories into parent category & joins live categories)
+        child_cat = aliased(Category, name="child_cat")
+        parent_cat = aliased(Category, name="parent_cat")
+
+        effective_parent = func.coalesce(
+            parent_cat.name,
+            child_cat.name,
+            SaleItem.category_name_snapshot,
+            "General",
+        )
+
         cat_stmt = (
             select(
-                func.coalesce(SaleItem.category_name_snapshot, "General"),
-                func.sum(SaleItem.line_total),
+                effective_parent.label("parent_name"),
+                child_cat.name.label("sub_name"),
+                func.sum(SaleItem.line_total).label("line_total_sum"),
             )
             .join(Sale, and_(SaleItem.sale_id == Sale.id, SaleItem.shop_id == Sale.shop_id))
+            .outerjoin(Product, and_(SaleItem.product_id == Product.id, SaleItem.shop_id == Product.shop_id))
+            .outerjoin(child_cat, and_(Product.category_id == child_cat.id, Product.shop_id == child_cat.shop_id))
+            .outerjoin(parent_cat, and_(child_cat.parent_id == parent_cat.id, child_cat.shop_id == parent_cat.shop_id))
             .where(
                 Sale.shop_id == shop_id,
                 Sale.created_at >= period_start,
                 Sale.created_at <= period_end,
                 Sale.status == "completed",
             )
-            .group_by(SaleItem.category_name_snapshot)
+            .group_by(effective_parent, child_cat.name)
             .order_by(func.sum(SaleItem.line_total).desc())
         )
         cat_rows = (await self.session.execute(cat_stmt)).all()
 
+        parent_groups: dict = {}
+        for row in cat_rows:
+            p_name = (row.parent_name or "General").strip()
+            sub_name = row.sub_name.strip() if row.sub_name else None
+            amt = Decimal(str(row.line_total_sum or 0))
+
+            if p_name not in parent_groups:
+                parent_groups[p_name] = {"amount": Decimal("0.00"), "subcategories": set()}
+            parent_groups[p_name]["amount"] += amt
+            if sub_name and sub_name.lower() != p_name.lower():
+                parent_groups[p_name]["subcategories"].add(sub_name)
+
+        sorted_groups = sorted(parent_groups.items(), key=lambda x: x[1]["amount"], reverse=True)
+        total_category_revenue = sum(g[1]["amount"] for g in sorted_groups)
+
         by_category: List[CategoryShare] = []
-        for i, (cat_name, cat_total) in enumerate(cat_rows):
-            cat_amt = Decimal(str(cat_total or 0))
-            cat_pct = float((cat_amt / net_sales) * 100) if net_sales > 0 else 0.0
+        for i, (cat_name, info) in enumerate(sorted_groups):
+            cat_amt = info["amount"]
+            if total_category_revenue > 0:
+                cat_pct = float((cat_amt / total_category_revenue) * 100)
+            elif net_sales > 0:
+                cat_pct = float((cat_amt / net_sales) * 100)
+            else:
+                cat_pct = 0.0
+
+            sub_list = sorted(list(info["subcategories"])) if info["subcategories"] else None
             color = PALETTE[i % len(PALETTE)]
             by_category.append(
                 CategoryShare(
-                    category=cat_name or "General",
+                    category=cat_name,
                     amount=cat_amt,
                     percentage=round(cat_pct, 1),
                     color=color,
+                    subcategories=sub_list,
                 )
             )
 
@@ -162,6 +201,7 @@ class AnalyticsService:
                     amount=Decimal("0.00"),
                     percentage=0.0,
                     color="#10A37F",
+                    subcategories=None,
                 )
             )
 

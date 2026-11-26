@@ -16,7 +16,7 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { productService, categoryService, formatMoney } from '../services/api';
 import { mapApiError } from '../services/apiError';
@@ -33,6 +33,10 @@ import { ReceiveStockModal } from '../components/ReceiveStockModal';
 import { groupProductFamilies } from '../utils/productGrouping';
 import KeyboardAwareForm from '../components/KeyboardAwareForm';
 import BitnekaFooter from '../components/BitnekaFooter';
+import {
+  getContentUnitSymbol,
+  formatSellingUnitWithContent,
+} from '../utils/productMeasurement';
 import {
   EmptyState,
   NoResultsState,
@@ -57,16 +61,30 @@ const getIcon = (category) => {
 
 const UNITS = [
   'Piece',
-  'Packet',
-  'Box',
-  'Carton',
+  'Pack',
   'Bottle',
-  'Kilogram',
-  'Gram',
-  'Litre',
-  'Dozen',
+  'Box',
   'Bag',
+  'Carton',
+  'Strip',
+  'Dozen',
+  'kg',
+  'g',
+  'L',
+  'ml',
 ];
+
+const NET_SIZE_ELIGIBLE_UNITS = ['Pack', 'Packet', 'Bottle', 'Box', 'Bag', 'Carton', 'Strip'];
+const isNetSizeEligible = (unit) => {
+  if (!unit) return false;
+  return NET_SIZE_ELIGIBLE_UNITS.map((u) => u.toLowerCase()).includes(String(unit).toLowerCase());
+};
+
+const NET_SIZE_PILLS = ['ml', 'Ltr', 'gm', 'Kg', 'pcs'];
+const isPillSelected = (currentVal, pill) => {
+  if (!currentVal) return false;
+  return getContentUnitSymbol(currentVal).toLowerCase() === getContentUnitSymbol(pill).toLowerCase();
+};
 
 const initialFormState = {
   name: '',
@@ -76,6 +94,8 @@ const initialFormState = {
   cost_price: '',
   sale_price: '',
   unit: 'Piece',
+  content_quantity: '',
+  content_unit: '',
   sku: '',
   min_stock: '5',
   description: '',
@@ -83,7 +103,492 @@ const initialFormState = {
   variants: [],
 };
 
-export default function InventoryScreen() {
+const ProductRow = React.memo(function ProductRow({
+  item,
+  isDark,
+  colors,
+  isAdjusting,
+  isExpanded,
+  onToggleExpand,
+  onEdit,
+  onHistory,
+  onReceive,
+  onStockChange,
+}) {
+  const catLabel = item.category_name || item.category || '';
+  const unitLabel = formatSellingUnitWithContent(
+    item.unit,
+    item.content_quantity ?? item.pack_quantity,
+    item.content_unit
+  );
+
+  // =========================================================================
+  // CASE 1: VARIANT PRODUCT CARD (With Variants) — 2-Row Header + Stacked Sub-rows
+  // =========================================================================
+  if (item.has_variants && Array.isArray(item.variants) && item.variants.length > 0) {
+    const totalVariantStock = item.variants.reduce(
+      (sum, v) => sum + parseFloat(v.stock || 0),
+      0
+    );
+
+    return (
+      <View
+        style={[
+          styles.antiSquishCard,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+          },
+        ]}
+      >
+        {/* Parent Header Row: Left: Icon + Base Name + Total Units | Right: X Variants Pill + Chevron + Edit */}
+        <View style={styles.cardRowTop}>
+          <View style={styles.cardLeftInfoBlock}>
+            <View style={[styles.productIconBadge, { backgroundColor: colors.surfaceMuted }]}>
+              <Text style={{ fontSize: 20 }}>{getIcon(catLabel)}</Text>
+            </View>
+            <View style={styles.productInfoTextBlock}>
+              <Text
+                style={[styles.productTitleText, { color: colors.text }]}
+                numberOfLines={1}
+              >
+                {item.name}
+              </Text>
+              <Text
+                style={[styles.productMetaText, { color: colors.textSecondary }]}
+                numberOfLines={1}
+              >
+                {totalVariantStock} total units{item.brand ? ` • ${item.brand}` : ''}{catLabel ? ` • ${catLabel}` : ''}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.variantHeaderActionsRight}>
+            <View
+              style={[
+                styles.variantCountPill,
+                {
+                  backgroundColor: isDark ? '#064E3B' : '#ECFDF5',
+                  borderColor: isDark ? '#047857' : '#A7F3D0',
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.variantCountPillText,
+                  { color: isDark ? '#34D399' : '#047857' },
+                ]}
+                numberOfLines={1}
+              >
+                {item.variants.length} Variants
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={[
+                styles.iconActionBtn,
+                { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+              ]}
+              onPress={() => onEdit(item)}
+              accessibilityRole="button"
+              accessibilityLabel={`Edit product ${item.name}`}
+              activeOpacity={0.7}
+            >
+              <Text style={{ fontSize: 13 }}>✏️</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.iconActionBtn,
+                {
+                  backgroundColor: isExpanded
+                    ? (isDark ? '#1E293B' : '#E0F2FE')
+                    : colors.surfaceMuted,
+                  borderColor: isExpanded ? colors.primary : colors.border,
+                },
+              ]}
+              onPress={() => onToggleExpand(item.id)}
+              accessibilityRole="button"
+              accessibilityLabel={
+                isExpanded
+                  ? `Collapse variants for ${item.name}`
+                  : `Expand variants for ${item.name}`
+              }
+              activeOpacity={0.7}
+            >
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: '800',
+                  color: isExpanded ? colors.primary : colors.text,
+                }}
+              >
+                {isExpanded ? '▲' : '▼'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Expanded Variant Sub-Rows (Inside the Same Card) */}
+        {isExpanded && (
+          <View
+            style={[
+              styles.variantSubRowsContainer,
+              {
+                borderTopColor: colors.border,
+                backgroundColor: isDark ? '#0F172A' : '#F8FAFC',
+              },
+            ]}
+          >
+            {item.variants.map((v, idx) => {
+              const vOutOfStock = parseFloat(v.stock || 0) <= 0;
+              const vLow = !vOutOfStock && parseFloat(v.stock || 0) <= (v.min_stock ?? 5);
+              const vUnitLabel = formatSellingUnitWithContent(
+                v.unit || item.unit,
+                v.content_quantity ?? v.pack_quantity,
+                v.content_unit
+              );
+
+              return (
+                <View
+                  key={v.id || idx}
+                  style={[
+                    styles.variantSubRowCard,
+                    idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border },
+                  ]}
+                >
+                  {/* Sub-Row Top: Variant name/size, SKU • Cost Rs. ... on left (flex: 1); Status pill on right (flexShrink: 0) */}
+                  <View style={styles.cardRowTop}>
+                    <View style={styles.variantSubRowLeft}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text
+                          style={[styles.variantTitleText, { color: colors.text }]}
+                          numberOfLines={1}
+                        >
+                          {v.variant_name || v.name}
+                        </Text>
+                        {vUnitLabel ? (
+                          <View
+                            style={[
+                              styles.miniUnitTag,
+                              {
+                                backgroundColor: colors.surfaceSubtle,
+                                borderColor: colors.border,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.miniUnitTagText,
+                                { color: colors.primary },
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {vUnitLabel}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text
+                        style={[styles.variantMetaText, { color: colors.textSecondary }]}
+                        numberOfLines={1}
+                      >
+                        {v.sku ? `SKU: ${v.sku} • ` : ''}Cost: {formatMoney(v.cost_price)} • Sale: {formatMoney(v.sale_price)}
+                      </Text>
+                    </View>
+
+                    {/* Status Pill Badge (Single Line, Never Shrinks) */}
+                    <View
+                      style={[
+                        styles.statusPillBadge,
+                        vOutOfStock
+                          ? { backgroundColor: isDark ? '#451A1A' : '#FEE2E2', borderColor: '#FCA5A5' }
+                          : vLow
+                            ? { backgroundColor: isDark ? '#3D1D20' : '#FEF2F2', borderColor: '#FECACA' }
+                            : { backgroundColor: isDark ? '#064E3B' : '#ECFDF5', borderColor: isDark ? '#047857' : '#A7F3D0' },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.statusPillBadgeText,
+                          {
+                            color: vOutOfStock
+                              ? '#DC2626'
+                              : vLow
+                                ? colors.danger
+                                : isDark ? '#34D399' : '#059669',
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {vOutOfStock
+                          ? 'OUT OF STOCK'
+                          : vLow
+                            ? 'LOW STOCK'
+                            : `${v.stock} IN STOCK`}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Sub-Row Bottom: Receive / History buttons on left; Stepper on right */}
+                  <View style={styles.cardRowBottom}>
+                    <View style={styles.actionButtonsRow}>
+                      <TouchableOpacity
+                        style={[
+                          styles.actionPillBtn,
+                          {
+                            backgroundColor: '#ECFDF5',
+                            borderColor: '#A7F3D0',
+                          },
+                        ]}
+                        onPress={() => onReceive(v, item)}
+                        accessibilityLabel={`Receive stock for ${v.variant_name || v.name}`}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={{ fontSize: 12 }}>📥</Text>
+                        <Text style={[styles.actionPillBtnText, { color: '#059669' }]}>
+                          Stock
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={[
+                          styles.actionPillBtn,
+                          {
+                            backgroundColor: colors.surfaceMuted,
+                            borderColor: colors.border,
+                          },
+                        ]}
+                        onPress={() => onHistory(v)}
+                        accessibilityLabel={`View movement history for ${v.variant_name || v.name}`}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={{ fontSize: 12 }}>📜</Text>
+                        <Text style={[styles.actionPillBtnText, { color: colors.textSecondary }]}>
+                          History
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {/* Variant Stepper with comfortable touch targets */}
+                    <View
+                      style={[
+                        styles.stepperContainer,
+                        { backgroundColor: colors.surface, borderColor: colors.border },
+                      ]}
+                    >
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.stepperTouchBtn,
+                          { backgroundColor: pressed ? colors.surfaceMuted : 'transparent' },
+                        ]}
+                        onPress={() => onStockChange(v, -1)}
+                        disabled={isAdjusting}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Decrease stock for ${v.variant_name || v.name}`}
+                      >
+                        <Text style={[styles.stepperTouchBtnText, { color: colors.primary }]}>−</Text>
+                      </Pressable>
+                      <Text style={[styles.stepperQtyText, { color: colors.text }]}>{v.stock}</Text>
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.stepperTouchBtn,
+                          { backgroundColor: pressed ? colors.surfaceMuted : 'transparent' },
+                        ]}
+                        onPress={() => onStockChange(v, 1)}
+                        disabled={isAdjusting}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Increase stock for ${v.variant_name || v.name}`}
+                      >
+                        <Text style={[styles.stepperTouchBtnText, { color: colors.primary }]}>+</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </View>
+    );
+  }
+
+  // =========================================================================
+  // CASE 2: STANDARD PRODUCT CARD (Without Variants) — 2-Row Vertical Layout
+  // =========================================================================
+  const isOutOfStock = parseFloat(item.stock || 0) <= 0;
+  const isLowStock = !isOutOfStock && parseFloat(item.stock || 0) <= (item.min_stock ?? 5);
+
+  return (
+    <View
+      style={[
+        styles.antiSquishCard,
+        {
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+        },
+      ]}
+    >
+      {/* Row 1 (Top — Product Info, Full Width) */}
+      <View style={styles.cardRowTop}>
+        <View style={styles.cardLeftInfoBlock}>
+          <View style={[styles.productIconBadge, { backgroundColor: colors.surfaceMuted }]}>
+            <Text style={{ fontSize: 20 }}>{getIcon(catLabel)}</Text>
+          </View>
+          <View style={styles.productInfoTextBlock}>
+            <Text
+              style={[styles.productTitleText, { color: colors.text }]}
+              numberOfLines={1}
+            >
+              {item.name}
+            </Text>
+            <Text
+              style={[styles.productMetaText, { color: colors.textSecondary }]}
+              numberOfLines={1}
+            >
+              SKU: {item.sku || 'N/A'}{item.brand ? ` • ${item.brand}` : ''} • Cost: {formatMoney(item.cost_price)}{unitLabel ? ` • ${unitLabel}` : ''}
+            </Text>
+          </View>
+        </View>
+
+        {/* Right: Status pill badge (Always stays on single horizontal line) */}
+        <View
+          style={[
+            styles.statusPillBadge,
+            isOutOfStock
+              ? { backgroundColor: isDark ? '#451A1A' : '#FEE2E2', borderColor: '#FCA5A5' }
+              : isLowStock
+                ? { backgroundColor: isDark ? '#3D1D20' : '#FEF2F2', borderColor: '#FECACA' }
+                : { backgroundColor: isDark ? '#064E3B' : '#ECFDF5', borderColor: isDark ? '#047857' : '#A7F3D0' },
+          ]}
+        >
+          <Text
+            style={[
+              styles.statusPillBadgeText,
+              {
+                color: isOutOfStock
+                  ? '#DC2626'
+                  : isLowStock
+                    ? colors.danger
+                    : isDark ? '#34D399' : '#059669',
+              },
+            ]}
+            numberOfLines={1}
+          >
+            {isOutOfStock
+              ? 'OUT OF STOCK'
+              : isLowStock
+                ? 'LOW STOCK'
+                : `${item.stock} IN STOCK`}
+          </Text>
+        </View>
+      </View>
+
+      {/* Divider: Subtle hairline divider */}
+      <View style={[styles.cardDivider, { backgroundColor: colors.border }]} />
+
+      {/* Row 2 (Bottom — Actions & Stock Stepper) */}
+      <View style={styles.cardRowBottom}>
+        <View style={styles.actionButtonsRow}>
+          {/* Edit */}
+          <TouchableOpacity
+            style={[
+              styles.actionPillBtn,
+              { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+            ]}
+            onPress={() => onEdit(item)}
+            accessibilityRole="button"
+            accessibilityLabel={`Edit product ${item.name}`}
+            activeOpacity={0.7}
+          >
+            <Text style={{ fontSize: 13 }}>✏️</Text>
+            <Text style={[styles.actionPillBtnText, { color: colors.textSecondary }]}>
+              Edit
+            </Text>
+          </TouchableOpacity>
+
+          {/* History */}
+          <TouchableOpacity
+            style={[
+              styles.actionPillBtn,
+              { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+            ]}
+            onPress={() => onHistory(item)}
+            accessibilityLabel={`View movement history for ${item.name}`}
+            activeOpacity={0.7}
+          >
+            <Text style={{ fontSize: 13 }}>📜</Text>
+            <Text style={[styles.actionPillBtnText, { color: colors.textSecondary }]}>
+              History
+            </Text>
+          </TouchableOpacity>
+
+          {/* Receive Stock */}
+          <TouchableOpacity
+            style={[
+              styles.actionPillBtn,
+              { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
+            ]}
+            onPress={() => onReceive(item)}
+            accessibilityLabel={`Receive stock for ${item.name}`}
+            activeOpacity={0.7}
+          >
+            <Text style={{ fontSize: 12 }}>📥</Text>
+            <Text style={[styles.actionPillBtnText, { color: '#059669' }]}>
+              Stock
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Right: Stock quantity stepper */}
+        <View
+          style={[
+            styles.stepperContainer,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Pressable
+            style={({ pressed }) => [
+              styles.stepperTouchBtn,
+              { backgroundColor: pressed ? colors.surfaceMuted : 'transparent' },
+            ]}
+            onPress={() => onStockChange(item, -1)}
+            disabled={isAdjusting}
+            accessibilityRole="button"
+            accessibilityLabel={`Decrease stock for ${item.name}`}
+          >
+            <Text style={[styles.stepperTouchBtnText, { color: colors.primary }]}>−</Text>
+          </Pressable>
+          <Text style={[styles.stepperQtyText, { color: colors.text }]}>{item.stock}</Text>
+          <Pressable
+            style={({ pressed }) => [
+              styles.stepperTouchBtn,
+              { backgroundColor: pressed ? colors.surfaceMuted : 'transparent' },
+            ]}
+            onPress={() => onStockChange(item, 1)}
+            disabled={isAdjusting}
+            accessibilityRole="button"
+            accessibilityLabel={`Increase stock for ${item.name}`}
+          >
+            <Text style={[styles.stepperTouchBtnText, { color: colors.primary }]}>+</Text>
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  );
+});
+
+function useSafeInsets() {
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    return useSafeAreaInsets();
+  } catch (_) {
+    return { top: 0, bottom: 0, left: 0, right: 0 };
+  }
+}
+
+export default function InventoryScreen({ navigation }) {
+  const insets = useSafeInsets();
   const { colors, isDark } = useTheme();
   const { cashier, login } = useAuth();
   const [sessionExpired, setSessionExpired] = useState(false);
@@ -120,6 +625,8 @@ export default function InventoryScreen() {
   // Adding variant to existing product in edit modal
   const [newVariantForm, setNewVariantForm] = useState({
     variant_name: '',
+    content_quantity: '',
+    content_unit: '',
     pack_quantity: '',
     packSize: '',
     cost_price: '',
@@ -142,7 +649,7 @@ export default function InventoryScreen() {
         if (typeof __DEV__ !== 'undefined' && __DEV__ && typeof console !== 'undefined') {
           console.warn(
             '[Raftaar Flow] Inventory: failed to load categories, using defaults: ' +
-              mapApiError(e).userMessage,
+            mapApiError(e).userMessage,
           );
         }
         setCategories(['Mobile', 'Pharmacy', 'General']);
@@ -181,6 +688,8 @@ export default function InventoryScreen() {
   // Receiving Stock Modal state (REC-01..05)
   const [isReceivingModalOpen, setIsReceivingModalOpen] = useState(false);
   const [receivingProduct, setReceivingProduct] = useState(null);
+  const [receivingFamilyVariants, setReceivingFamilyVariants] = useState(null);
+  const [receivingInitialVariantId, setReceivingInitialVariantId] = useState(null);
 
   // Active vs Archived Catalog Tab (INV-04)
   const [catalogTab, setCatalogTab] = useState('active'); // 'active' | 'archived'
@@ -246,7 +755,8 @@ export default function InventoryScreen() {
   useFocusEffect(
     useCallback(() => {
       fetchProducts();
-    }, [fetchProducts])
+      fetchCategories();
+    }, [fetchProducts, fetchCategories])
   );
 
   const onRefresh = () => {
@@ -294,7 +804,7 @@ export default function InventoryScreen() {
     });
   }, [products, search, selectedCategory, categories]);
 
-  const handleStockChange = async (product, delta) => {
+  const handleStockChange = useCallback(async (product, delta) => {
     const newStock = product.stock + delta;
     if (newStock < 0) {
       Toast.show({ type: 'error', text1: 'Stock limit', text2: 'Stock cannot be negative.' });
@@ -331,7 +841,7 @@ export default function InventoryScreen() {
     } finally {
       setIsAdjustingProductId(null);
     }
-  };
+  }, [isAdjustingProductId]);
 
   // Movement history functions
   const loadMovements = async (productId, offset = 0, reset = false) => {
@@ -356,14 +866,14 @@ export default function InventoryScreen() {
     }
   };
 
-  const openMovementsModal = (product) => {
+  const openMovementsModal = useCallback((product) => {
     setSelectedProduct(product);
     setMovements([]);
     setMovementsOffset(0);
     setHasMoreMovements(true);
     setShowMovementsModal(true);
     loadMovements(product.id, 0, true);
-  };
+  }, []);
 
   const closeMovementsModal = () => {
     setShowMovementsModal(false);
@@ -386,6 +896,8 @@ export default function InventoryScreen() {
         {
           id: `var_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
           variant_name: '',
+          content_quantity: '',
+          content_unit: '',
           pack_quantity: '',
           packSize: '',
           unit: prev.unit || 'Piece', // strictly inherits parent unit
@@ -401,9 +913,12 @@ export default function InventoryScreen() {
   };
 
   const handleSelectParentUnit = (selectedUnit) => {
+    const eligible = isNetSizeEligible(selectedUnit);
     setFormData((prev) => ({
       ...prev,
       unit: selectedUnit,
+      content_quantity: eligible ? prev.content_quantity : '',
+      content_unit: eligible ? prev.content_unit : '',
       variants: (prev.variants || []).map((v) => ({
         ...v,
         unit: selectedUnit, // propagate inherited unit to all child variants
@@ -499,6 +1014,12 @@ export default function InventoryScreen() {
 
     setIsSaving(true);
     try {
+      const isEligible = isNetSizeEligible(unit);
+      const contentQty = isEligible && formData.content_quantity && !isNaN(parseFloat(formData.content_quantity))
+        ? parseFloat(formData.content_quantity)
+        : undefined;
+      const contentUnitVal = isEligible && contentQty ? (formData.content_unit?.trim() || undefined) : undefined;
+
       const payload = {
         name: name.trim(),
         brand: formData.brand?.trim() || undefined,
@@ -507,27 +1028,36 @@ export default function InventoryScreen() {
         sale_price: hasV ? (Number(variants[0].sale_price) || 0) : (Number(sale_price) || 0),
         stock: hasV ? 0 : (Number(stock) || 0),
         unit: unit || 'Piece',
+        content_quantity: hasV ? undefined : contentQty,
+        content_unit: hasV ? undefined : contentUnitVal,
+        pack_quantity: hasV ? undefined : contentQty,
         sku: sku.trim() || undefined,
         min_stock: Number(min_stock) || 5,
         description: description?.trim() || undefined,
         has_variants: hasV,
         variants: hasV
           ? variants.map((v) => {
-              const packQtyNum = v.pack_quantity ? parseFloat(v.pack_quantity) : (v.packSize ? parseFloat(v.packSize) : null);
-              const parentU = unit || 'Piece';
-              const vName = v.variant_name?.trim() || (packQtyNum ? `${packQtyNum} ${parentU}` : (v.packSize ? `${v.packSize} ${parentU}` : parentU));
-              return {
-                variant_name: vName,
-                pack_quantity: packQtyNum && packQtyNum > 0 ? packQtyNum : undefined,
-                unit: parentU, // strictly inherited from parent Unit of Measurement
-                cost_price: Number(v.cost_price) || 0,
-                sale_price: Number(v.sale_price) || 0,
-                stock: Number(v.stock) || 0,
-                min_stock: Number(v.min_stock) || 5,
-                sku: v.sku?.trim() || undefined,
-                description: v.description?.trim() || undefined,
-              };
-            })
+            const vContentQty = v.content_quantity && !isNaN(parseFloat(v.content_quantity))
+              ? parseFloat(v.content_quantity)
+              : (v.pack_quantity ? parseFloat(v.pack_quantity) : (v.packSize ? parseFloat(v.packSize) : null));
+            const vContentUnit = v.content_unit?.trim() || undefined;
+            const sym = getContentUnitSymbol(vContentUnit);
+            const parentU = unit || 'Piece';
+            const vName = v.variant_name?.trim() || (vContentQty && sym ? `${vContentQty} ${sym}` : (vContentQty ? `${vContentQty} ${parentU}` : parentU));
+            return {
+              variant_name: vName,
+              content_quantity: vContentQty && vContentQty > 0 ? vContentQty : undefined,
+              content_unit: vContentUnit,
+              pack_quantity: vContentQty && vContentQty > 0 ? vContentQty : undefined,
+              unit: parentU, // strictly inherited from parent Unit of Measurement
+              cost_price: Number(v.cost_price) || 0,
+              sale_price: Number(v.sale_price) || 0,
+              stock: Number(v.stock) || 0,
+              min_stock: Number(v.min_stock) || 5,
+              sku: v.sku?.trim() || undefined,
+              description: v.description?.trim() || undefined,
+            };
+          })
           : undefined,
       };
 
@@ -573,20 +1103,26 @@ export default function InventoryScreen() {
 
   const handleAddNewVariantToProduct = async () => {
     if (!editingProduct) return;
-    const { variant_name, pack_quantity, packSize, cost_price, sale_price, stock, min_stock, sku, description } = newVariantForm;
+    const { variant_name, content_quantity, content_unit, pack_quantity, packSize, cost_price, sale_price, stock, min_stock, sku, description } = newVariantForm;
     if (!sale_price || isNaN(parseFloat(sale_price))) {
       return Toast.show({ type: 'error', text1: 'Invalid Price', text2: 'Variant sale price is required.' });
     }
 
     const parentUnit = editingProduct.unit || 'Piece';
-    const packQtyNum = pack_quantity ? parseFloat(pack_quantity) : (packSize ? parseFloat(packSize) : null);
-    const vName = variant_name?.trim() || (packQtyNum ? `${packQtyNum} ${parentUnit}` : (packSize ? `${packSize} ${parentUnit}` : parentUnit));
+    const vContentQty = content_quantity && !isNaN(parseFloat(content_quantity))
+      ? parseFloat(content_quantity)
+      : (pack_quantity ? parseFloat(pack_quantity) : (packSize ? parseFloat(packSize) : null));
+    const vContentUnit = content_unit?.trim() || undefined;
+    const sym = getContentUnitSymbol(vContentUnit);
+    const vName = variant_name?.trim() || (vContentQty && sym ? `${vContentQty} ${sym}` : (vContentQty ? `${vContentQty} ${parentUnit}` : parentUnit));
 
     setIsAddingVariant(true);
     try {
       const added = await productService.addVariant(editingProduct.id, {
         variant_name: vName,
-        pack_quantity: packQtyNum && packQtyNum > 0 ? packQtyNum : undefined,
+        content_quantity: vContentQty && vContentQty > 0 ? vContentQty : undefined,
+        content_unit: vContentUnit,
+        pack_quantity: vContentQty && vContentQty > 0 ? vContentQty : undefined,
         unit: parentUnit, // strictly inherits parent product's Unit of Measurement
         cost_price: Number(cost_price) || 0,
         sale_price: Number(sale_price) || 0,
@@ -604,6 +1140,8 @@ export default function InventoryScreen() {
       }));
       setNewVariantForm({
         variant_name: '',
+        content_quantity: '',
+        content_unit: '',
         pack_quantity: '',
         packSize: '',
         cost_price: '',
@@ -622,7 +1160,7 @@ export default function InventoryScreen() {
     }
   };
 
-  const openEditModal = (product) => {
+  const openEditModal = useCallback((product) => {
     setEditingProduct(product);
     setEditFormData({
       name: product.name,
@@ -632,16 +1170,20 @@ export default function InventoryScreen() {
       cost_price: String(product.cost_price || '0'),
       sale_price: String(product.sale_price || '0'),
       unit: product.unit || 'Piece',
+      content_quantity: product.content_quantity !== undefined && product.content_quantity !== null
+        ? String(product.content_quantity)
+        : (product.pack_quantity ? String(product.pack_quantity) : ''),
+      content_unit: product.content_unit || '',
       sku: product.sku || '',
       min_stock: String(product.min_stock || 5),
       description: product.description || '',
     });
     setIsEditModalOpen(true);
-  };
+  }, []);
 
   const handleUpdateProduct = async () => {
     if (!editingProduct) return;
-    const { name, brand, category_id, cost_price, sale_price, unit, sku, min_stock, description } = editFormData;
+    const { name, brand, category_id, cost_price, sale_price, unit, content_quantity, content_unit, sku, min_stock, description } = editFormData;
 
     const errors = {};
     if (!name.trim()) errors.name = 'Product name is required.';
@@ -656,6 +1198,12 @@ export default function InventoryScreen() {
 
     setIsUpdating(true);
     try {
+      const isEligible = isNetSizeEligible(unit);
+      const parsedContentQty = isEligible && content_quantity && !isNaN(parseFloat(content_quantity))
+        ? parseFloat(content_quantity)
+        : null;
+      const parsedContentUnit = isEligible && parsedContentQty ? (content_unit?.trim() || null) : null;
+
       const updated = await productService.updateProduct(editingProduct.id, {
         name: name.trim(),
         brand: brand !== undefined ? (brand.trim() || null) : undefined,
@@ -663,6 +1211,9 @@ export default function InventoryScreen() {
         cost_price: Number(cost_price) || 0,
         sale_price: Number(sale_price) || 0,
         unit: unit || 'Piece',
+        content_quantity: parsedContentQty,
+        content_unit: parsedContentUnit,
+        pack_quantity: parsedContentQty,
         sku: sku.trim() || undefined,
         min_stock: Number(min_stock) || 5,
         description: description?.trim() || undefined,
@@ -716,10 +1267,29 @@ export default function InventoryScreen() {
     }
   };
 
-  const openReceiveModal = (product) => {
-    setReceivingProduct(product);
+  const openReceiveModal = useCallback((targetProduct, parentProduct = null) => {
+    if (!targetProduct) return;
+    if (targetProduct.has_variants && Array.isArray(targetProduct.variants) && targetProduct.variants.length > 0) {
+      setReceivingProduct(targetProduct);
+      setReceivingFamilyVariants(targetProduct.variants);
+      setReceivingInitialVariantId(targetProduct.variants[0]?.id || null);
+    } else {
+      const parent = parentProduct ||
+        (targetProduct.parent_id ? products.find((p) => p.id === targetProduct.parent_id) : null) ||
+        products.find((p) => Array.isArray(p.variants) && p.variants.some((v) => v.id === targetProduct.id));
+
+      if (parent && Array.isArray(parent.variants) && parent.variants.length > 0) {
+        setReceivingProduct(parent);
+        setReceivingFamilyVariants(parent.variants);
+        setReceivingInitialVariantId(targetProduct.id);
+      } else {
+        setReceivingProduct(targetProduct);
+        setReceivingFamilyVariants(null);
+        setReceivingInitialVariantId(null);
+      }
+    }
     setIsReceivingModalOpen(true);
-  };
+  }, [products]);
 
   const formatTimestamp = (ts) => {
     if (!ts) return 'N/A';
@@ -735,7 +1305,7 @@ export default function InventoryScreen() {
     }
   };
 
-  const renderHeader = () => (
+  const renderedHeader = useMemo(() => (
     <View style={styles.headerContainer}>
       {/* Title & Action Section */}
       <View style={styles.titleSection}>
@@ -864,292 +1434,52 @@ export default function InventoryScreen() {
         categories={categories}
         selectedCategoryId={selectedCategory}
         onSelectCategory={(catId) => setSelectedCategory(String(catId))}
+        onManageCategories={() => navigation?.navigate?.('Categories')}
         style={{ marginTop: 8 }}
       />
     </View>
+  ), [
+    colors,
+    stats,
+    lowStockFilter,
+    catalogTab,
+    search,
+    categories,
+    selectedCategory,
+    navigation,
+  ]);
+
+  const handleToggleExpand = useCallback((id) => {
+    setExpandedProductIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  }, []);
+
+  const renderItem = useCallback(
+    ({ item }) => (
+      <ProductRow
+        item={item}
+        isDark={isDark}
+        colors={colors}
+        isAdjusting={isAdjustingProductId === item.id}
+        isExpanded={Boolean(expandedProductIds[item.id])}
+        onToggleExpand={handleToggleExpand}
+        onEdit={openEditModal}
+        onHistory={openMovementsModal}
+        onReceive={openReceiveModal}
+        onStockChange={handleStockChange}
+      />
+    ),
+    [
+      isDark,
+      colors,
+      isAdjustingProductId,
+      expandedProductIds,
+      handleToggleExpand,
+      openEditModal,
+      openMovementsModal,
+      openReceiveModal,
+      handleStockChange,
+    ]
   );
-
-  const renderItem = ({ item }) => {
-    const isLow = !item.has_variants && parseFloat(item.stock || 0) <= (item.min_stock ?? 5);
-    const catLabel = item.category_name || item.category || '';
-    const unitLabel = item.unit || 'Piece';
-    const totalVariantStock = item.has_variants && Array.isArray(item.variants)
-      ? item.variants.reduce((sum, v) => sum + parseFloat(v.stock || 0), 0)
-      : parseFloat(item.stock || 0);
-
-    const isExpanded = !!expandedProductIds[item.id];
-
-    // Case 1: Variant Family Parent Card
-    if (item.has_variants && Array.isArray(item.variants) && item.variants.length > 0) {
-      return (
-        <View
-          style={[
-            styles.itemCard,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-            },
-          ]}
-        >
-          {/* Header Row: Left: Icon + base name + total stock + compact Emerald pill X Variants; Right: Edit + History + Expand chevron */}
-          <View style={styles.variantHeaderRow}>
-            <View style={styles.variantHeaderLeft}>
-              <View style={[styles.itemIconBox, { backgroundColor: colors.surfaceMuted }]}>
-                <Text style={{ fontSize: 20 }}>{getIcon(catLabel)}</Text>
-              </View>
-              <View style={{ flex: 1, flexShrink: 1 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <Text style={[styles.itemName, { color: colors.text, flexShrink: 1 }]} numberOfLines={1}>
-                    {item.name}
-                  </Text>
-                  <View style={styles.emeraldPill}>
-                    <Text style={styles.emeraldPillText}>
-                      {item.variants.length} Variants
-                    </Text>
-                  </View>
-                </View>
-                {item.brand ? (
-                  <Text style={{ fontSize: 11, color: colors.textSecondary, fontWeight: '600' }} numberOfLines={1}>
-                    {item.brand}
-                  </Text>
-                ) : null}
-                <Text style={[styles.itemPrice, { color: colors.textSecondary }]} numberOfLines={1}>
-                  {totalVariantStock} total units
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.variantHeaderRight}>
-              <TouchableOpacity
-                style={[
-                  styles.historyBtn,
-                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
-                ]}
-                onPress={() => openEditModal(item)}
-                accessibilityRole="button"
-                accessibilityLabel={`Edit product ${item.name}`}
-              >
-                <Text style={{ fontSize: 13 }}>✏️</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.historyBtn,
-                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
-                ]}
-                onPress={() => openMovementsModal(item)}
-                accessibilityLabel={`View movement history for ${item.name}`}
-              >
-                <Text style={{ fontSize: 13 }}>📜</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.expandChevronBtn,
-                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
-                ]}
-                onPress={() => setExpandedProductIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
-                accessibilityRole="button"
-                accessibilityLabel={isExpanded ? `Collapse variants for ${item.name}` : `Expand variants for ${item.name}`}
-              >
-                <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }}>
-                  {isExpanded ? '▲' : '▼'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          {/* Expanded sub-rows inside same card: separated by hairline borders */}
-          {isExpanded && (
-            <View style={[styles.variantListContainer, { borderTopColor: colors.border, backgroundColor: isDark ? '#0F172A' : '#F8FAFC' }]}>
-              {item.variants.map((v, idx) => {
-                const vOutOfStock = parseFloat(v.stock || 0) <= 0;
-                const vLow = !vOutOfStock && parseFloat(v.stock || 0) <= (v.min_stock ?? 5);
-                return (
-                  <View
-                    key={v.id || idx}
-                    style={[
-                      styles.variantSubRow,
-                      idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border },
-                    ]}
-                  >
-                    <View style={{ flex: 1, paddingRight: 8, flexShrink: 1 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text, flexShrink: 1 }} numberOfLines={1}>
-                          {v.variant_name || v.name}
-                        </Text>
-                        {vOutOfStock ? (
-                          <View style={{ backgroundColor: '#FEE2E2', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4 }}>
-                            <Text style={{ fontSize: 9, fontWeight: '800', color: '#DC2626' }}>OUT OF STOCK</Text>
-                          </View>
-                        ) : vLow ? (
-                          <View style={{ backgroundColor: isDark ? '#3D1D20' : '#FEF2F2', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4 }}>
-                            <Text style={{ fontSize: 9, fontWeight: '800', color: colors.danger }}>LOW</Text>
-                          </View>
-                        ) : null}
-                      </View>
-                      <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }} numberOfLines={1}>
-                        {v.sku ? `SKU: ${v.sku} • ` : ''}Cost {formatMoney(v.cost_price)} • Sale {formatMoney(v.sale_price)}
-                      </Text>
-                      {v.description ? (
-                        <Text style={{ fontSize: 10, fontStyle: 'italic', color: colors.textMuted, marginTop: 1 }} numberOfLines={1}>
-                          {v.description}
-                        </Text>
-                      ) : null}
-                    </View>
-
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      {/* Quick Receive Stock */}
-                      <TouchableOpacity
-                        style={[styles.historyBtn, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', width: 30, height: 30 }]}
-                        onPress={() => openReceiveModal(v)}
-                        accessibilityLabel={`Receive stock for ${v.variant_name || v.name}`}
-                      >
-                        <Text style={{ fontSize: 12 }}>📥</Text>
-                      </TouchableOpacity>
-
-                      {/* Movements history */}
-                      <TouchableOpacity
-                        style={[styles.historyBtn, { backgroundColor: colors.surfaceMuted, borderColor: colors.border, width: 30, height: 30 }]}
-                        onPress={() => openMovementsModal(v)}
-                        accessibilityLabel={`View movement history for ${v.variant_name || v.name}`}
-                      >
-                        <Text style={{ fontSize: 12 }}>📜</Text>
-                      </TouchableOpacity>
-
-                      {/* Stepper */}
-                      <View style={[styles.stepper, { backgroundColor: colors.surface, borderColor: colors.border, height: 30 }]}>
-                        <Pressable
-                          style={[styles.stepBtn, { width: 26, height: 28 }]}
-                          onPress={() => handleStockChange(v, -1)}
-                          disabled={isAdjustingProductId === v.id}
-                        >
-                          <Text style={[styles.stepBtnText, { color: colors.primary, fontSize: 14 }]}>−</Text>
-                        </Pressable>
-                        <Text style={[styles.stepQty, { color: colors.text, minWidth: 24, fontSize: 12 }]}>{v.stock}</Text>
-                        <Pressable
-                          style={[styles.stepBtn, { width: 26, height: 28 }]}
-                          onPress={() => handleStockChange(v, 1)}
-                          disabled={isAdjustingProductId === v.id}
-                        >
-                          <Text style={[styles.stepBtnText, { color: colors.primary, fontSize: 14 }]}>+</Text>
-                        </Pressable>
-                      </View>
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
-          )}
-        </View>
-      );
-    }
-
-    // Case 2: Standard Single Product Card
-    return (
-      <View
-        style={[
-          styles.itemCard,
-          styles.standardProductRow,
-          {
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
-          },
-        ]}
-      >
-        <View style={styles.itemLeft}>
-          <View style={[styles.itemIconBox, { backgroundColor: colors.surfaceMuted }]}>
-            <Text style={{ fontSize: 20 }}>{getIcon(catLabel)}</Text>
-          </View>
-          <View style={styles.itemInfo}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <Text style={[styles.itemName, { color: colors.text, flexShrink: 1 }]} numberOfLines={2}>
-                {item.name}
-              </Text>
-              {parseFloat(item.stock || 0) <= 0 ? (
-                <View style={{ backgroundColor: isDark ? '#451A1A' : '#FEE2E2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                  <Text style={{ fontSize: 10, fontWeight: '800', color: '#DC2626' }}>OUT OF STOCK</Text>
-                </View>
-              ) : isLow ? (
-                <View style={{ backgroundColor: isDark ? '#3D1D20' : '#FEF2F2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                  <Text style={{ fontSize: 10, fontWeight: '800', color: colors.danger }}>LOW</Text>
-                </View>
-              ) : null}
-            </View>
-            {item.brand ? (
-              <Text style={{ fontSize: 11, color: colors.textSecondary, fontWeight: '600', marginTop: 1 }} numberOfLines={1}>
-                {item.brand}
-              </Text>
-            ) : null}
-            <Text style={[styles.itemMeta, { color: colors.textSecondary }]} numberOfLines={1}>
-              SKU: {item.sku} {catLabel ? `• ${catLabel}` : ''} {item.description ? `• ${item.description}` : ''}
-            </Text>
-            <Text style={[styles.itemPrice, { color: colors.textSecondary }]} numberOfLines={1}>
-              Cost {formatMoney(item.cost_price)} • Sale {formatMoney(item.sale_price)} • {item.stock} {unitLabel}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.itemActions}>
-          {/* Edit Product Action Button */}
-          <TouchableOpacity
-            style={[
-              styles.historyBtn,
-              { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
-            ]}
-            onPress={() => openEditModal(item)}
-            accessibilityRole="button"
-            accessibilityLabel={`Edit product ${item.name}`}
-          >
-            <Text style={{ fontSize: 13 }}>✏️</Text>
-          </TouchableOpacity>
-
-          {/* Movement History Trigger Button */}
-          <TouchableOpacity
-            style={[
-              styles.historyBtn,
-              { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
-            ]}
-            onPress={() => openMovementsModal(item)}
-            accessibilityLabel={`View movement history for ${item.name}`}
-          >
-            <Text style={{ fontSize: 13 }}>📜</Text>
-          </TouchableOpacity>
-
-          {/* Quick Receive Stock Button */}
-          <TouchableOpacity
-            style={[
-              styles.historyBtn,
-              { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
-            ]}
-            onPress={() => openReceiveModal(item)}
-            accessibilityLabel={`Receive stock for ${item.name}`}
-          >
-            <Text style={{ fontSize: 13 }}>📥</Text>
-          </TouchableOpacity>
-
-          {/* Stepper Stock Adjustment */}
-          <View style={[styles.stepper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Pressable
-              style={styles.stepBtn}
-              onPress={() => handleStockChange(item, -1)}
-              disabled={isAdjustingProductId === item.id}
-            >
-              <Text style={[styles.stepBtnText, { color: colors.primary }]}>−</Text>
-            </Pressable>
-            <Text style={[styles.stepQty, { color: colors.text }]}>{item.stock}</Text>
-            <Pressable
-              style={styles.stepBtn}
-              onPress={() => handleStockChange(item, 1)}
-              disabled={isAdjustingProductId === item.id}
-            >
-              <Text style={[styles.stepBtnText, { color: colors.primary }]}>+</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
-    );
-  };
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -1167,9 +1497,16 @@ export default function InventoryScreen() {
           data={filteredProducts}
           keyExtractor={(item) => String(item.id)}
           renderItem={renderItem}
-          ListHeaderComponent={renderHeader}
+          ListHeaderComponent={renderedHeader}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={7}
+          removeClippedSubviews={Platform.OS === 'android'}
+          updateCellsBatchingPeriod={50}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
           }
@@ -1243,7 +1580,7 @@ export default function InventoryScreen() {
       >
         <View style={[styles.modalContainer, { backgroundColor: colors.surface }]}>
           <KeyboardAwareForm
-            contentContainerStyle={styles.modalScrollContent}
+            contentContainerStyle={[styles.modalScrollContent, { paddingBottom: (insets?.bottom || 0) + 40 }]}
             testID="new-product-form"
           >
             <View style={styles.modalHeader}>
@@ -1277,7 +1614,7 @@ export default function InventoryScreen() {
             />
             <InlineFieldValidation error={addFormErrors.name} />
 
-            <Text style={[styles.label, { color: colors.text }]}>Brand (optional)</Text>
+            <Text style={[styles.label, { color: colors.text }]}>Brand</Text>
             <TextInput
               style={[
                 styles.input,
@@ -1290,7 +1627,7 @@ export default function InventoryScreen() {
               maxLength={100}
             />
 
-            <Text style={[styles.label, { color: colors.text }]}>Short Description (max 30 words)</Text>
+            <Text style={[styles.label, { color: colors.text }]}>Short Description</Text>
             <TextInput
               style={[
                 styles.input,
@@ -1317,7 +1654,7 @@ export default function InventoryScreen() {
             />
 
             {/* Unit Selection */}
-            <Text style={[styles.label, { color: colors.text }]}>Unit of Measurement *</Text>
+            <Text style={[styles.label, { color: colors.text, marginTop: 4 }]}>Unit *</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
               {UNITS.map((u) => {
                 const isSelected = (formData.unit || 'Piece') === u;
@@ -1346,74 +1683,173 @@ export default function InventoryScreen() {
               })}
             </ScrollView>
 
-            {/* Variant Management Section (Section 2) */}
-            <View style={{ marginTop: 6, marginBottom: 14, padding: 12, borderRadius: 12, backgroundColor: colors.surfaceSubtle, borderWidth: 1, borderColor: colors.border }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                <View style={{ flex: 1, paddingRight: 8 }}>
-                  <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>Product Variants / Pack Sizes</Text>
-                  <Text style={{ fontSize: 11, color: colors.textSecondary }}>Inherited unit: <Text style={{ fontWeight: '700', color: colors.primary }}>{formData.unit || 'Piece'}</Text> • Add multiple pack sizes</Text>
+            {/* Smart Conditional Net Size (Optional) Row */}
+            {(!formData.variants || formData.variants.length === 0) && isNetSizeEligible(formData.unit) && (
+              <View style={{ marginBottom: 14 }}>
+                <Text style={[styles.label, { color: colors.text, marginBottom: 6 }]}>Net Size (Optional)</Text>
+                <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      {
+                        flex: 1,
+                        height: 42,
+                        backgroundColor: colors.input,
+                        borderColor: colors.border,
+                        color: isDark ? '#F8FAFC' : colors.text,
+                        fontSize: 14,
+                        marginBottom: 0,
+                      },
+                    ]}
+                    placeholder="e.g. 500"
+                    placeholderTextColor={isDark ? '#94A3B8' : '#64748B'}
+                    keyboardType="numeric"
+                    value={formData.content_quantity !== undefined && formData.content_quantity !== null ? String(formData.content_quantity) : ''}
+                    onChangeText={(t) => setFormData((prev) => ({ ...prev, content_quantity: t, pack_quantity: t }))}
+                    accessibilityLabel="Net Size Quantity"
+                  />
+                  <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                    {NET_SIZE_PILLS.map((pill) => {
+                      const isSelected = isPillSelected(formData.content_unit, pill);
+                      return (
+                        <TouchableOpacity
+                          key={pill}
+                          style={[
+                            styles.modalCatPill,
+                            {
+                              height: 38,
+                              paddingHorizontal: 9,
+                              justifyContent: 'center',
+                              alignItems: 'center',
+                              backgroundColor: colors.card,
+                              borderColor: colors.border,
+                            },
+                            isSelected && { backgroundColor: colors.primary, borderColor: colors.primary },
+                          ]}
+                          onPress={() => setFormData((prev) => ({ ...prev, content_unit: isSelected ? '' : pill }))}
+                          activeOpacity={0.7}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Select net size ${pill}`}
+                        >
+                          <Text
+                            style={[
+                              styles.modalCatText,
+                              { fontSize: 12, color: colors.textSecondary },
+                              isSelected && { color: colors.onPrimary, fontWeight: '700' },
+                            ]}
+                          >
+                            {pill}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
                 </View>
+              </View>
+            )}
+
+            {/* Flat Variants Section */}
+            <View style={{ marginBottom: 14 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: formData.variants && formData.variants.length > 0 ? 10 : 0 }}>
+                <Text style={[styles.label, { color: colors.text, fontSize: 15, fontWeight: '800', marginBottom: 0 }]}>Variants</Text>
                 <TouchableOpacity
-                  style={{ backgroundColor: colors.primary, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 }}
+                  style={{ backgroundColor: colors.primary, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8 }}
                   onPress={handleAddVariantRow}
                   activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel="Add Variant"
                 >
-                  <Text style={{ color: colors.onPrimary, fontWeight: '700', fontSize: 12 }}>+ Add Variant</Text>
+                  <Text style={{ color: colors.onPrimary, fontWeight: '700', fontSize: 13 }}>+ Add Variant</Text>
                 </TouchableOpacity>
               </View>
 
-              {(!formData.variants || formData.variants.length === 0) ? (
-                <Text style={{ fontSize: 11, fontStyle: 'italic', color: colors.textMuted, marginTop: 4 }}>
-                  No variants added. Product will be created as a standard single item. Tap "+ Add Variant" to add multiple pack sizes.
-                </Text>
-              ) : (
+              {formData.variants && formData.variants.length > 0 && (
                 formData.variants.map((variant, idx) => (
-                  <View key={variant.id || idx} style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: colors.primary }}>Variant #{idx + 1}</Text>
+                  <View key={variant.id || idx} style={{ marginTop: 10, padding: 12, borderRadius: 12, backgroundColor: colors.surfaceSubtle, borderWidth: 1, borderColor: colors.border }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: colors.primary }}>Variant #{idx + 1}</Text>
                       <TouchableOpacity onPress={() => handleRemoveVariantRow(idx)}>
                         <Text style={{ fontSize: 13, color: '#EF4444', fontWeight: '800' }}>✕ Remove</Text>
                       </TouchableOpacity>
                     </View>
 
-                    <View style={{ flexDirection: 'row', gap: 8, marginBottom: 6 }}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Variant Label (Optional)</Text>
-                        <TextInput
-                          style={[styles.input, { height: 38, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13 }]}
-                          placeholder="e.g. Small, Regular"
-                          placeholderTextColor={colors.textSecondary}
-                          value={variant.variant_name}
-                          onChangeText={(t) => handleUpdateVariantRow(idx, 'variant_name', t)}
-                        />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Pack Qty (Numeric) *</Text>
-                        <TextInput
-                          style={[styles.input, { height: 38, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13 }]}
-                          placeholder="e.g. 250, 500, 1.5"
-                          placeholderTextColor={colors.textSecondary}
-                          keyboardType="numeric"
-                          value={variant.pack_quantity !== undefined && variant.pack_quantity !== '' ? String(variant.pack_quantity) : (variant.packSize || '')}
-                          onChangeText={(t) => {
-                            handleUpdateVariantRow(idx, 'pack_quantity', t);
-                            handleUpdateVariantRow(idx, 'packSize', t);
-                          }}
-                        />
-                      </View>
-                      <View style={{ width: 95 }}>
-                        <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Inherited Unit</Text>
-                        <View style={[styles.input, { height: 38, backgroundColor: colors.surfaceSubtle, borderColor: colors.border, justifyContent: 'center', alignItems: 'center' }]}>
-                          <Text style={{ fontSize: 12, fontWeight: '800', color: colors.primary }}>{formData.unit || 'Piece'}</Text>
+                    {/* Row 1: Variant Label */}
+                    <View style={{ marginBottom: 8 }}>
+                      <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Variant Label (Optional)</Text>
+                      <TextInput
+                        style={[styles.input, { height: 40, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13, marginBottom: 0 }]}
+                        placeholder="e.g. Small, 500ml, 1kg Bag"
+                        placeholderTextColor={colors.textSecondary}
+                        value={variant.variant_name}
+                        onChangeText={(t) => handleUpdateVariantRow(idx, 'variant_name', t)}
+                      />
+                    </View>
+
+                    {/* Row 2: Net Size & Unit */}
+                    <View style={{ marginBottom: 8 }}>
+                      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 6 }}>
+                        <View style={{ flex: 1.2 }}>
+                          <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Net Size (Optional)</Text>
+                          <TextInput
+                            style={[styles.input, { height: 40, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13, marginBottom: 0 }]}
+                            placeholder="e.g. 500, 1.5, 10"
+                            placeholderTextColor={colors.textSecondary}
+                            keyboardType="numeric"
+                            value={variant.content_quantity !== undefined && variant.content_quantity !== ''
+                              ? String(variant.content_quantity)
+                              : (variant.pack_quantity !== undefined && variant.pack_quantity !== '' ? String(variant.pack_quantity) : (variant.packSize || ''))}
+                            onChangeText={(t) => {
+                              handleUpdateVariantRow(idx, 'content_quantity', t);
+                              handleUpdateVariantRow(idx, 'pack_quantity', t);
+                              handleUpdateVariantRow(idx, 'packSize', t);
+                            }}
+                          />
                         </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Inherited Unit</Text>
+                          <View style={[styles.input, { height: 40, backgroundColor: colors.card, borderColor: colors.border, justifyContent: 'center', alignItems: 'center', marginBottom: 0 }]}>
+                            <Text style={{ fontSize: 13, fontWeight: '800', color: colors.primary }}>{formData.unit || 'Piece'}</Text>
+                          </View>
+                        </View>
+                      </View>
+
+                      {/* Variant Net Size Pills */}
+                      <Text style={[styles.label, { fontSize: 10, color: colors.textSecondary, marginBottom: 4 }]}>Net Unit:</Text>
+                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                        {NET_SIZE_PILLS.map((pill) => {
+                          const isSelected = isPillSelected(variant.content_unit, pill);
+                          return (
+                            <TouchableOpacity
+                              key={pill}
+                              style={[
+                                styles.modalCatPill,
+                                { height: 32, paddingHorizontal: 8, justifyContent: 'center', backgroundColor: colors.card, borderColor: colors.border },
+                                isSelected && { backgroundColor: colors.primary, borderColor: colors.primary },
+                              ]}
+                              onPress={() => handleUpdateVariantRow(idx, 'content_unit', isSelected ? '' : pill)}
+                              activeOpacity={0.7}
+                            >
+                              <Text
+                                style={[
+                                  styles.modalCatText,
+                                  { fontSize: 11, color: colors.textSecondary },
+                                  isSelected && { color: colors.onPrimary, fontWeight: '700' },
+                                ]}
+                              >
+                                {pill}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
                       </View>
                     </View>
 
-                    <View style={{ flexDirection: 'row', gap: 8, marginBottom: 6 }}>
+                    {/* Row 3: Cost Price & Sale Price */}
+                    <View style={{ flexDirection: 'row', gap: 10, marginBottom: 8 }}>
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Purchase Cost</Text>
                         <TextInput
-                          style={[styles.input, { height: 38, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13 }]}
+                          style={[styles.input, { height: 40, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13, marginBottom: 0 }]}
                           placeholder="0.00"
                           placeholderTextColor={colors.textSecondary}
                           keyboardType="numeric"
@@ -1424,7 +1860,7 @@ export default function InventoryScreen() {
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Sale Price *</Text>
                         <TextInput
-                          style={[styles.input, { height: 38, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13 }]}
+                          style={[styles.input, { height: 40, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13, marginBottom: 0 }]}
                           placeholder="0.00"
                           placeholderTextColor={colors.textSecondary}
                           keyboardType="numeric"
@@ -1432,10 +1868,14 @@ export default function InventoryScreen() {
                           onChangeText={(t) => handleUpdateVariantRow(idx, 'sale_price', t)}
                         />
                       </View>
+                    </View>
+
+                    {/* Row 4: Opening Stock & Low-Stock Alert Threshold */}
+                    <View style={{ flexDirection: 'row', gap: 10, marginBottom: 8 }}>
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Opening Stock</Text>
                         <TextInput
-                          style={[styles.input, { height: 38, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13 }]}
+                          style={[styles.input, { height: 40, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13, marginBottom: 0 }]}
                           placeholder="0"
                           placeholderTextColor={colors.textSecondary}
                           keyboardType="numeric"
@@ -1443,13 +1883,25 @@ export default function InventoryScreen() {
                           onChangeText={(t) => handleUpdateVariantRow(idx, 'stock', t)}
                         />
                       </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Low-Stock Alert</Text>
+                        <TextInput
+                          style={[styles.input, { height: 40, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13, marginBottom: 0 }]}
+                          placeholder="5"
+                          placeholderTextColor={colors.textSecondary}
+                          keyboardType="numeric"
+                          value={variant.min_stock !== undefined ? String(variant.min_stock) : '5'}
+                          onChangeText={(t) => handleUpdateVariantRow(idx, 'min_stock', t)}
+                        />
+                      </View>
                     </View>
 
-                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                    {/* Row 5: SKU & Description */}
+                    <View style={{ flexDirection: 'row', gap: 10 }}>
                       <View style={{ flex: 1 }}>
-                        <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>SKU / Barcode (Optional)</Text>
+                        <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>SKU / Barcode</Text>
                         <TextInput
-                          style={[styles.input, { height: 38, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13 }]}
+                          style={[styles.input, { height: 40, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13, marginBottom: 0 }]}
                           placeholder="Auto-generated"
                           placeholderTextColor={colors.textSecondary}
                           value={variant.sku}
@@ -1457,10 +1909,10 @@ export default function InventoryScreen() {
                         />
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Description (max 30 words)</Text>
+                        <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Description</Text>
                         <TextInput
-                          style={[styles.input, { height: 38, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13 }]}
-                          placeholder="Optional variant notes"
+                          style={[styles.input, { height: 40, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13, marginBottom: 0 }]}
+                          placeholder="Notes"
                           placeholderTextColor={colors.textSecondary}
                           value={variant.description}
                           onChangeText={(t) => handleUpdateVariantRow(idx, 'description', t)}
@@ -1579,10 +2031,10 @@ export default function InventoryScreen() {
               const indicatorColor = isLoss
                 ? '#EF4444'
                 : isZero
-                ? (isDark ? '#94A3B8' : '#64748B')
-                : isLowMargin
-                ? '#F59E0B'
-                : '#10A37F';
+                  ? (isDark ? '#94A3B8' : '#64748B')
+                  : isLowMargin
+                    ? '#F59E0B'
+                    : '#10A37F';
               const marginDisplay = Math.round(margin);
               const profitFormatted = Math.abs(profit).toLocaleString('en-IN', {
                 minimumFractionDigits: 0,
@@ -1653,7 +2105,7 @@ export default function InventoryScreen() {
       >
         <View style={[styles.modalContainer, { backgroundColor: colors.surface }]}>
           <KeyboardAwareForm
-            contentContainerStyle={styles.modalScrollContent}
+            contentContainerStyle={[styles.modalScrollContent, { paddingBottom: (insets?.bottom || 0) + 40 }]}
             testID="edit-product-form"
           >
             <View style={styles.modalHeader}>
@@ -1689,7 +2141,7 @@ export default function InventoryScreen() {
             />
             <InlineFieldValidation error={editFormErrors.name} />
 
-            <Text style={[styles.label, { color: colors.text }]}>Brand (optional)</Text>
+            <Text style={[styles.label, { color: colors.text }]}>Brand</Text>
             <TextInput
               style={[
                 styles.input,
@@ -1702,7 +2154,7 @@ export default function InventoryScreen() {
               maxLength={100}
             />
 
-            <Text style={[styles.label, { color: colors.text }]}>Short Description (max 30 words)</Text>
+            <Text style={[styles.label, { color: colors.text }]}>Short Description</Text>
             <TextInput
               style={[
                 styles.input,
@@ -1729,7 +2181,7 @@ export default function InventoryScreen() {
             />
 
             {/* Unit Selection */}
-            <Text style={[styles.label, { color: colors.text }]}>Unit of Measurement *</Text>
+            <Text style={[styles.label, { color: colors.text, marginTop: 4 }]}>Unit *</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
               {UNITS.map((u) => {
                 const isSelected = (editFormData.unit || 'Piece') === u;
@@ -1741,7 +2193,15 @@ export default function InventoryScreen() {
                       { backgroundColor: colors.card, borderColor: colors.border },
                       isSelected && { backgroundColor: colors.primary, borderColor: colors.primary },
                     ]}
-                    onPress={() => setEditFormData((prev) => ({ ...prev, unit: u }))}
+                    onPress={() => {
+                      const eligible = isNetSizeEligible(u);
+                      setEditFormData((prev) => ({
+                        ...prev,
+                        unit: u,
+                        content_quantity: eligible ? prev.content_quantity : '',
+                        content_unit: eligible ? prev.content_unit : '',
+                      }));
+                    }}
                     activeOpacity={0.7}
                   >
                     <Text
@@ -1758,8 +2218,73 @@ export default function InventoryScreen() {
               })}
             </ScrollView>
 
+            {/* Smart Conditional Net Size (Optional) Row */}
+            {(!editingProduct?.variants || editingProduct.variants.length === 0) && isNetSizeEligible(editFormData.unit) && (
+              <View style={{ marginBottom: 14 }}>
+                <Text style={[styles.label, { color: colors.text, marginBottom: 6 }]}>Net Size (Optional)</Text>
+                <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      {
+                        flex: 1,
+                        height: 42,
+                        backgroundColor: colors.input,
+                        borderColor: colors.border,
+                        color: isDark ? '#F8FAFC' : colors.text,
+                        fontSize: 14,
+                        marginBottom: 0,
+                      },
+                    ]}
+                    placeholder="e.g. 500"
+                    placeholderTextColor={isDark ? '#94A3B8' : '#64748B'}
+                    keyboardType="numeric"
+                    value={editFormData.content_quantity !== undefined && editFormData.content_quantity !== null ? String(editFormData.content_quantity) : ''}
+                    onChangeText={(t) => setEditFormData((prev) => ({ ...prev, content_quantity: t, pack_quantity: t }))}
+                    accessibilityLabel="Edit Net Size Quantity"
+                  />
+                  <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                    {NET_SIZE_PILLS.map((pill) => {
+                      const isSelected = isPillSelected(editFormData.content_unit, pill);
+                      return (
+                        <TouchableOpacity
+                          key={pill}
+                          style={[
+                            styles.modalCatPill,
+                            {
+                              height: 38,
+                              paddingHorizontal: 9,
+                              justifyContent: 'center',
+                              alignItems: 'center',
+                              backgroundColor: colors.card,
+                              borderColor: colors.border,
+                            },
+                            isSelected && { backgroundColor: colors.primary, borderColor: colors.primary },
+                          ]}
+                          onPress={() => setEditFormData((prev) => ({ ...prev, content_unit: isSelected ? '' : pill }))}
+                          activeOpacity={0.7}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Select edit net size ${pill}`}
+                        >
+                          <Text
+                            style={[
+                              styles.modalCatText,
+                              { fontSize: 12, color: colors.textSecondary },
+                              isSelected && { color: colors.onPrimary, fontWeight: '700' },
+                            ]}
+                          >
+                            {pill}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              </View>
+            )}
+
             {/* Barcode / SKU Input */}
-            <Text style={[styles.label, { color: colors.text }]}>Barcode / SKU</Text>
+            <Text style={[styles.label, { color: colors.text }]}>Barcode / SKU (Optional)</Text>
             <TextInput
               style={[
                 styles.input,
@@ -1838,10 +2363,10 @@ export default function InventoryScreen() {
               const indicatorColor = isLoss
                 ? '#EF4444'
                 : isZero
-                ? (isDark ? '#94A3B8' : '#64748B')
-                : isLowMargin
-                ? '#F59E0B'
-                : '#10A37F';
+                  ? (isDark ? '#94A3B8' : '#64748B')
+                  : isLowMargin
+                    ? '#F59E0B'
+                    : '#10A37F';
               const marginDisplay = Math.round(margin);
               const profitFormatted = Math.abs(profit).toLocaleString('en-IN', {
                 minimumFractionDigits: 0,
@@ -1909,84 +2434,250 @@ export default function InventoryScreen() {
 
             {/* Add New Variant to this Product */}
             <View style={{ marginTop: 6, marginBottom: 14, padding: 12, borderRadius: 12, backgroundColor: colors.surfaceSubtle, borderWidth: 1, borderColor: colors.border }}>
-              <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text, marginBottom: 6 }}>
+              <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text, marginBottom: 8 }}>
                 + Add Another Pack Size / Variant
               </Text>
-              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 6 }}>
+
+              {/* Row 1 (Full Width): Variant Label (Optional) */}
+              <View style={{ marginBottom: 10 }}>
+                <Text style={[styles.label, { fontSize: 12, fontWeight: '700', color: colors.text, marginBottom: 4 }]}>
+                  Variant Label (Optional)
+                </Text>
+                <TextInput
+                  style={[
+                    styles.input,
+                    {
+                      minHeight: 46,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      fontSize: 14,
+                      textAlignVertical: 'center',
+                      backgroundColor: colors.input,
+                      borderColor: colors.border,
+                      color: isDark ? '#F8FAFC' : colors.text,
+                    },
+                  ]}
+                  placeholder="e.g. Small, 500ml, 1kg Bag"
+                  placeholderTextColor={isDark ? '#94A3B8' : '#64748B'}
+                  value={newVariantForm.variant_name}
+                  onChangeText={(t) => setNewVariantForm((prev) => ({ ...prev, variant_name: t }))}
+                />
+              </View>
+
+              {/* Row 2 (2 Columns, flex: 1 each, gap: 12): Net Size * on left + Inherited Unit on right */}
+              <View style={{ flexDirection: 'row', gap: 12, marginBottom: 10 }}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Variant Label (Optional)</Text>
+                  <Text style={[styles.label, { fontSize: 12, fontWeight: '700', color: colors.text, marginBottom: 4 }]}>
+                    Net Size (Numeric) *
+                  </Text>
                   <TextInput
-                    style={[styles.input, { height: 38, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13 }]}
-                    placeholder="e.g. Small, Regular"
-                    placeholderTextColor={colors.textSecondary}
-                    value={newVariantForm.variant_name}
-                    onChangeText={(t) => setNewVariantForm((prev) => ({ ...prev, variant_name: t }))}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Pack Qty (Numeric) *</Text>
-                  <TextInput
-                    style={[styles.input, { height: 38, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13 }]}
+                    style={[
+                      styles.input,
+                      {
+                        minHeight: 46,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        fontSize: 14,
+                        textAlignVertical: 'center',
+                        backgroundColor: colors.input,
+                        borderColor: colors.border,
+                        color: isDark ? '#F8FAFC' : colors.text,
+                      },
+                    ]}
                     placeholder="e.g. 500, 1.5"
-                    placeholderTextColor={colors.textSecondary}
+                    placeholderTextColor={isDark ? '#94A3B8' : '#64748B'}
                     keyboardType="numeric"
-                    value={newVariantForm.pack_quantity !== undefined && newVariantForm.pack_quantity !== '' ? String(newVariantForm.pack_quantity) : (newVariantForm.packSize || '')}
-                    onChangeText={(t) => setNewVariantForm((prev) => ({ ...prev, pack_quantity: t, packSize: t }))}
+                    value={newVariantForm.content_quantity !== undefined && newVariantForm.content_quantity !== ''
+                      ? String(newVariantForm.content_quantity)
+                      : (newVariantForm.pack_quantity !== undefined && newVariantForm.pack_quantity !== '' ? String(newVariantForm.pack_quantity) : (newVariantForm.packSize || ''))}
+                    onChangeText={(t) => setNewVariantForm((prev) => ({ ...prev, content_quantity: t, pack_quantity: t, packSize: t }))}
                   />
                 </View>
-                <View style={{ width: 95 }}>
-                  <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Inherited Unit</Text>
-                  <View style={[styles.input, { height: 38, backgroundColor: colors.card, borderColor: colors.border, justifyContent: 'center', alignItems: 'center' }]}>
-                    <Text style={{ fontSize: 12, fontWeight: '800', color: colors.primary }}>{editingProduct?.unit || 'Piece'}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.label, { fontSize: 12, fontWeight: '700', color: colors.text, marginBottom: 4 }]}>
+                    Inherited Unit
+                  </Text>
+                  <View
+                    style={[
+                      styles.input,
+                      {
+                        minHeight: 46,
+                        backgroundColor: colors.card,
+                        borderColor: colors.border,
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                        paddingHorizontal: 12,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 14, fontWeight: '800', color: colors.primary }}>
+                      {editingProduct?.unit || 'Piece'}
+                    </Text>
                   </View>
                 </View>
               </View>
 
-              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 6 }}>
+              {/* Net Unit chips for new variant */}
+              <View style={{ marginBottom: 10 }}>
+                <Text style={[styles.label, { fontSize: 11, color: colors.textSecondary, marginBottom: 4 }]}>Net Unit:</Text>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {NET_SIZE_PILLS.map((pill) => {
+                    const isSelected = isPillSelected(newVariantForm.content_unit, pill);
+                    return (
+                      <TouchableOpacity
+                        key={pill}
+                        style={[
+                          styles.modalCatPill,
+                          { paddingHorizontal: 9, paddingVertical: 5, height: 32, justifyContent: 'center', backgroundColor: colors.card, borderColor: colors.border },
+                          isSelected && { backgroundColor: colors.primary, borderColor: colors.primary },
+                        ]}
+                        onPress={() => setNewVariantForm((prev) => ({ ...prev, content_unit: isSelected ? '' : pill }))}
+                        activeOpacity={0.7}
+                      >
+                        <Text
+                          style={[
+                            styles.modalCatText,
+                            { fontSize: 11, color: colors.textSecondary },
+                            isSelected && { color: colors.onPrimary, fontWeight: '700' },
+                          ]}
+                        >
+                          {pill}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Row 3 (2 Columns, flex: 1 each, gap: 12): Cost Price on left + Sale Price on right */}
+              <View style={{ flexDirection: 'row', gap: 12, marginBottom: 10 }}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Cost Price</Text>
+                  <Text style={[styles.label, { fontSize: 12, fontWeight: '700', color: colors.text, marginBottom: 4 }]}>
+                    Cost Price (Rs.)
+                  </Text>
                   <TextInput
-                    style={[styles.input, { height: 38, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13 }]}
+                    style={[
+                      styles.input,
+                      {
+                        minHeight: 46,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        fontSize: 14,
+                        textAlignVertical: 'center',
+                        backgroundColor: colors.input,
+                        borderColor: colors.border,
+                        color: isDark ? '#F8FAFC' : colors.text,
+                      },
+                    ]}
                     placeholder="0.00"
-                    placeholderTextColor={colors.textSecondary}
+                    placeholderTextColor={isDark ? '#94A3B8' : '#64748B'}
                     keyboardType="numeric"
                     value={newVariantForm.cost_price}
                     onChangeText={(t) => setNewVariantForm((prev) => ({ ...prev, cost_price: t }))}
                   />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Sale Price *</Text>
+                  <Text style={[styles.label, { fontSize: 12, fontWeight: '700', color: colors.text, marginBottom: 4 }]}>
+                    Sale Price (Rs.) *
+                  </Text>
                   <TextInput
-                    style={[styles.input, { height: 38, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13 }]}
+                    style={[
+                      styles.input,
+                      {
+                        minHeight: 46,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        fontSize: 14,
+                        textAlignVertical: 'center',
+                        backgroundColor: colors.input,
+                        borderColor: colors.border,
+                        color: isDark ? '#F8FAFC' : colors.text,
+                      },
+                    ]}
                     placeholder="0.00"
-                    placeholderTextColor={colors.textSecondary}
+                    placeholderTextColor={isDark ? '#94A3B8' : '#64748B'}
                     keyboardType="numeric"
                     value={newVariantForm.sale_price}
                     onChangeText={(t) => setNewVariantForm((prev) => ({ ...prev, sale_price: t }))}
                   />
                 </View>
+              </View>
+
+              {/* Row 4 (2 Columns): Opening Stock on left + Low-Stock Alert Threshold on right */}
+              <View style={{ flexDirection: 'row', gap: 12, marginBottom: 12 }}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.label, { fontSize: 11, color: colors.text, marginBottom: 2 }]}>Stock</Text>
+                  <Text style={[styles.label, { fontSize: 12, fontWeight: '700', color: colors.text, marginBottom: 4 }]}>
+                    Opening Stock
+                  </Text>
                   <TextInput
-                    style={[styles.input, { height: 38, backgroundColor: colors.input, borderColor: colors.border, color: colors.text, fontSize: 13 }]}
+                    style={[
+                      styles.input,
+                      {
+                        minHeight: 46,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        fontSize: 14,
+                        textAlignVertical: 'center',
+                        backgroundColor: colors.input,
+                        borderColor: colors.border,
+                        color: isDark ? '#F8FAFC' : colors.text,
+                      },
+                    ]}
                     placeholder="0"
-                    placeholderTextColor={colors.textSecondary}
+                    placeholderTextColor={isDark ? '#94A3B8' : '#64748B'}
                     keyboardType="numeric"
                     value={newVariantForm.stock}
                     onChangeText={(t) => setNewVariantForm((prev) => ({ ...prev, stock: t }))}
                   />
                 </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.label, { fontSize: 12, fontWeight: '700', color: colors.text, marginBottom: 4 }]}>
+                    Low-Stock Alert
+                  </Text>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      {
+                        minHeight: 46,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        fontSize: 14,
+                        textAlignVertical: 'center',
+                        backgroundColor: colors.input,
+                        borderColor: colors.border,
+                        color: isDark ? '#F8FAFC' : colors.text,
+                      },
+                    ]}
+                    placeholder="5"
+                    placeholderTextColor={isDark ? '#94A3B8' : '#64748B'}
+                    keyboardType="numeric"
+                    value={newVariantForm.min_stock !== undefined ? String(newVariantForm.min_stock) : '5'}
+                    onChangeText={(t) => setNewVariantForm((prev) => ({ ...prev, min_stock: t }))}
+                  />
+                </View>
               </View>
 
+              {/* Button: + Save Variant to Product */}
               <TouchableOpacity
-                style={[styles.submitBtn, { backgroundColor: colors.primary, marginTop: 4, height: 40 }]}
+                style={{
+                  minHeight: 48,
+                  paddingVertical: 12,
+                  paddingHorizontal: 16,
+                  borderRadius: 12,
+                  backgroundColor: colors.primary,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  marginTop: 4,
+                }}
                 onPress={handleAddNewVariantToProduct}
                 disabled={isAddingVariant}
               >
                 {isAddingVariant ? (
                   <ActivityIndicator color={colors.onPrimary} />
                 ) : (
-                  <Text style={[styles.submitBtnText, { color: colors.onPrimary, fontSize: 13 }]}>+ Save Variant to Product</Text>
+                  <Text style={{ fontSize: 15, fontWeight: '700', color: '#FFFFFF', includeFontPadding: false }}>
+                    + Save Variant to Product
+                  </Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -2173,9 +2864,13 @@ export default function InventoryScreen() {
       <ReceiveStockModal
         visible={isReceivingModalOpen}
         product={receivingProduct}
+        familyVariants={receivingFamilyVariants}
+        initialVariantId={receivingInitialVariantId}
         onClose={() => {
           setIsReceivingModalOpen(false);
           setReceivingProduct(null);
+          setReceivingFamilyVariants(null);
+          setReceivingInitialVariantId(null);
         }}
         onSuccess={() => fetchProducts()}
       />
@@ -2381,6 +3076,400 @@ const styles = StyleSheet.create({
   },
   addBtnText: { fontSize: 14, fontWeight: '700' },
   listContent: { paddingBottom: 40 },
+  // Anti-Squish 2-Row Vertical Card Layout
+  antiSquishCard: {
+    flexDirection: 'column',
+    padding: 14,
+    gap: 12,
+    marginHorizontal: 16,
+    marginBottom: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  cardRowTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  cardLeftInfoBlock: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+    minWidth: 0,
+  },
+  productIconBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  productInfoTextBlock: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'center',
+  },
+  productTitleText: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  productMetaText: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  statusPillBadge: {
+    alignSelf: 'flex-start',
+    flexShrink: 0,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  statusPillBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+  },
+  cardDivider: {
+    height: 1,
+    opacity: 0.5,
+  },
+  cardRowBottom: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  actionButtonsRow: {
+    flex: 1,
+    flexShrink: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  actionPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+    minHeight: 30,
+  },
+  actionPillBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  stepperContainer: {
+    flexShrink: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 10,
+    overflow: 'hidden',
+    height: 34,
+  },
+  stepperTouchBtn: {
+    width: 32,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperTouchBtnText: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  stepperQtyText: {
+    minWidth: 28,
+    textAlign: 'center',
+    fontSize: 13,
+    fontWeight: '800',
+    paddingHorizontal: 2,
+  },
+  variantHeaderActionsRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  variantCountPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  variantCountPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  iconActionBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  variantSubRowsContainer: {
+    borderTopWidth: 1,
+    marginHorizontal: -14,
+    marginBottom: -14,
+    paddingHorizontal: 14,
+    paddingBottom: 14,
+    paddingTop: 4,
+  },
+  variantSubRowCard: {
+    paddingVertical: 10,
+    gap: 8,
+  },
+  variantSubRowLeft: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'center',
+  },
+  variantTitleText: {
+    fontSize: 13,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  miniUnitTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 4,
+    borderWidth: 1,
+  },
+  miniUnitTagText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  variantMetaText: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  // Legacy / Shared styles
+  productCard: {
+    marginHorizontal: 16,
+    marginBottom: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: 'hidden',
+    padding: 12,
+  },
+  cardTopRowLegacy: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  cardIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  cardMainInfo: {
+    flex: 1,
+  },
+  cardTitleAndBadge: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  productCardTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    flex: 1,
+    lineHeight: 20,
+  },
+  cardTagsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 4,
+  },
+  brandPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  brandPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  skuPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  skuPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  stockBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    alignSelf: 'flex-start',
+  },
+  stockBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  cardMiddleSection: {
+    marginTop: 8,
+  },
+  categoryBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 6,
+  },
+  categoryChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    borderRadius: 6,
+  },
+  categoryChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  unitChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  unitChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  cardDescription: {
+    fontSize: 11,
+    fontStyle: 'italic',
+    marginBottom: 4,
+  },
+  pricingStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    marginTop: 4,
+  },
+  priceColumn: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  priceColLabel: {
+    fontSize: 10,
+    fontWeight: '500',
+    marginBottom: 1,
+  },
+  priceColValue: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  priceColDivider: {
+    width: 1,
+    height: 22,
+    marginHorizontal: 4,
+  },
+  cardActionToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    marginTop: 10,
+    paddingTop: 10,
+  },
+  actionBtnsLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  actionButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    minHeight: 32,
+  },
+  actionButtonLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  expandToggleBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  expandToggleText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  variantSubCard: {
+    paddingVertical: 8,
+  },
+  variantTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  variantNameText: {
+    fontSize: 13,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  variantActionsBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+  },
+  stepperTouch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 10,
+    overflow: 'hidden',
+    height: 34,
+  },
+  stepTouchBtn: {
+    width: 32,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepTouchBtnText: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  stepTouchQty: {
+    minWidth: 28,
+    textAlign: 'center',
+    fontSize: 13,
+    fontWeight: '800',
+    paddingHorizontal: 2,
+  },
   itemCard: {
     marginHorizontal: 16,
     marginBottom: 8,

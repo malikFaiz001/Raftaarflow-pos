@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { Text, TouchableOpacity } from 'react-native';
+import { Text } from 'react-native';
 import SessionExpiredSheet from '../src/components/states/SessionExpiredSheet';
 import CategoriesScreen from '../src/screens/CategoriesScreen';
 import InventoryScreen from '../src/screens/InventoryScreen';
@@ -8,7 +8,7 @@ import SalesHistoryScreen from '../src/screens/SalesHistoryScreen';
 import AnalysisScreen from '../src/screens/AnalysisScreen';
 
 jest.mock('@react-navigation/native', () => ({
-  useFocusEffect: jest.fn((cb) => {
+  useFocusEffect: jest.fn((_cb) => {
     // don't execute or execute safely
   }),
   useNavigation: () => ({

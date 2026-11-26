@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { Text, View, TextInput, TouchableOpacity } from 'react-native';
+import { Text, View } from 'react-native';
 
 describe('Checkpoint 5: Brand Field & Variant SKU Search UI', () => {
   const sampleProducts = [

@@ -1,16 +1,18 @@
 // src/components/AppHeader.jsx
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../theme/ThemeContext';
 import RaftarFlowLogo from './RaftarFlowLogo';
+
+const PROFILE_AVATAR = require('../../assets/profile-avatar-3d.png');
 
 /**
  * Persistent Top App Header matching the Figma mockups:
  * - Left: Official Raftar Flow Logo Mark + Brand Title + REGISTER 01
  * - Right: Sun/Moon Theme Toggle Button + Profile Avatar Button
  */
-export default function AppHeader({ subtitle = 'REGISTER 01' }) {
+export default function AppHeader({ subtitle = '' } = {}) {
   const navigation = useNavigation();
   const { colors, resolvedMode, setPreference } = useTheme();
 
@@ -39,11 +41,12 @@ export default function AppHeader({ subtitle = 'REGISTER 01' }) {
         },
       ]}
     >
-      {/* Left: Raftar Flow Logo & Title */}
+      {/* Left: Raftar Flow Logo & Title (Seamless - no sticker box, pure white #FFFFFF) */}
       <View style={styles.headerLeft}>
         <RaftarFlowLogo
-          size={38}
-          showBackground={true}
+          size={36}
+          showBackground={false}
+          backgroundColor="#FFFFFF"
           isDark={isDark}
         />
         <View style={styles.titleContainer}>
@@ -51,7 +54,6 @@ export default function AppHeader({ subtitle = 'REGISTER 01' }) {
             <Text style={[styles.headerTitle, { color: colors.text }]}>Raftar Flow</Text>
             <View style={styles.onlineDot} />
           </View>
-          <Text style={[styles.headerSubtitle, { color: colors.textMuted }]}>{subtitle}</Text>
         </View>
       </View>
 
@@ -69,12 +71,24 @@ export default function AppHeader({ subtitle = 'REGISTER 01' }) {
 
         {/* Profile Avatar Button */}
         <TouchableOpacity
-          style={[styles.actionBtn, styles.profileBtn, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}
+          style={styles.profileBtnWrapper}
           onPress={handleOpenProfile}
           activeOpacity={0.7}
           accessibilityLabel="Open Cashier Profile"
         >
-          <Text style={styles.profileIcon}>👤</Text>
+          <View
+            style={[
+              styles.profileAvatarContainer,
+              { borderColor: isDark ? '#1E293B' : '#E2E8F0' },
+            ]}
+          >
+            <Image
+              source={PROFILE_AVATAR}
+              style={styles.headerProfileAvatar}
+              resizeMode="cover"
+              accessibilityLabel="Profile Avatar"
+            />
+          </View>
           <View style={styles.profileActiveIndicator} />
         </TouchableOpacity>
       </View>
@@ -137,22 +151,38 @@ const styles = StyleSheet.create({
   actionIcon: {
     fontSize: 16,
   },
-  profileBtn: {
+  profileBtnWrapper: {
+    width: 38,
+    height: 38,
     position: 'relative',
-    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  profileIcon: {
-    fontSize: 16,
+  profileAvatarContainer: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    overflow: 'hidden',
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  headerProfileAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
   },
   profileActiveIndicator: {
     position: 'absolute',
-    bottom: 3,
-    right: 3,
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
+    bottom: 0,
+    right: 0,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
     backgroundColor: '#10A37F',
     borderWidth: 1.5,
     borderColor: '#FFFFFF',
+    zIndex: 1,
   },
 });

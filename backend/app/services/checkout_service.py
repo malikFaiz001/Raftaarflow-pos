@@ -400,4 +400,7 @@ class CheckoutService:
         sale = await self.sale_repo.get_by_id(shop_id=shop_id, sale_id=sale_id)
         if sale is None:
             raise ResourceNotFoundException(f"Sale with ID {sale_id} not found")
-        return SaleDetailResponse.model_validate(sale)
+        resp = SaleDetailResponse.model_validate(sale)
+        if hasattr(sale, "shop") and sale.shop:
+            resp.shop_name = sale.shop.name
+        return resp

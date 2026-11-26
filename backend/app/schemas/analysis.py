@@ -10,6 +10,7 @@ class CategoryShare(BaseModel):
     amount: Decimal = Field(..., max_digits=12, decimal_places=2)
     percentage: float
     color: str
+    subcategories: Optional[List[str]] = Field(default=None, description="Child subcategories under this parent category")
 
     model_config = ConfigDict(from_attributes=True)
 

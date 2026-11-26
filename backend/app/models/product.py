@@ -87,6 +87,11 @@ class Product(Base):
         nullable=True,
         default=None,
     )
+    content_unit: Mapped[Optional[str]] = mapped_column(
+        String(50),
+        nullable=True,
+        default=None,
+    )
     brand: Mapped[Optional[str]] = mapped_column(
         String(100),
         nullable=True,
@@ -171,6 +176,15 @@ class Product(Base):
                 return f"{cat.parent.name} > {cat.name}"
             return cat.name
         return None
+
+    @property
+    def content_quantity(self) -> Optional[Decimal]:
+        return self.pack_quantity
+
+    @content_quantity.setter
+    def content_quantity(self, value: Optional[Decimal]) -> None:
+        self.pack_quantity = value
+
 
     __table_args__ = (
         CheckConstraint("TRIM(name) != ''", name="ck_products_name_not_empty"),

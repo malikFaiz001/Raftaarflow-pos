@@ -8,8 +8,6 @@ import RegistrationScreen from '../src/screens/RegistrationScreen';
 import { ThemeProvider } from '../src/theme/ThemeContext';
 import * as AuthContextModule from '../src/context/AuthContext';
 
-import { storage } from '../src/services/storage';
-
 // Mock react-navigation hooks
 const mockNavigate = jest.fn();
 jest.mock('@react-navigation/native', () => ({

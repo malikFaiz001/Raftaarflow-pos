@@ -22,7 +22,7 @@ class SaleRepository:
     async def get_by_id(self, shop_id: int, sale_id: int) -> Optional[Sale]:
         stmt = (
             select(Sale)
-            .options(selectinload(Sale.items))
+            .options(selectinload(Sale.items), selectinload(Sale.shop))
             .where(Sale.id == sale_id, Sale.shop_id == shop_id)
         )
         res = await self.session.execute(stmt)

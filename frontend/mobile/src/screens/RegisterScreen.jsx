@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  Image,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -36,6 +37,7 @@ import { offlineDb } from '../services/offlineDb';
 import { printOrShareReceipt } from '../services/receiptService';
 import CartStore from '../store/cartStore';
 import { groupProductFamilies } from '../utils/productGrouping';
+import { formatSellingUnitWithContent } from '../utils/productMeasurement';
 import {
   EmptyState,
   NoResultsState,
@@ -76,6 +78,7 @@ export default function RegisterScreen({ navigation }) {
     shop_address: '85 Main Boulevard, Lahore',
     phone_number: '+92 300 123 4567',
     tax_info: 'NTN 2048849-1',
+    logo_url: '',
   });
 
   // Modals & Cash Drawer
@@ -180,6 +183,7 @@ export default function RegisterScreen({ navigation }) {
           shop_address: data.shop_address || '85 Main Boulevard, Lahore',
           phone_number: data.phone_number || '+92 300 123 4567',
           tax_info: data.tax_info || 'NTN 2048849-1',
+          logo_url: data.logo_url || '',
         });
       }
     } catch (e) {
@@ -876,6 +880,12 @@ export default function RegisterScreen({ navigation }) {
             contentContainerStyle={styles.list}
             columnWrapperStyle={styles.row}
             showsVerticalScrollIndicator={false}
+            initialNumToRender={10}
+            maxToRenderPerBatch={10}
+            windowSize={7}
+            removeClippedSubviews={Platform.OS === 'android'}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             ListEmptyComponent={
               query || category !== 'All' ? (
                 <NoResultsState
@@ -983,10 +993,10 @@ export default function RegisterScreen({ navigation }) {
         }}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={[styles.modalBg, { backgroundColor: colors.overlay }]}
         >
-          <View style={[styles.previewSheet, { backgroundColor: colors.card }]}>
+          <View style={[styles.previewSheet, { backgroundColor: colors.card, maxHeight: '92%' }]}>
             {/* Modal Top Bar */}
             <View style={styles.previewTopBar}>
               <Text style={[styles.previewEyebrow, { color: colors.textMuted }]}>PRINT PREVIEW</Text>
@@ -995,13 +1005,24 @@ export default function RegisterScreen({ navigation }) {
               </View>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 520 }}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: 48 }}
+              style={{ flexShrink: 1 }}
+            >
               {/* Thermal Receipt Paper Card */}
               <View style={styles.thermalReceiptPaper}>
-                {/* Receipt Header Icon */}
-                <View style={styles.thermalLogoBox}>
-                  <RaftarFlowLogo size={32} showBackground={true} />
-                </View>
+                {/* Receipt Header Logo - Only render if shop owner uploaded one */}
+                {shopSettings.logo_url ? (
+                  <View style={styles.thermalLogoBox}>
+                    <Image
+                      source={{ uri: `${(api.defaults.baseURL || '').replace(/\/api\/v1\/?$/, '')}${shopSettings.logo_url}` }}
+                      style={{ width: 44, height: 44, borderRadius: 8 }}
+                      resizeMode="contain"
+                    />
+                  </View>
+                ) : null}
 
                 {/* Shop Metadata */}
                 <Text style={styles.thermalShopTitle}>{shopSettings.shop_name.toUpperCase()}</Text>
@@ -1027,7 +1048,7 @@ export default function RegisterScreen({ navigation }) {
                   <View key={item.id} style={{ marginBottom: 4 }}>
                     <View style={styles.receiptFlexRow}>
                       <Text style={styles.receiptMonoText} numberOfLines={1}>
-                        {qty}× {item.name} {item.unit ? `(${item.unit})` : ''}
+                        {qty}× {item.name} {item.unit ? `(${formatSellingUnitWithContent(item.unit, item.content_quantity ?? item.pack_quantity, item.content_unit)})` : ''}
                       </Text>
                       <Text style={styles.receiptMonoText}>{formatMoney(qty * finalPrice)}</Text>
                     </View>
@@ -1083,9 +1104,9 @@ export default function RegisterScreen({ navigation }) {
                   <Text style={styles.greenCheckChar}>✓</Text>
                 </View>
                 <Text style={[styles.readyEyebrow, { color: colors.primary }]}>READY TO COMPLETE</Text>
-                <Text style={[styles.readyTitle, { color: colors.text }]}>Confirm & print bill</Text>
+                <Text style={[styles.readyTitle, { color: colors.text }]}>Confirm Your Sale</Text>
                 <Text style={[styles.readyDesc, { color: colors.textMuted }]}>
-                  Verify the receipt details, then send it directly to your connected thermal printer.
+                  Verify the sale details, then complete the transaction or print a bill.
                 </Text>
               </View>
 
@@ -1155,25 +1176,31 @@ export default function RegisterScreen({ navigation }) {
                       </View>
                     )}
 
-                    {/* Side-by-side Checkout Actions: Save Sale & Print Bill */}
+                    {/* Stacked Checkout Actions: Done Sale & Print Bill */}
                     <View style={styles.checkoutActionsRow}>
-                      {/* Secondary Outlined Navy Button: Save Sale */}
+                      {/* Secondary / Neutral Button: Done Sale */}
                       <TouchableOpacity
                         style={[
                           styles.saveSaleBtn,
+                          {
+                            borderColor: isDark ? '#475569' : '#0F2942',
+                            backgroundColor: isDark ? '#1E293B' : '#F8FAFC',
+                          },
                           (isSubmitting || isUnderpaid) && { opacity: 0.6 },
                         ]}
                         onPress={handleSaveSale}
                         disabled={isSubmitting || isUnderpaid}
                         activeOpacity={0.8}
-                        testID="checkout-save-sale-btn"
-                        accessibilityLabel="Save Sale"
+                        testID="checkout-done-sale-btn"
+                        accessibilityLabel="Done Sale"
                         accessibilityRole="button"
                       >
                         {isSubmitting && checkoutAction === 'save' ? (
-                          <ActivityIndicator color="#0F2942" size="small" />
+                          <ActivityIndicator color={isDark ? '#FFFFFF' : '#0F2942'} size="small" />
                         ) : (
-                          <Text style={styles.saveSaleBtnText}>Save Sale</Text>
+                          <Text style={[styles.saveSaleBtnText, { color: isDark ? '#FFFFFF' : '#0F2942' }]}>
+                            Done Sale
+                          </Text>
                         )}
                       </TouchableOpacity>
 
@@ -1287,19 +1314,45 @@ export default function RegisterScreen({ navigation }) {
       <VariantSelectionModal
         visible={!!variantModalProduct}
         product={variantModalProduct}
+        cart={cart}
         onClose={() => setVariantModalProduct(null)}
         onSelectVariant={(variant, parentProduct, qty = 1) => {
           const inheritedUnit = variant.unit || parentProduct.unit || 'Piece';
-          const packLabel = variant.pack_quantity
-            ? `${variant.pack_quantity} ${inheritedUnit}`
-            : (variant.variant_name || inheritedUnit);
+          const contentQty = variant.content_quantity !== undefined && variant.content_quantity !== null
+            ? variant.content_quantity
+            : variant.pack_quantity;
+          const contentUnit = variant.content_unit;
+          const formattedSelling = formatSellingUnitWithContent(inheritedUnit, contentQty, contentUnit);
+          const packLabel = variant.variant_name || (contentUnit ? formattedSelling : (contentQty ? `${contentQty} ${inheritedUnit}` : inheritedUnit));
           const variantItem = {
             ...variant,
             name: `${parentProduct.name} — ${packLabel}`,
+            unit: inheritedUnit,
+            content_quantity: contentQty,
+            content_unit: contentUnit,
             category_id: parentProduct.category_id,
             category: parentProduct.category,
           };
           updateQty(variantItem, qty);
+        }}
+        onUpdateVariantQty={(variant, parentProduct, delta) => {
+          const inheritedUnit = variant.unit || parentProduct.unit || 'Piece';
+          const contentQty = variant.content_quantity !== undefined && variant.content_quantity !== null
+            ? variant.content_quantity
+            : variant.pack_quantity;
+          const contentUnit = variant.content_unit;
+          const formattedSelling = formatSellingUnitWithContent(inheritedUnit, contentQty, contentUnit);
+          const packLabel = variant.variant_name || (contentUnit ? formattedSelling : (contentQty ? `${contentQty} ${inheritedUnit}` : inheritedUnit));
+          const variantItem = {
+            ...variant,
+            name: `${parentProduct.name} — ${packLabel}`,
+            unit: inheritedUnit,
+            content_quantity: contentQty,
+            content_unit: contentUnit,
+            category_id: parentProduct.category_id,
+            category: parentProduct.category,
+          };
+          updateQty(variantItem, delta);
         }}
       />
 
@@ -1659,32 +1712,28 @@ const styles = StyleSheet.create({
   profitLabel: { fontSize: 12, fontWeight: '600' },
   profitValue: { fontSize: 13, fontWeight: '800' },
   checkoutActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
+    flexDirection: 'column',
+    gap: 10,
     marginTop: 14,
     marginBottom: 12,
     width: '100%',
   },
   saveSaleBtn: {
-    flex: 1,
+    width: '100%',
+    height: 52,
     borderWidth: 1.5,
-    borderColor: '#0F2942',
-    backgroundColor: 'transparent',
     borderRadius: 14,
-    paddingVertical: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
   saveSaleBtnText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#0F2942',
+    fontSize: 16,
+    fontWeight: '800',
   },
   printBillBtn: {
-    flex: 1,
+    width: '100%',
+    height: 52,
     borderRadius: 14,
-    paddingVertical: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },

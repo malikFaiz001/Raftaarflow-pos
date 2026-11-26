@@ -144,6 +144,7 @@ class SaleResponse(BaseModel):
 class SaleDetailResponse(SaleResponse):
     """Detailed sale transaction with itemized lines."""
 
+    shop_name: Optional[str] = None
     total_cost: Optional[Decimal] = None
     gross_profit: Optional[Decimal] = None
     has_unknown_costs: bool
