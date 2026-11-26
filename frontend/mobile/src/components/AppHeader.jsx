@@ -41,14 +41,28 @@ export default function AppHeader({ subtitle = '' } = {}) {
         },
       ]}
     >
-      {/* Left: Raftar Flow Logo & Title (Seamless - no sticker box, pure white #FFFFFF) */}
+      {/* Left: Raftar Flow Logo & Title (Seamless - pure white #FFFFFF, zero grayish tint) */}
       <View style={styles.headerLeft}>
-        <RaftarFlowLogo
-          size={36}
-          showBackground={false}
-          backgroundColor="#FFFFFF"
-          isDark={isDark}
-        />
+        <View
+          style={[
+            styles.logoWrapper,
+            {
+              backgroundColor: '#FFFFFF',
+              borderRadius: isDark ? 10 : 0,
+              padding: isDark ? 2 : 0,
+              borderWidth: 0,
+              elevation: 0,
+              shadowOpacity: 0,
+            },
+          ]}
+        >
+          <RaftarFlowLogo
+            size={isDark ? 32 : 36}
+            showBackground={false}
+            backgroundColor="#FFFFFF"
+            isDark={isDark}
+          />
+        </View>
         <View style={styles.titleContainer}>
           <View style={styles.brandRow}>
             <Text style={[styles.headerTitle, { color: colors.text }]}>Raftar Flow</Text>
@@ -109,6 +123,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+  },
+  logoWrapper: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   titleContainer: {
     justifyContent: 'center',
