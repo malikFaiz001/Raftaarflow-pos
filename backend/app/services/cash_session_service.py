@@ -5,8 +5,10 @@ from decimal import Decimal
 from typing import List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import ConflictException, ResourceNotFoundException, ValidationException
+from app.core.config import settings
+from app.core.exceptions import ConflictException, ForbiddenException, ResourceNotFoundException, ValidationException
 from app.models.cash_session import CashMovement, CashSession
+from app.models.cashier import Cashier
 from app.repositories.cash_session_repo import CashSessionRepository
 from app.schemas.cash_session import (
     CashMovementRequest,
@@ -70,11 +72,16 @@ class CashSessionService:
         self,
         shop_id: int,
         session_id: int,
+        caller: Cashier,
         data: CashSessionCloseRequest,
     ) -> CashSessionResponse:
         session_obj = await self.repo.get_by_id(shop_id=shop_id, session_id=session_id)
         if not session_obj:
             raise ResourceNotFoundException(f"Cash session {session_id} not found in this shop")
+
+        # Authorization: only the cashier who opened the session or a store manager/owner can close it
+        if caller.role not in ("owner", "manager") and session_obj.cashier_id != caller.id:
+            raise ForbiddenException("Only the session owner or a store manager/owner can close this cash session")
 
         if session_obj.status == "closed":
             raise ConflictException(f"Cash session {session_obj.session_number} is already closed")
@@ -96,7 +103,7 @@ class CashSessionService:
         self,
         shop_id: int,
         session_id: int,
-        cashier_id: int,
+        caller: Cashier,
         data: CashMovementRequest,
     ) -> CashMovementResponse:
         session_obj = await self.repo.get_by_id(shop_id=shop_id, session_id=session_id)
@@ -105,6 +112,16 @@ class CashSessionService:
 
         if session_obj.status != "open":
             raise ConflictException(f"Cannot record cash movement against a closed session ({session_obj.session_number})")
+
+        # Payout authorization threshold: payouts exceeding threshold require manager or owner
+        if data.movement_type == "PAY_OUT":
+            threshold = Decimal(str(settings.payout_manager_approval_threshold))
+            if data.amount > threshold and caller.role not in ("owner", "manager"):
+                raise ForbiddenException(
+                    f"Cash payout of {data.amount} exceeds the cashier limit of {threshold}. Manager approval required."
+                )
+
+        cashier_id = caller.id
 
         # Idempotency check: if key already exists, return previous movement or raise conflict on mismatch
         if data.idempotency_key:

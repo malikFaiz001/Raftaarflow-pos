@@ -1,5 +1,6 @@
 """Application configuration management via Pydantic Settings."""
 
+from decimal import Decimal
 import json
 from pathlib import Path
 import re
@@ -75,6 +76,7 @@ class Settings(BaseSettings):
     registration_max_per_ip: int = 5
     registration_window_seconds: int = 600
     trusted_proxies: Union[List[str], str] = ["127.0.0.1", "::1"]
+    payout_manager_approval_threshold: Decimal = Decimal("500.00")
 
     @field_validator("trusted_proxies", mode="before")
     @classmethod

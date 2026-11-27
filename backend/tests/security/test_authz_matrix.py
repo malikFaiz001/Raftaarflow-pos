@@ -713,3 +713,64 @@ async def test_postgres_row_level_security_enforcement(auth_matrix_setup):
     await app_engine.dispose()
 
 
+@pytest.mark.asyncio
+async def test_cash_session_close_and_payout_authorization(client, auth_matrix_setup):
+    """Cashiers cannot close others' cash sessions, and payouts over threshold require manager approval."""
+    token_cashier = auth_matrix_setup["cashier"]  # Cashier 113
+    token_manager = auth_matrix_setup["manager"]  # Manager 112
+    token_owner = auth_matrix_setup["owner"]      # Owner 111
+
+    # 1. Create a cash session owned by Owner (111)
+    res_open = await client.post(
+        "/api/v1/cash-sessions/open",
+        json={"opening_float": "100.00", "notes": "Owner session"},
+        headers=auth_header(token_owner),
+    )
+    assert res_open.status_code == 201
+    sess_id = res_open.json()["id"]
+
+    # Cashier attempts PAY_OUT of 1000.00 (> 500 threshold) -> 403 Forbidden
+    res_high_payout = await client.post(
+        f"/api/v1/cash-sessions/{sess_id}/movements",
+        json={"movement_type": "PAY_OUT", "amount": "1000.00", "reason": "Big supplier payout"},
+        headers=auth_header(token_cashier),
+    )
+    assert res_high_payout.status_code == 403
+    assert "Manager approval required" in res_high_payout.json().get("detail", "")
+
+    # Cashier attempts PAY_OUT of 200.00 (<= 500 threshold) -> 201 Created
+    res_low_payout = await client.post(
+        f"/api/v1/cash-sessions/{sess_id}/movements",
+        json={"movement_type": "PAY_OUT", "amount": "200.00", "reason": "Authorized petty cash"},
+        headers=auth_header(token_cashier),
+    )
+    assert res_low_payout.status_code == 201
+
+    # Manager executes PAY_OUT of 1000.00 -> 201 Created
+    res_mgr_payout = await client.post(
+        f"/api/v1/cash-sessions/{sess_id}/movements",
+        json={"movement_type": "PAY_OUT", "amount": "1000.00", "reason": "Approved big payout"},
+        headers=auth_header(token_manager),
+    )
+    assert res_mgr_payout.status_code == 201
+
+    # Cashier (113) attempts to CLOSE owner's (111) cash session -> 403 Forbidden
+    res_close_unauth = await client.post(
+        f"/api/v1/cash-sessions/{sess_id}/close",
+        json={"closing_counted_cash": "100.00", "notes": "Unauthorized close attempt"},
+        headers=auth_header(token_cashier),
+    )
+    assert res_close_unauth.status_code == 403
+    assert "Only the session owner or a store manager/owner can close" in res_close_unauth.json().get("detail", "")
+
+    # Manager closes the session -> 200 OK
+    res_close_auth = await client.post(
+        f"/api/v1/cash-sessions/{sess_id}/close",
+        json={"closing_counted_cash": "100.00", "notes": "Manager close"},
+        headers=auth_header(token_manager),
+    )
+    assert res_close_auth.status_code == 200
+    assert res_close_auth.json()["status"] == "closed"
+
+
+

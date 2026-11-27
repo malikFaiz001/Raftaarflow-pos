@@ -55,7 +55,7 @@ async def open_session(
     "/{session_id}/close",
     response_model=CashSessionResponse,
     summary="Close Cash Session",
-    description="Close an active cash drawer session, count physical cash, and record variance.",
+    description="Close an active cash drawer session, count physical cash, and record variance. Restricted to session owner or store manager/owner.",
 )
 async def close_session(
     session_id: int,
@@ -67,6 +67,7 @@ async def close_session(
     return await service.close_session(
         shop_id=current_cashier.shop_id,
         session_id=session_id,
+        caller=current_cashier,
         data=close_in,
     )
 
@@ -76,7 +77,7 @@ async def close_session(
     response_model=CashMovementResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Record Cash Movement",
-    description="Record manual cash intake (PAY_IN) or payout (PAY_OUT) against an active session.",
+    description="Record manual cash intake (PAY_IN) or payout (PAY_OUT) against an active session. Payouts exceeding threshold require manager approval.",
 )
 async def record_movement(
     session_id: int,
@@ -88,7 +89,7 @@ async def record_movement(
     return await service.record_movement(
         shop_id=current_cashier.shop_id,
         session_id=session_id,
-        cashier_id=current_cashier.id,
+        caller=current_cashier,
         data=movement_in,
     )
 
