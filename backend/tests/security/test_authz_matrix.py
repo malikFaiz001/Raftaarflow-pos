@@ -301,8 +301,38 @@ async def test_authz_cash_session_current(client, auth_matrix_setup, role_key, e
 
 
 # ==============================================================================
-# 5. CROSS-TENANT IDOR VERIFICATION
+# 6. RBAC GATE 0 VERIFICATION
 # ==============================================================================
+
+@pytest.mark.asyncio
+async def test_authz_product_deletion_restricted_to_manager(client, auth_matrix_setup):
+    """Cashier Charlie must receive 403 Forbidden on DELETE /api/v1/products/{id}."""
+    # Insert an unused product in Shop 1
+    admin_engine = create_async_engine(settings.database_admin_url, isolation_level="AUTOCOMMIT")
+    async with admin_engine.connect() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO products (id, shop_id, name, sku, cost_price, sale_price, stock, min_stock, unit, is_active) "
+                "OVERRIDING SYSTEM VALUE VALUES (11099, 11, 'To Delete', 'SKU-DEL-1', 5.0, 10.0, 1.0, 0.0, 'Piece', TRUE) "
+                "ON CONFLICT (id) DO NOTHING;"
+            )
+        )
+    await admin_engine.dispose()
+
+    # Cashier attempts deletion -> must be 403
+    res_cashier = await client.delete(
+        "/api/v1/products/11099",
+        headers=auth_header(auth_matrix_setup["cashier"]),
+    )
+    assert res_cashier.status_code == 403, f"Expected 403 for cashier deleting product, got {res_cashier.status_code}"
+
+    # Manager attempts deletion -> must be 204
+    res_manager = await client.delete(
+        "/api/v1/products/11099",
+        headers=auth_header(auth_matrix_setup["manager"]),
+    )
+    assert res_manager.status_code == 204, f"Expected 204 for manager deleting product, got {res_manager.status_code}"
+
 
 @pytest.mark.asyncio
 async def test_authz_cross_tenant_product_isolation(client, auth_matrix_setup):

@@ -273,7 +273,7 @@ async def list_product_stock_movements(
 async def delete_product(
     product_id: int,
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
 ) -> None:
     service = ProductService(session)
     await service.delete_product(
