@@ -12,7 +12,9 @@ from app.core.exceptions import (
     AuthenticationException,
     ConflictException,
     FirstRunRegistrationException,
+    ForbiddenException,
     RateLimitException,
+    ResourceNotFoundException,
     ValidationException,
 )
 from app.core.security import (
@@ -508,3 +510,107 @@ class AuthService:
             raise AuthenticationException("Shop account is inactive")
 
         return cashier
+
+    async def update_staff(
+        self,
+        caller: Cashier,
+        staff_id: int,
+        is_active: Optional[bool] = None,
+        role: Optional[str] = None,
+    ) -> CashierResponse:
+        """Update staff active status or role (requires Manager or Owner)."""
+        if caller.id == staff_id and is_active is False:
+            raise ValidationException("You cannot deactivate your own account")
+
+        staff = await self.repo.get_by_id(staff_id)
+        if staff is None or staff.shop_id != caller.shop_id:
+            raise ResourceNotFoundException("Staff member not found")
+
+        # Manager cannot deactivate or modify an Owner or another Manager
+        if caller.role == "manager" and staff.role in ("owner", "manager"):
+            raise ForbiddenException("Managers cannot modify other managers or owners")
+
+        if role is not None:
+            if caller.role != "owner":
+                raise ForbiddenException("Only shop owners can change staff roles")
+            if staff.role == "owner":
+                raise ForbiddenException("Shop owner role cannot be changed")
+            staff.role = role
+
+        if is_active is not None and staff.is_active != is_active:
+            staff.is_active = is_active
+            if not is_active:
+                # Immediately revoke all active tokens across all sessions
+                await self.repo.revoke_token(
+                    jti=f"ALL:{staff.id}",
+                    cashier_id=staff.id,
+                    expires_at=datetime.now(timezone.utc) + timedelta(days=30),
+                )
+
+        # Audit log staff update
+        audit_entry = AuditLog(
+            shop_id=caller.shop_id,
+            cashier_id=caller.id,
+            action="staff_updated",
+            entity_type="cashier",
+            entity_id=str(staff.id),
+            details=f"Staff '{staff.username}' updated by {caller.role} '{caller.username}' (is_active={staff.is_active}, role={staff.role})",
+        )
+        self.session.add(audit_entry)
+        await self.session.commit()
+
+        return CashierResponse.model_validate(staff)
+
+    async def change_password(
+        self,
+        caller: Cashier,
+        current_password: str,
+        new_password: str,
+    ) -> TokenResponse:
+        """Verify current password, update hash, revoke past tokens, and return a fresh token."""
+        if not verify_password(current_password, caller.password_hash):
+            raise AuthenticationException("Current password is incorrect")
+
+        if len(new_password) < 8:
+            raise ValidationException("Password must be at least 8 characters")
+
+        if current_password == new_password:
+            raise ValidationException("New password cannot be the same as current password")
+
+        # Update password hash
+        caller.password_hash = hash_password(new_password)
+
+        # Invalidate all prior sessions via user-wide marker
+        await self.repo.revoke_token(
+            jti=f"ALL:{caller.id}",
+            cashier_id=caller.id,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=30),
+        )
+
+        # Issue fresh access token
+        access_token, _ = create_access_token(
+            {
+                "sub": str(caller.id),
+                "username": caller.username,
+                "shop_id": caller.shop_id,
+                "role": caller.role,
+            }
+        )
+
+        audit_entry = AuditLog(
+            shop_id=caller.shop_id,
+            cashier_id=caller.id,
+            action="password_changed",
+            entity_type="cashier",
+            entity_id=str(caller.id),
+            details=f"Password changed and previous sessions revoked for '{caller.username}'",
+        )
+        self.session.add(audit_entry)
+        await self.session.commit()
+
+        return TokenResponse(
+            access_token=access_token,
+            token_type="bearer",
+            cashier=CashierResponse.model_validate(caller),
+            shop=ShopResponse.model_validate(caller.shop) if caller.shop else None,
+        )

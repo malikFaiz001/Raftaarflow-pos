@@ -55,6 +55,13 @@ class AuthenticationException(AppException):
         super().__init__(message=message, status_code=401)
 
 
+class ForbiddenException(AppException):
+    """Raised when an authenticated user lacks permission for an action."""
+
+    def __init__(self, message: str = "Access forbidden") -> None:
+        super().__init__(message=message, status_code=403)
+
+
 class RateLimitException(AppException):
     """Raised when an action is rate limited or locked out."""
 

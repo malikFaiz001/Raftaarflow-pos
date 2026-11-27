@@ -133,6 +133,38 @@ class StaffCreateRequest(BaseModel):
 StaffCreateRequest.model_rebuild(force=True)
 
 
+class StaffUpdateRequest(BaseModel):
+    """Payload for updating a staff member's active status or role."""
+
+    is_active: Optional[bool] = Field(default=None, description="Active status for account deactivation")
+    role: Optional[str] = Field(default=None, description="Staff role: 'manager' or 'cashier'")
+
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    @field_validator("role")
+    @classmethod
+    def validate_role(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        normalized = v.strip().lower()
+        if normalized not in ("manager", "cashier"):
+            raise ValueError("Role must be 'manager' or 'cashier'")
+        return normalized
+
+
+class ChangePasswordRequest(BaseModel):
+    """Payload for authenticated password change."""
+
+    current_password: str = Field(..., min_length=1, description="Current password for verification")
+    new_password: str = Field(..., min_length=8, description="New password (minimum 8 characters)")
+
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+
+StaffUpdateRequest.model_rebuild(force=True)
+ChangePasswordRequest.model_rebuild(force=True)
+
+
 class CashierResponse(BaseModel):
     """Cashier public profile schema."""
 

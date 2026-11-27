@@ -17,8 +17,10 @@ from app.schemas.auth import (
     CashierLoginRequest,
     CashierRegisterRequest,
     CashierResponse,
+    ChangePasswordRequest,
     LogoutResponse,
     StaffCreateRequest,
+    StaffUpdateRequest,
     TokenResponse,
 )
 from app.services.auth_service import AuthService
@@ -168,6 +170,48 @@ async def list_staff(
 ) -> List[CashierResponse]:
     service = AuthService(session)
     return await service.list_staff(shop_id=current_user.shop_id)
+
+
+@router.patch(
+    "/staff/{staff_id}",
+    response_model=CashierResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update or Deactivate Staff Account",
+    description="Update staff active status or role. Deactivating immediately revokes all active tokens. Requires Manager or Owner role.",
+)
+async def update_staff(
+    staff_id: int,
+    payload: StaffUpdateRequest,
+    session: DBSession,
+    current_user: RequireManager,
+) -> CashierResponse:
+    service = AuthService(session)
+    return await service.update_staff(
+        caller=current_user,
+        staff_id=staff_id,
+        is_active=payload.is_active,
+        role=payload.role,
+    )
+
+
+@router.post(
+    "/change-password",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Change Account Password",
+    description="Verify current password, update to a new password, revoke existing tokens across all sessions, and issue a fresh session token.",
+)
+async def change_password(
+    payload: ChangePasswordRequest,
+    session: DBSession,
+    current_cashier: AuthenticatedCashier,
+) -> TokenResponse:
+    service = AuthService(session)
+    return await service.change_password(
+        caller=current_cashier,
+        current_password=payload.current_password,
+        new_password=payload.new_password,
+    )
 
 
 @router.get(

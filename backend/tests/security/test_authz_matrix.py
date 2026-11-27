@@ -389,6 +389,63 @@ async def test_authz_category_deletion_restricted_to_manager(client, auth_matrix
     assert res_manager.status_code == 204, f"Expected 204 for manager deleting category, got {res_manager.status_code}"
 
 
+@pytest.mark.asyncio
+async def test_authz_staff_deactivation_and_immediate_cutoff(client, auth_matrix_setup):
+    """Deactivating a staff account must immediately cut off access on existing tokens."""
+    token_owner = auth_matrix_setup["owner"]
+    token_cashier = auth_matrix_setup["cashier"]
+
+    # Cashier initially has access
+    res_before = await client.get("/api/v1/auth/me", headers=auth_header(token_cashier))
+    assert res_before.status_code == 200
+
+    # Owner deactivates cashier Charlie (id 113)
+    res_deact = await client.patch(
+        "/api/v1/auth/staff/113",
+        json={"is_active": False},
+        headers=auth_header(token_owner),
+    )
+    assert res_deact.status_code == 200
+    assert res_deact.json()["is_active"] is False
+
+    # Charlie's existing token MUST now be rejected immediately
+    res_after = await client.get("/api/v1/auth/me", headers=auth_header(token_cashier))
+    assert res_after.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_authz_password_change_and_token_rotation(client, auth_matrix_setup):
+    """Changing password must verify current password, revoke old tokens, and issue fresh token."""
+    token_cashier = auth_matrix_setup["cashier"]
+
+    # Attempt with incorrect current password -> 401
+    res_wrong = await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "WrongPassword123!", "new_password": "NewSecretPass456!"},
+        headers=auth_header(token_cashier),
+    )
+    assert res_wrong.status_code == 401
+
+    # Attempt with correct current password -> 200
+    res_ok = await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "SecurePass123!", "new_password": "NewSecretPass456!"},
+        headers=auth_header(token_cashier),
+    )
+    assert res_ok.status_code == 200
+    new_token = res_ok.json()["access_token"]
+    assert new_token != token_cashier
+
+    # Old token must now be revoked (HTTP 401)
+    res_old = await client.get("/api/v1/auth/me", headers=auth_header(token_cashier))
+    assert res_old.status_code == 401
+
+    # New token must succeed (HTTP 200)
+    res_new = await client.get("/api/v1/auth/me", headers=auth_header(new_token))
+    assert res_new.status_code == 200
+
+
+
 
 
 @pytest.mark.asyncio
