@@ -826,5 +826,115 @@ async def test_cash_movement_request_validation(client, auth_matrix_setup):
     )
 
 
+# Exhaustive Authorization Governance Catalog for all application routes
+GOVERNED_ROUTE_AUTHZ_CATALOG = {
+    # Public & Infrastructure Routes
+    ("GET", "/health"): "public",
+    ("GET", "/ready"): "public",
+    ("GET", "/api/v1/health"): "public",
+    ("GET", "/api/v1/ready"): "public",
+    ("GET", "/uploads/{filename}"): "public",
+    ("GET", "/openapi.json"): "public",
+    ("GET", "/docs"): "public",
+    ("GET", "/docs/oauth2-redirect"): "public",
+    ("GET", "/redoc"): "public",
+    ("POST", "/api/v1/auth/login"): "public",
+    ("POST", "/api/v1/auth/register"): "public",
+    ("POST", "/api/v1/auth/register-first"): "public",
+
+    # Cashier-Accessible Authenticated Routes
+    ("GET", "/api/v1/auth/me"): "cashier",
+    ("POST", "/api/v1/auth/logout"): "cashier",
+    ("POST", "/api/v1/auth/change-password"): "cashier",
+    ("GET", "/api/v1/products"): "cashier",
+    ("GET", "/api/v1/products/{product_id}"): "cashier",
+    ("POST", "/api/v1/products"): "cashier",
+    ("PUT", "/api/v1/products/{product_id}"): "cashier",
+    ("PATCH", "/api/v1/products/{product_id}"): "cashier",
+    ("PUT", "/api/v1/products/{product_id}/stock"): "cashier",
+    ("GET", "/api/v1/categories"): "cashier",
+    ("GET", "/api/v1/categories/{category_id}"): "cashier",
+    ("POST", "/api/v1/categories"): "cashier",
+    ("POST", "/api/v1/categories/resolve"): "cashier",
+    ("PUT", "/api/v1/categories/{category_id}"): "cashier",
+    ("POST", "/api/v1/checkout"): "cashier",
+    ("GET", "/api/v1/sales"): "cashier",
+    ("GET", "/api/v1/sales/{sale_id}"): "cashier",
+    ("GET", "/api/v1/returns"): "cashier",
+    ("POST", "/api/v1/returns"): "cashier",
+    ("GET", "/api/v1/cash-sessions/current"): "cashier",
+    ("GET", "/api/v1/cash-sessions/{session_id}"): "cashier",
+    ("POST", "/api/v1/cash-sessions/open"): "cashier",
+    ("POST", "/api/v1/cash-sessions/{session_id}/close"): "cashier",
+    ("POST", "/api/v1/cash-sessions/{session_id}/movements"): "cashier",
+
+    # Manager-Restricted Routes
+    ("DELETE", "/api/v1/products/{product_id}"): "manager",
+    ("POST", "/api/v1/products/{product_id}/stock/adjust"): "manager",
+    ("POST", "/api/v1/products/{product_id}/variants"): "manager",
+    ("GET", "/api/v1/products/{product_id}/movements"): "manager",
+    ("GET", "/api/v1/products/export/csv"): "manager",
+    ("DELETE", "/api/v1/categories/{category_id}"): "manager",
+    ("GET", "/api/v1/sales/export/csv"): "manager",
+    ("GET", "/api/v1/returns/export/csv"): "manager",
+    ("GET", "/api/v1/receiving"): "manager",
+    ("POST", "/api/v1/receiving"): "manager",
+    ("GET", "/api/v1/cash-sessions"): "manager",
+    ("GET", "/api/v1/analysis"): "manager",
+    ("GET", "/api/v1/settings"): "manager",
+    ("PUT", "/api/v1/settings"): "manager",
+    ("GET", "/api/v1/settings/logo"): "manager",
+    ("POST", "/api/v1/settings/logo"): "manager",
+    ("GET", "/api/v1/auth/staff"): "manager",
+    ("POST", "/api/v1/auth/staff"): "manager",
+    ("PATCH", "/api/v1/auth/staff/{staff_id}"): "manager",
+
+    # Owner-Strict Routes
+    ("GET", "/admin"): "owner",
+    ("GET", "/api/v1/auth/admin/check"): "owner",
+    ("GET", "/api/v1/settings/retention"): "owner",
+    ("POST", "/api/v1/settings/retention/acknowledge"): "owner",
+}
+
+
+def test_authz_matrix_covers_all_app_routes():
+    """Dynamically traverse app.routes and fail if ANY endpoint is uncataloged in GOVERNED_ROUTE_AUTHZ_CATALOG."""
+    from app.main import app
+
+    def extract_routes(route_list, prefix=""):
+        collected = []
+        for r in route_list:
+            if type(r).__name__ == "_IncludedRouter":
+                sub_prefix = prefix + (
+                    r.include_context.prefix
+                    if hasattr(r, "include_context") and hasattr(r.include_context, "prefix")
+                    else ""
+                )
+                collected.extend(extract_routes(r.original_router.routes, sub_prefix))
+            elif hasattr(r, "routes"):
+                sub_prefix = prefix + getattr(r, "prefix", "")
+                collected.extend(extract_routes(r.routes, sub_prefix))
+            elif hasattr(r, "path") and hasattr(r, "methods"):
+                full_path = prefix + r.path
+                for method in r.methods:
+                    if method != "HEAD":
+                        collected.append((method, full_path))
+        return set(collected)
+
+    registered_routes = extract_routes(app.routes)
+    unlisted_routes = registered_routes - set(GOVERNED_ROUTE_AUTHZ_CATALOG.keys())
+
+    assert not unlisted_routes, (
+        f"Security governance violation: Found {len(unlisted_routes)} unlisted route(s) in app.routes! "
+        f"Every registered route must be cataloged in GOVERNED_ROUTE_AUTHZ_CATALOG with its role requirement. "
+        f"Unlisted routes: {sorted(list(unlisted_routes))}"
+    )
+    assert len(registered_routes) == len(GOVERNED_ROUTE_AUTHZ_CATALOG), (
+        f"Route count mismatch: app.routes has {len(registered_routes)} routes, "
+        f"catalog has {len(GOVERNED_ROUTE_AUTHZ_CATALOG)}"
+    )
+
+
+
 
 
