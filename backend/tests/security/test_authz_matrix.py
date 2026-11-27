@@ -335,6 +335,32 @@ async def test_authz_product_deletion_restricted_to_manager(client, auth_matrix_
 
 
 @pytest.mark.asyncio
+async def test_authz_product_variants_restricted_to_manager(client, auth_matrix_setup):
+    """Cashier Charlie must receive 403 Forbidden on POST /api/v1/products/{id}/variants."""
+    payload = {
+        "variant_name": "Large Box",
+        "sale_price": "50.00",
+        "cost_price": "30.00",
+    }
+    # Cashier attempts adding variant -> must be 403
+    res_cashier = await client.post(
+        "/api/v1/products/11001/variants",
+        json=payload,
+        headers=auth_header(auth_matrix_setup["cashier"]),
+    )
+    assert res_cashier.status_code == 403, f"Expected 403 for cashier adding variant, got {res_cashier.status_code}"
+
+    # Manager attempts adding variant -> must be 201
+    res_manager = await client.post(
+        "/api/v1/products/11001/variants",
+        json=payload,
+        headers=auth_header(auth_matrix_setup["manager"]),
+    )
+    assert res_manager.status_code == 201, f"Expected 201 for manager adding variant, got {res_manager.status_code}"
+
+
+
+@pytest.mark.asyncio
 async def test_authz_cross_tenant_product_isolation(client, auth_matrix_setup):
     token_shop2 = auth_matrix_setup["cross_shop_owner"]
     # Shop 2 owner attempts to read Shop 1 product (11001)

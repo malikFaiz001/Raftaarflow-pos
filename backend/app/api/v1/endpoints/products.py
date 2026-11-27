@@ -293,7 +293,7 @@ async def add_product_variant(
     product_id: int,
     variant_in: VariantCreate,
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
 ) -> ProductVariantResponse:
     service = ProductService(session)
     return await service.add_variant(
