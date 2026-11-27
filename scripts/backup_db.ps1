@@ -1,6 +1,17 @@
 # scripts/backup_db.ps1
 # Raftaar Flow POS - Non-destructive Database Backup Script (BAK-01..05)
-# Generates timestamped PostgreSQL backup with SHA-256 integrity checksum
+# Generates timestamped PostgreSQL backup with SHA-256 integrity checksum & AES-256-CBC PBKDF2 encryption
+#
+# ==============================================================================
+# KEY HANDLING & SECURITY REQUIREMENTS:
+# 1. The BACKUP_ENCRYPTION_KEY passphrase must NEVER be stored in the backup
+#    directory or beside the encrypted backup archives.
+# 2. Never commit the encryption passphrase to source control or public files.
+# 3. Store the passphrase securely in an enterprise secrets manager (e.g. AWS
+#    Secrets Manager, HashiCorp Vault) or a root-only environment configuration
+#    file (e.g. /etc/lumapos/backup.env with permissions 0600).
+# 4. If the encryption key is lost, AES-256-CBC encrypted backups CANNOT be recovered.
+# ==============================================================================
 
 param(
     [string]$DbHost = "127.0.0.1",
@@ -8,6 +19,7 @@ param(
     [string]$DbName = "lumapos",
     [string]$DbUser = "lumapos_admin",
     [string]$DbPassword = $env:PGPASSWORD,
+    [string]$EncryptionKey = $env:BACKUP_ENCRYPTION_KEY,
     [string]$BackupDir = "backups"
 )
 
@@ -32,6 +44,22 @@ if (-not (Test-Path $PgDumpPath)) {
     } else {
         Write-Error "pg_dump executable not found. Ensure PostgreSQL 18 is installed."
         exit 1
+    }
+}
+
+# Locate OpenSSL binary for AES-256-CBC PBKDF2 encryption
+$OpenSslPath = "openssl"
+if (-not (Get-Command "openssl" -ErrorAction SilentlyContinue)) {
+    $CommonOpenSslPaths = @(
+        "C:\Program Files\Git\usr\bin\openssl.exe",
+        "C:\Program Files\Git\ucrt64\bin\openssl.exe",
+        "C:\Program Files\OpenSSL-Win64\bin\openssl.exe"
+    )
+    foreach ($candidate in $CommonOpenSslPaths) {
+        if (Test-Path $candidate) {
+            $OpenSslPath = $candidate
+            break
+        }
     }
 }
 
@@ -65,13 +93,30 @@ try {
         exit 1
     }
 
+    # Optional Symmetric Encryption (AES-256-CBC via OpenSSL with PBKDF2, 100,000 iterations)
+    $FinalBackup = $BackupFile
+    if (-not [string]::IsNullOrWhiteSpace($EncryptionKey)) {
+        Write-Host "Encrypting backup dump with OpenSSL AES-256-CBC (PBKDF2, 100,000 iterations)..."
+        $EncryptedFile = "${BackupFile}.enc"
+        & $OpenSslPath enc -aes-256-cbc -salt -pbkdf2 -iter 100000 -in $BackupFile -out $EncryptedFile -pass "pass:$EncryptionKey"
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $EncryptedFile)) {
+            Write-Error "Backup encryption failed with exit code $LASTEXITCODE."
+            exit 1
+        }
+        Remove-Item $BackupFile -Force
+        $FinalBackup = $EncryptedFile
+    } else {
+        Write-Warning "BACKUP_ENCRYPTION_KEY is unset; backup dump will remain unencrypted."
+    }
+
     # Compute SHA-256 integrity checksum
-    $Hash = (Get-FileHash -Path $BackupFile -Algorithm SHA256).Hash
-    $HashFile = "${BackupFile}.sha256"
-    "$Hash  $([System.IO.Path]::GetFileName($BackupFile))" | Out-File -FilePath $HashFile -Encoding utf8
+    $Hash = (Get-FileHash -Path $FinalBackup -Algorithm SHA256).Hash
+    $HashFile = "${FinalBackup}.sha256"
+    "$Hash  $([System.IO.Path]::GetFileName($FinalBackup))" | Out-File -FilePath $HashFile -Encoding utf8
 
     Write-Host "`nBackup Completed Successfully!" -ForegroundColor Green
-    Write-Host "File Size       : $($FileItem.Length) bytes"
+    Write-Host "Final Archive   : $FinalBackup"
+    Write-Host "File Size       : $((Get-Item $FinalBackup).Length) bytes"
     Write-Host "SHA-256 Hash    : $Hash"
     Write-Host "Integrity File  : $HashFile"
 } catch {

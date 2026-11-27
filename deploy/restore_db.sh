@@ -2,6 +2,17 @@
 # ==============================================================================
 # deploy/restore_db.sh
 # Raftaar Flow POS - Non-destructive Database Restore & Verification Drill Script (B4)
+# Supports plaintext and OpenSSL AES-256-CBC PBKDF2 encrypted dumps (.enc)
+#
+# ==============================================================================
+# KEY HANDLING & SECURITY REQUIREMENTS:
+# 1. The BACKUP_ENCRYPTION_KEY passphrase must NEVER be stored in the backup
+#    directory or beside the encrypted backup archives.
+# 2. Never commit the encryption passphrase to source control or public files.
+# 3. Store the passphrase securely in an enterprise secrets manager (e.g. AWS
+#    Secrets Manager, HashiCorp Vault) or a root-only environment configuration
+#    file (e.g. /etc/lumapos/backup.env with permissions 0600).
+# 4. If the encryption key is lost, AES-256-CBC encrypted backups CANNOT be recovered.
 # ==============================================================================
 set -euo pipefail
 
@@ -79,8 +90,26 @@ psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d postgres -w -c "CREATE DATABAS
 
 # 5. Restore dump into target scratch database
 echo ""
+RESTORE_FILE="$DUMP_FILE"
+TEMP_DECRYPTED=""
+
+if [[ "$DUMP_FILE" == *.enc ]]; then
+    if [ -z "${BACKUP_ENCRYPTION_KEY:-}" ]; then
+        echo "ERROR: Backup dump '$DUMP_FILE' is encrypted (.enc), but BACKUP_ENCRYPTION_KEY is not set." >&2
+        exit 1
+    fi
+    echo "Decrypting backup dump with OpenSSL AES-256-CBC (PBKDF2)..."
+    TEMP_DECRYPTED="$(mktemp /tmp/lumapos_restore_XXXXXX.dump)"
+    trap 'rm -f "$TEMP_DECRYPTED"' EXIT INT TERM
+    openssl enc -d -aes-256-cbc -salt -pbkdf2 -iter 100000 \
+        -in "$DUMP_FILE" \
+        -out "$TEMP_DECRYPTED" \
+        -pass env:BACKUP_ENCRYPTION_KEY
+    RESTORE_FILE="$TEMP_DECRYPTED"
+fi
+
 echo "[Step 3/4] Restoring Dump via pg_restore..."
-pg_restore -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$TARGET_DB" -w --no-owner --role="$DB_USER" "$DUMP_FILE"
+pg_restore -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$TARGET_DB" -w --no-owner --role="$DB_USER" "$RESTORE_FILE"
 
 # 6. Integrity Verification Drill: Verify Tables & ADR-0004 function
 echo ""
