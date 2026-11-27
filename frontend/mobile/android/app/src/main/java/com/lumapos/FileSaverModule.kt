@@ -61,6 +61,12 @@ class FileSaverModule(reactContext: ReactApplicationContext) : ReactContextBaseJ
         activity.runOnUiThread {
             try {
                 val webView = WebView(activity)
+                webView.settings.apply {
+                    javaScriptEnabled = false
+                    blockNetworkLoads = true
+                    allowFileAccess = false
+                    allowContentAccess = false
+                }
                 webView.webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String) {
                         try {

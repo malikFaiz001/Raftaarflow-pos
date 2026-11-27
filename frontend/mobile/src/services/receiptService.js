@@ -1,12 +1,31 @@
 // src/services/receiptService.js
 import { Platform, NativeModules, Share } from 'react-native';
 
+export const escapeHtml = (str) => {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+};
+
+const sanitizeLogoUrl = (url) => {
+  if (!url || typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (/^(https?:\/\/|\/uploads\/|data:image\/)/i.test(trimmed)) {
+    return escapeHtml(trimmed);
+  }
+  return '';
+};
+
 export const generate58mmReceiptHtml = (sale, shopSettings = {}) => {
-  const shopName = (shopSettings.shop_name || sale.shop_name || 'Raftaar Flow Retail').toUpperCase();
-  const shopAddress = shopSettings.shop_address || 'Main Commercial Area';
-  const phoneNumber = shopSettings.phone_number || '+92 333 0200750';
-  const taxInfo = shopSettings.tax_info || 'Tax Inclusive Flat Rate';
-  const saleNumber = sale.sale_number || `SALE-${Date.now()}`;
+  const shopName = escapeHtml((shopSettings.shop_name || sale.shop_name || 'Retail POS').toUpperCase());
+  const shopAddress = escapeHtml(shopSettings.shop_address || '');
+  const phoneNumber = escapeHtml(shopSettings.phone_number || '');
+  const taxInfo = escapeHtml(shopSettings.tax_info || 'Tax Inclusive Flat Rate');
+  const saleNumber = escapeHtml(sale.sale_number || `SALE-${Date.now()}`);
+  const logoUrl = sanitizeLogoUrl(shopSettings.logo_url);
   const dateStr = new Date(sale.created_at || Date.now()).toLocaleDateString('en-GB', {
     day: '2-digit',
     month: 'short',
@@ -27,7 +46,7 @@ export const generate58mmReceiptHtml = (sale, shopSettings = {}) => {
       const item = it.item || it;
       const baseName = item.name || it.item_name || 'Item';
       const variantSuffix = it.variant_name_snapshot ? ` (${it.variant_name_snapshot})` : '';
-      const name = `${baseName}${variantSuffix}`;
+      const name = escapeHtml(`${baseName}${variantSuffix}`);
       const qty = it.qty !== undefined && it.qty !== null ? it.qty : (it.quantity || 1);
       const unitPriceNum = Number(it.finalPrice || it.unit_sale_price || it.unit_sale_price_snapshot || 0);
       const unitPrice = unitPriceNum.toFixed(2);
@@ -35,7 +54,7 @@ export const generate58mmReceiptHtml = (sale, shopSettings = {}) => {
         ? Number(it.line_total)
         : Number(qty * unitPriceNum);
       const lineTotal = lineTotalNum.toFixed(2);
-      const desc = it.billDescription || it.bill_description || '';
+      const desc = escapeHtml(it.billDescription || it.bill_description || '');
       return `
         <div style="margin-bottom: 3px;">
           <div style="display: flex; justify-content: space-between; font-size: 11px;">
@@ -75,10 +94,10 @@ export const generate58mmReceiptHtml = (sale, shopSettings = {}) => {
 </head>
 <body>
   <div class="center">
-    ${shopSettings.logo_url ? `<div style="margin-bottom: 6px;"><img src="${shopSettings.logo_url}" style="max-height: 48px; max-width: 48mm;" /></div>` : ''}
+    ${logoUrl ? `<div style="margin-bottom: 6px;"><img src="${logoUrl}" style="max-height: 48px; max-width: 48mm;" /></div>` : ''}
     <div class="title">${shopName}</div>
-    <div>${shopAddress}</div>
-    <div>${phoneNumber}</div>
+    ${shopAddress ? `<div>${shopAddress}</div>` : ''}
+    ${phoneNumber ? `<div>${phoneNumber}</div>` : ''}
     <div>${taxInfo}</div>
   </div>
   <div class="divider"></div>
@@ -105,16 +124,15 @@ export const generate58mmReceiptHtml = (sale, shopSettings = {}) => {
   <div class="footer">
     <div class="bold">WWW.BITNEKA.COM</div>
     <div>Product by Bitneka Technologies</div>
-    <div>Cell: +923330200750</div>
   </div>
 </body>
 </html>`;
 };
 
 export const generate58mmReceiptText = (sale, shopSettings = {}) => {
-  const shopName = (shopSettings.shop_name || sale.shop_name || 'Raftaar Flow Retail').toUpperCase();
-  const shopAddress = shopSettings.shop_address || 'Main Commercial Area';
-  const phoneNumber = shopSettings.phone_number || '+92 333 0200750';
+  const shopName = (shopSettings.shop_name || sale.shop_name || 'Retail POS').toUpperCase();
+  const shopAddress = shopSettings.shop_address || '';
+  const phoneNumber = shopSettings.phone_number || '';
   const saleNumber = sale.sale_number || `SALE-${Date.now()}`;
   const dateStr = new Date(sale.created_at || Date.now()).toLocaleDateString('en-GB', {
     day: '2-digit',
@@ -131,15 +149,13 @@ export const generate58mmReceiptText = (sale, shopSettings = {}) => {
   const cashReceived = Number(sale.cash_received || totalAmount).toFixed(2);
   const changeDue = Number(sale.change_due || 0).toFixed(2);
 
-  const lines = [
-    shopName,
-    shopAddress,
-    phoneNumber,
-    '--------------------------------',
-    `Bill: #${saleNumber}`,
-    `Date: ${dateStr} ${timeStr}`,
-    '--------------------------------',
-  ];
+  const lines = [shopName];
+  if (shopAddress) lines.push(shopAddress);
+  if (phoneNumber) lines.push(phoneNumber);
+  lines.push('--------------------------------');
+  lines.push(`Bill: #${saleNumber}`);
+  lines.push(`Date: ${dateStr} ${timeStr}`);
+  lines.push('--------------------------------');
 
   items.forEach((it) => {
     const item = it.item || it;
@@ -164,7 +180,6 @@ export const generate58mmReceiptText = (sale, shopSettings = {}) => {
   lines.push('--------------------------------');
   lines.push('WWW.BITNEKA.COM');
   lines.push('Product by Bitneka Technologies');
-  lines.push('Cell: +923330200750');
 
   return lines.join('\n');
 };
