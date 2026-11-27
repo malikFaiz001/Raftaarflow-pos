@@ -53,7 +53,7 @@ class ReceivingRecord(Base):
     supplier_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     invoice_reference: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
-    idempotency_key: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, unique=True)
+    idempotency_key: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -72,6 +72,7 @@ class ReceivingRecord(Base):
         CheckConstraint("quantity > 0", name="ck_receiving_quantity_positive"),
         CheckConstraint("unit_cost >= 0", name="ck_receiving_unit_cost_non_negative"),
         CheckConstraint("total_cost >= 0", name="ck_receiving_total_cost_non_negative"),
+        Index("uq_receiving_shop_idempotency", "shop_id", "idempotency_key", unique=True, postgresql_where=text("idempotency_key IS NOT NULL")),
         ForeignKeyConstraint(
             ["shop_id", "product_id"],
             ["products.shop_id", "products.id"],

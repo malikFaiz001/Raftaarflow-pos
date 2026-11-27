@@ -558,6 +558,51 @@ async def test_db_backed_registration_rate_limiting(client, auth_matrix_setup):
     assert "Too many registration requests" in msg_6th
 
 
+@pytest.mark.asyncio
+async def test_scoped_idempotency_locking_and_composite_constraints(client, auth_matrix_setup):
+    """Verify that idempotency lock hashes and unique constraints are tenant-scoped."""
+    from app.services.idempotency_service import compute_key_hash
+    shared_key = "idempotency-shared-uuid-test"
+
+    # 1. Verify advisory lock hashes differ across shops for the same idempotency key
+    hash_shop1 = compute_key_hash(shared_key, shop_id=11)
+    hash_shop2 = compute_key_hash(shared_key, shop_id=22)
+    assert hash_shop1 != hash_shop2, "Advisory lock hashes must be isolated per shop"
+
+    # 2. Verify both shops can insert records with the exact same idempotency_key into sales table
+    admin_engine = create_async_engine(settings.database_admin_url, isolation_level="AUTOCOMMIT")
+    async with admin_engine.connect() as conn:
+        # Shop 1 insert with shared_key
+        await conn.execute(
+            text(
+                "INSERT INTO sales (id, shop_id, cashier_id, sale_number, total_amount, items_count, total_cost, gross_profit, has_unknown_costs, payment_method, status, idempotency_key, payload_hash, cash_received, change_due) "
+                "OVERRIDING SYSTEM VALUE VALUES "
+                "(119999, 11, 111, 'SALE-ALPHA-SHARED', 10.00, 1, 5.00, 5.00, FALSE, 'cash', 'completed', :key, 'hash1', 10.00, 0.00) "
+                "ON CONFLICT (id) DO NOTHING;"
+            ),
+            {"key": shared_key},
+        )
+        # Shop 2 insert with the exact SAME shared_key (must succeed due to composite (shop_id, idempotency_key) constraint)
+        await conn.execute(
+            text(
+                "INSERT INTO sales (id, shop_id, cashier_id, sale_number, total_amount, items_count, total_cost, gross_profit, has_unknown_costs, payment_method, status, idempotency_key, payload_hash, cash_received, change_due) "
+                "OVERRIDING SYSTEM VALUE VALUES "
+                "(229999, 22, 221, 'SALE-BETA-SHARED', 10.00, 1, 5.00, 5.00, FALSE, 'cash', 'completed', :key, 'hash2', 10.00, 0.00) "
+                "ON CONFLICT (id) DO NOTHING;"
+            ),
+            {"key": shared_key},
+        )
+        # Verify both rows exist
+        count = await conn.scalar(
+            text("SELECT COUNT(*) FROM sales WHERE idempotency_key = :key"),
+            {"key": shared_key},
+        )
+        assert count == 2, "Both shops must be able to have identical idempotency keys"
+
+    await admin_engine.dispose()
+
+
+
 
 
 

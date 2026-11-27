@@ -107,7 +107,7 @@ class CheckoutService:
 
         # 2. Acquire transaction-level advisory lock pg_advisory_xact_lock(104, key_hash) (SC-08)
         idempotency_service = IdempotencyService(self.session)
-        await idempotency_service.acquire_lock(request.idempotency_key)
+        await idempotency_service.acquire_lock(request.idempotency_key, shop_id=cashier.shop_id)
 
         payload_hash = compute_payload_hash(request)
 

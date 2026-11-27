@@ -78,7 +78,6 @@ class Sale(Base):
     idempotency_key: Mapped[str] = mapped_column(
         String(64),
         nullable=False,
-        unique=True,
     )
     payload_hash: Mapped[str] = mapped_column(
         String(64),
@@ -131,6 +130,7 @@ class Sale(Base):
         CheckConstraint("payment_method IN ('cash')", name="ck_sales_payment_method"),
         CheckConstraint("status IN ('completed')", name="ck_sales_status"),
         UniqueConstraint("shop_id", "id", name="uq_sales_shop_id_id"),
+        UniqueConstraint("shop_id", "idempotency_key", name="uq_sales_shop_idempotency"),
         Index("idx_sales_created_at", text("created_at DESC")),
         Index("idx_sales_status", "status"),
         Index("idx_sales_cashier", "cashier_id"),

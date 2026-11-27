@@ -40,7 +40,7 @@ class SaleReturn(Base):
     return_number: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     refund_total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False)
     cashier_id: Mapped[Optional[int]] = mapped_column(
         BigInteger,
         ForeignKey("cashiers.id", ondelete="RESTRICT"),
@@ -69,6 +69,7 @@ class SaleReturn(Base):
     __table_args__ = (
         CheckConstraint("refund_total >= 0", name="ck_sale_returns_refund_total_non_negative"),
         UniqueConstraint("shop_id", "id", name="uq_sale_returns_shop_id_id"),
+        UniqueConstraint("shop_id", "idempotency_key", name="uq_sale_returns_shop_idempotency"),
         ForeignKeyConstraint(
             ["shop_id", "sale_id"],
             ["sales.shop_id", "sales.id"],
