@@ -11,37 +11,13 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import AppHeader from '../components/AppHeader';
 import BitnekaFooter from '../components/BitnekaFooter';
-import { SkeletonShimmer, ErrorState, OldDataState, SessionExpiredSheet } from '../components/states';
-
-// Hardcoded weekly data for the chart to match the screenshot
-const WEEKLY_DATA = [
-  { label: 'Week 1', value: 45, amount: 350000 },
-  { label: 'Week 2', value: 70, amount: 550000 },
-  { label: 'Week 3', value: 60, amount: 480000 },
-  { label: 'Week 4', value: 95, amount: 765000 },
-];
-
-// Hardcoded insights to match the screenshot exactly
-const MOCK_ANALYSIS = {
-  net_sales: 2145500,
-  transactions: 1284,
-  avg_bill: 1671,
-  gross_profit: 643650,
-  profit_margin: 30.0,
-  low_stock_count: 2,
-  current_cart_profit: 1069,
-  by_category: [
-    { category: 'Mobile', amount: 1361936, percentage: 63, color: '#10A37F' },
-    { category: 'Pharmacy', amount: 428163, percentage: 20, color: '#10B981' },
-    { category: 'General', amount: 355401, percentage: 17, color: '#8B5CF6' },
-  ]
-};
+import { SkeletonShimmer, ErrorState, OldDataState, SessionExpiredSheet, EmptyState } from '../components/states';
 
 export default function AnalysisScreen() {
   const { cashier, login } = useAuth();
   const { colors } = useTheme();
-  const [data, setData] = useState(MOCK_ANALYSIS);
-  const [loading, setLoading] = useState(false);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(new Date().toISOString());
@@ -90,6 +66,8 @@ export default function AnalysisScreen() {
         <SkeletonShimmer lines={6} card={true} style={{ padding: 16 }} />
       ) : fetchError && !data ? (
         <ErrorState message={fetchError} onRetry={loadAnalysis} />
+      ) : !data ? (
+        <EmptyState message="No sales performance data available for this store." onAction={loadAnalysis} actionLabel="Refresh" />
       ) : (
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -99,8 +77,8 @@ export default function AnalysisScreen() {
           {/* Title Section */}
           <View style={styles.titleSection}>
             <Text style={[styles.sectionEyebrow, { color: colors.primary }]}>BUSINESS PERFORMANCE</Text>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>Monthly Analysis</Text>
-            <Text style={[styles.sectionDesc, { color: colors.textSecondary }]}>Sales and product performance for May 2025.</Text>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>Performance Analysis</Text>
+            <Text style={[styles.sectionDesc, { color: colors.textSecondary }]}>Live aggregated business metrics for current store period.</Text>
             <OldDataState timestamp={lastUpdated} />
           </View>
 
@@ -110,8 +88,7 @@ export default function AnalysisScreen() {
             <Text style={[styles.cardLabel, { color: colors.textMuted }]}>Net sales</Text>
             <Text style={styles.arrowUp}>↗</Text>
           </View>
-          <Text style={[styles.cardValue, { color: colors.text }]}>{formatMoney(data.net_sales)}</Text>
-          <Text style={styles.cardTrendGreen}>+18.4% vs April</Text>
+          <Text style={[styles.cardValue, { color: colors.text }]}>{formatMoney(data?.net_sales || 0)}</Text>
         </View>
 
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
@@ -119,8 +96,7 @@ export default function AnalysisScreen() {
             <Text style={[styles.cardLabel, { color: colors.textMuted }]}>Transactions</Text>
             <Text style={styles.arrowUp}>↗</Text>
           </View>
-          <Text style={[styles.cardValue, { color: colors.text }]}>{data.transactions.toLocaleString()}</Text>
-          <Text style={styles.cardTrendGreen}>+142 this month</Text>
+          <Text style={[styles.cardValue, { color: colors.text }]}>{(data?.transactions || 0).toLocaleString()}</Text>
         </View>
 
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
@@ -128,8 +104,7 @@ export default function AnalysisScreen() {
             <Text style={[styles.cardLabel, { color: colors.textMuted }]}>Average bill</Text>
             <Text style={styles.arrowUp}>↗</Text>
           </View>
-          <Text style={[styles.cardValue, { color: colors.text }]}>{formatMoney(data.avg_bill)}</Text>
-          <Text style={styles.cardTrendGreen}>+7.2% vs April</Text>
+          <Text style={[styles.cardValue, { color: colors.text }]}>{formatMoney(data?.avg_bill || 0)}</Text>
         </View>
 
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
@@ -137,8 +112,8 @@ export default function AnalysisScreen() {
             <Text style={[styles.cardLabel, { color: colors.textMuted }]}>Gross profit</Text>
             <Text style={styles.arrowUpBlue}>↗</Text>
           </View>
-          <Text style={[styles.cardValue, { color: colors.text }]}>{formatMoney(data.gross_profit)}</Text>
-          <Text style={[styles.cardSub, { color: colors.textMuted }]}>{data.profit_margin}% margin</Text>
+          <Text style={[styles.cardValue, { color: colors.text }]}>{formatMoney(data?.gross_profit || 0)}</Text>
+          <Text style={[styles.cardSub, { color: colors.textMuted }]}>{data?.profit_margin || 0}% margin</Text>
         </View>
 
         {/* Weekly Sales Chart */}
@@ -148,13 +123,10 @@ export default function AnalysisScreen() {
               <Text style={[styles.chartTitle, { color: colors.text }]}>Weekly sales</Text>
               <Text style={[styles.chartSub, { color: colors.textMuted }]}>Revenue collected in PKR</Text>
             </View>
-            <View style={styles.badgeGreen}>
-              <Text style={styles.badgeGreenText}>+18.4%</Text>
-            </View>
           </View>
 
           <View style={styles.chartContainer}>
-            {(data.weekly_sales || WEEKLY_DATA).map((item, index) => (
+            {(data?.weekly_sales || []).map((item, index) => (
               <View key={index} style={styles.barCol}>
                 <View style={[styles.barTrack, { backgroundColor: colors.surfaceSubtle }]}>
                   <View style={[styles.barFill, { height: `${item.value}%`, backgroundColor: colors.primary }]} />
