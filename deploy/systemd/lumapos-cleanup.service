@@ -6,6 +6,7 @@ After=network.target postgresql.service
 Type=oneshot
 User=deploy
 WorkingDirectory=/home/deploy/lumapos/backend
+EnvironmentFile=/home/deploy/lumapos/backend/.env
 ExecStart=/home/deploy/lumapos/backend/.venv/bin/python -m app.cli cleanup-ephemeral-data
 StandardOutput=journal
 StandardError=journal
