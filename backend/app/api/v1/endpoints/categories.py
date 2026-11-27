@@ -114,7 +114,7 @@ async def update_category(
 async def delete_category(
     category_id: int,
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
     action: Optional[str] = Query(default=None, description="Action: 'move_to_general' or 'delete_products'"),
     reassign_to_general: bool = Query(default=False, description="Legacy flag for move_to_general"),
 ) -> Response:
