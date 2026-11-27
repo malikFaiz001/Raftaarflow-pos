@@ -10,6 +10,8 @@ import jwt
 from app.core.config import settings
 
 _hasher = PasswordHasher()
+# Pre-computed dummy Argon2id hash for constant-time authentication and timing attack mitigation
+DUMMY_ARGON2_HASH = "$argon2id$v=19$m=65536,t=3,p=4$Ol8CLusr+99G+oonD04lxw$o6CX0pgXJAUG5xGVcKqoZUTXwD6OiTROVErxI35ro4k"
 
 
 def hash_password(password: str) -> str:

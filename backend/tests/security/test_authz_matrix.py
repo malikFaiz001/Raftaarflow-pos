@@ -474,6 +474,30 @@ async def test_authz_cost_and_profit_protection_from_cashiers(client, auth_matri
     assert data_manager.get("total_cost") is not None
 
 
+@pytest.mark.asyncio
+async def test_constant_time_login_verification(client, monkeypatch):
+    """Verify that password hashing is executed even for non-existent users to prevent username enumeration."""
+    import app.services.auth_service as auth_svc_mod
+    verify_calls = []
+    original_verify = auth_svc_mod.verify_password
+
+    def tracked_verify(plain, hashed):
+        verify_calls.append((plain, hashed))
+        return original_verify(plain, hashed)
+
+    monkeypatch.setattr(auth_svc_mod, "verify_password", tracked_verify)
+
+    # Attempt login with non-existent user
+    res = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "completely_nonexistent_user", "password": "SecretPassword123!"},
+    )
+    assert res.status_code == 401
+    assert len(verify_calls) == 1, "Expected verify_password to be called for dummy constant-time protection"
+    assert verify_calls[0][0] == "SecretPassword123!"
+
+
+
 
 
 

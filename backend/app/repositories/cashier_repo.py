@@ -61,11 +61,18 @@ class CashierRepository:
             cashier.last_login_at = login_time or datetime.now(timezone.utc)
             await self.session.flush()
 
-    async def revoke_token(self, jti: str, cashier_id: int, expires_at: datetime) -> None:
+    async def revoke_token(
+        self,
+        jti: str,
+        cashier_id: int,
+        expires_at: datetime,
+        revoked_at: Optional[datetime] = None,
+    ) -> None:
         revoked = RevokedToken(
             jti=jti,
             cashier_id=cashier_id,
             expires_at=expires_at,
+            revoked_at=revoked_at or datetime.now(timezone.utc),
         )
         self.session.add(revoked)
         await self.session.flush()

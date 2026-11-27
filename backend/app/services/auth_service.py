@@ -18,6 +18,7 @@ from app.core.exceptions import (
     ValidationException,
 )
 from app.core.security import (
+    DUMMY_ARGON2_HASH,
     create_access_token,
     decode_access_token,
     hash_password,
@@ -87,8 +88,12 @@ class AuthService:
                 await self.session.flush()
 
         cashier = await self.repo.get_by_username(username)
-        # Uniform validation: do not leak whether username exists or password was wrong
-        if cashier is None or not verify_password(password, cashier.password_hash):
+        # Constant-time verification: always execute Argon2id verification even if user does not exist
+        # to prevent username enumeration via response timing discrepancy.
+        target_hash = cashier.password_hash if cashier is not None else DUMMY_ARGON2_HASH
+        is_valid_pwd = verify_password(password, target_hash)
+
+        if cashier is None or not is_valid_pwd:
             lockout_max = settings.lockout_max_attempts
             lockout_sec = settings.lockout_duration_seconds
 
@@ -580,11 +585,15 @@ class AuthService:
         # Update password hash
         caller.password_hash = hash_password(new_password)
 
+        now = datetime.now(timezone.utc)
         # Invalidate all prior sessions via user-wide marker
+        # revoked_at is placed 1 second prior so the fresh token issued immediately afterwards (iat = now)
+        # is not self-revoked by the marker comparison (iat <= marker.revoked_at).
         await self.repo.revoke_token(
             jti=f"ALL:{caller.id}",
             cashier_id=caller.id,
-            expires_at=datetime.now(timezone.utc) + timedelta(days=30),
+            expires_at=now + timedelta(days=30),
+            revoked_at=now - timedelta(seconds=1),
         )
 
         # Issue fresh access token
