@@ -30,8 +30,10 @@ except OSError:
 # 2 MB limit
 MAX_FILE_SIZE = 2 * 1024 * 1024  # 2 MB
 
-# Maximum dimensions
-MAX_DIMENSION = 1024
+# Maximum total pixels: 4 Megapixels (~4 * 1024 * 1024 pixels)
+# Accommodates wide banners and high-resolution logos (e.g. 1500x800 = 1.2 MP)
+MAX_IMAGE_PIXELS = 4 * 1024 * 1024
+MAX_DIMENSION = 2048
 
 
 def verify_magic_bytes(raw_bytes: bytes) -> Optional[str]:
@@ -99,12 +101,17 @@ def is_valid_image_file(file_path: Path) -> Optional[str]:
 
     Uses Pillow to open the image and verify its format and dimensions.
     Returns the format string ("JPEG" or "PNG") on success, or None
-    if the file is not a valid supported image, or if dimensions
-    exceed the maximum allowed (1024 × 1024).
+    if the file is not a valid supported image, or if total pixels
+    exceed the maximum allowed (4 MP).
 
     The caller must ensure the file exists and is readable.
     """
     from PIL import Image  # type: ignore
+    from PIL.Image import DecompressionBombError, DecompressionBombWarning
+    import warnings
+
+    Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+    warnings.simplefilter("error", DecompressionBombWarning)
 
     try:
         with Image.open(file_path) as img:
@@ -112,8 +119,8 @@ def is_valid_image_file(file_path: Path) -> Optional[str]:
             if fmt not in ("JPEG", "PNG"):
                 return None
             width, height = img.size
-            if width > MAX_DIMENSION or height > MAX_DIMENSION:
+            if (width * height) > MAX_IMAGE_PIXELS:
                 return None
             return fmt
-    except Exception:
+    except (DecompressionBombError, DecompressionBombWarning, Exception):
         return None

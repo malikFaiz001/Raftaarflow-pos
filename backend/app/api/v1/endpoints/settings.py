@@ -116,7 +116,7 @@ async def get_shop_logo(
     "/logo",
     response_model=ShopSettingsResponse,
     summary="Upload Shop Logo",
-    description="Upload a shop logo image (JPEG or PNG, max 2 MB, max 1024x1024). Requires Manager or Owner role.",
+    description="Upload a shop logo image (JPEG or PNG, max 2 MB, max 4 MP). Requires Manager or Owner role.",
 )
 async def upload_logo(
     logo: UploadFile = File(...),
@@ -128,8 +128,8 @@ async def upload_logo(
     - Multipart form-field name: ``logo``
     - Accepted MIME types: ``image/jpeg``, ``image/pjpeg``, ``image/png``
     - Maximum file size: 2 MB
-    - Maximum dimensions: 1024 x 1024 pixels
-    - Actual image content is validated (not just MIME type or filename)
+    - Maximum resolution: 4 Megapixels (accommodates 1500x800 and high-res logos)
+    - Actual image content is validated and safely re-encoded (strips polyglots/EXIF)
     - Returns the updated ``ShopSettingsResponse`` with the new ``logo_url``.
     """
     # Read the uploaded content into memory

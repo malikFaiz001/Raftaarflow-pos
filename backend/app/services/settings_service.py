@@ -157,11 +157,17 @@ class SettingsService:
                 detail="File too large. Maximum size is 2 MB.",
             )
 
-        # --- validate actual image content using Pillow ---
+        # --- validate actual image content using Pillow with DecompressionBomb protection ---
         try:
             from PIL import Image
+            from PIL.Image import DecompressionBombError, DecompressionBombWarning
+            import warnings
+
+            Image.MAX_IMAGE_PIXELS = 4 * 1024 * 1024
+            warnings.simplefilter("error", DecompressionBombWarning)
 
             img = Image.open(io.BytesIO(raw_bytes))
+            img.load()  # Ensure image data is decoded to catch bombs and corrupt data
             fmt = img.format
             if fmt not in ("JPEG", "PNG"):
                 raise HTTPException(
@@ -169,11 +175,16 @@ class SettingsService:
                     detail="Invalid image content. Only valid JPEG and PNG files are accepted.",
                 )
             width, height = img.size
-            if width > 1024 or height > 1024:
+            if (width * height) > 4 * 1024 * 1024:
                 raise HTTPException(
                     status_code=400,
-                    detail="Image dimensions exceed maximum of 1024 x 1024 pixels.",
+                    detail="Image resolution exceeds maximum allowed size of 4 megapixels.",
                 )
+        except (DecompressionBombError, DecompressionBombWarning):
+            raise HTTPException(
+                status_code=400,
+                detail="Image exceeds maximum pixel limit or is a potential decompression bomb.",
+            )
         except HTTPException:
             raise
         except Exception:
@@ -188,9 +199,12 @@ class SettingsService:
 
         file_path = path_for(safe_name)
 
+        # --- Re-encode image through Pillow to strip polyglot payloads/EXIF and safely serialize ---
         try:
-            with open(file_path, "wb") as f:
-                f.write(raw_bytes)
+            save_format = "PNG" if fmt == "PNG" else "JPEG"
+            if save_format == "JPEG" and img.mode in ("RGBA", "P"):
+                img = img.convert("RGB")
+            img.save(file_path, format=save_format)
         except Exception:
             raise HTTPException(
                 status_code=500,

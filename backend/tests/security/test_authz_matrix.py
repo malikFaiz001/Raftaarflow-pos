@@ -631,3 +631,53 @@ async def test_authz_cross_tenant_sale_isolation(client, auth_matrix_setup):
     # Shop 2 owner attempts to read Shop 1 sale (110001)
     res = await client.get("/api/v1/sales/110001", headers=auth_header(token_shop2))
     assert res.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_logo_upload_1500x800_allowed(client, auth_matrix_setup):
+    """1500x800 logo (1.2 MP) is within the 4 MP limit and must succeed."""
+    import io
+    from PIL import Image
+
+    token_manager = auth_matrix_setup["manager"]
+    buf = io.BytesIO()
+    # Create valid 1500x800 image
+    img = Image.new("RGB", (1500, 800), color="blue")
+    img.save(buf, format="PNG")
+    png_bytes = buf.getvalue()
+
+    files = {"logo": ("banner_logo.png", io.BytesIO(png_bytes), "image/png")}
+    res = await client.post(
+        "/api/v1/settings/logo",
+        headers=auth_header(token_manager),
+        files=files,
+    )
+    assert res.status_code == 200, f"Expected 200 for 1500x800 logo, got {res.status_code}: {res.text}"
+    data = res.json()
+    assert data["logo_url"] is not None
+    assert data["logo_url"].endswith(".png")
+
+
+@pytest.mark.asyncio
+async def test_logo_upload_decompression_bomb_rejected(client, auth_matrix_setup):
+    """Images exceeding 4 MP limit must return a clean 400 Bad Request, not 500 Internal Server Error."""
+    import io
+    from PIL import Image
+
+    token_manager = auth_matrix_setup["manager"]
+    buf = io.BytesIO()
+    # 2500x2000 = 5,000,000 pixels (> 4 MP = 4,194,304)
+    img = Image.new("RGB", (2500, 2000), color="red")
+    img.save(buf, format="PNG")
+    png_bytes = buf.getvalue()
+
+    files = {"logo": ("oversize_bomb.png", io.BytesIO(png_bytes), "image/png")}
+    res = await client.post(
+        "/api/v1/settings/logo",
+        headers=auth_header(token_manager),
+        files=files,
+    )
+    assert res.status_code == 400, f"Expected clean 400 for image exceeding 4 MP limit, got {res.status_code}: {res.text}"
+    detail = res.json().get("detail", "")
+    assert "4 megapixels" in detail or "exceeds" in detail.lower()
+
