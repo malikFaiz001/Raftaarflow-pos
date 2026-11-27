@@ -8,6 +8,7 @@ Tests endpoints across 5 principal contexts:
 5. Cross-Shop Owner (Shop 2)  -> HTTP 404 for Shop 1 entities (IDOR protection) or returns isolated Shop 2 data
 """
 
+from datetime import datetime, timezone
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
@@ -411,6 +412,101 @@ async def test_authz_staff_deactivation_and_immediate_cutoff(client, auth_matrix
     # Charlie's existing token MUST now be rejected immediately
     res_after = await client.get("/api/v1/auth/me", headers=auth_header(token_cashier))
     assert res_after.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_authz_staff_deactivation_guardrails(client, auth_matrix_setup):
+    """Guard rails: no self-deactivation, no deactivating last owner, managers cannot touch owners/managers."""
+    token_owner = auth_matrix_setup["owner"]      # ID 111, role owner
+    token_manager = auth_matrix_setup["manager"]  # ID 112, role manager
+    token_cashier = auth_matrix_setup["cashier"]  # ID 113, role cashier
+
+    # 1. Self-deactivation guard rail: Owner cannot deactivate themselves
+    res_self = await client.patch(
+        "/api/v1/auth/staff/111",
+        json={"is_active": False},
+        headers=auth_header(token_owner),
+    )
+    assert res_self.status_code in (400, 422), f"Expected validation failure for self-deactivation, got {res_self.status_code}"
+    assert "cannot deactivate your own account" in res_self.json().get("detail", "").lower()
+
+    # 2. Manager-touch guard rail: Manager cannot deactivate or modify an Owner
+    res_mgr_on_owner = await client.patch(
+        "/api/v1/auth/staff/111",
+        json={"is_active": False},
+        headers=auth_header(token_manager),
+    )
+    assert res_mgr_on_owner.status_code == 403
+    assert "Managers cannot modify other managers or owners" in res_mgr_on_owner.json().get("detail", "")
+
+    # 3. Manager-touch guard rail: Manager cannot modify another manager (or self)
+    res_mgr_on_mgr = await client.patch(
+        "/api/v1/auth/staff/112",
+        json={"is_active": False},
+        headers=auth_header(token_manager),
+    )
+    assert res_mgr_on_mgr.status_code in (400, 403, 422)
+
+    # 4. Last-owner guard rail:
+    # Insert a second owner (114) via database to test multi-owner vs single-owner edge cases
+    admin_engine = create_async_engine(settings.database_admin_url, isolation_level="AUTOCOMMIT")
+    async with admin_engine.connect() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO cashiers (id, shop_id, username, name, password_hash, role, is_active) OVERRIDING SYSTEM VALUE "
+                "VALUES (114, 11, 'owner_secondary', 'Secondary Owner', :pwd, 'owner', TRUE) "
+                "ON CONFLICT (id) DO UPDATE SET is_active = TRUE;"
+            ),
+            {"pwd": hash_password("SecurePass123!")},
+        )
+    await admin_engine.dispose()
+
+    # Owner 1 (111) deactivates Owner 2 (114) -> 200 OK (allowed because Owner 1 remains active)
+    res_deact_owner2 = await client.patch(
+        "/api/v1/auth/staff/114",
+        json={"is_active": False},
+        headers=auth_header(token_owner),
+    )
+    assert res_deact_owner2.status_code == 200
+    assert res_deact_owner2.json()["is_active"] is False
+
+    # Now Owner 2 (114) is inactive. There is only ONE active owner left (Owner 111).
+    # Create token for Owner 2 (with is_active=True temporarily set in DB for simulation of last-owner deactivation attempt)
+    # Re-activate Owner 2 in DB so there are 2 owners
+    admin_engine = create_async_engine(settings.database_admin_url, isolation_level="AUTOCOMMIT")
+    async with admin_engine.connect() as conn:
+        await conn.execute(text("UPDATE cashiers SET is_active = TRUE WHERE id = 114;"))
+    await admin_engine.dispose()
+
+    # Create token for Owner 2 with iat in the future so it's after the revocation timestamp
+    future_iat = int(datetime.now(timezone.utc).timestamp()) + 5
+    token_owner2, _ = create_access_token(
+        {"sub": "114", "username": "owner_secondary", "role": "owner", "shop_id": 11, "iat": future_iat}
+    )
+
+    # Owner 2 deactivates Owner 1 -> 200 OK (allowed because Owner 2 is active)
+    res_deact_owner1 = await client.patch(
+        "/api/v1/auth/staff/111",
+        json={"is_active": False},
+        headers=auth_header(token_owner2),
+    )
+    assert res_deact_owner1.status_code == 200
+
+    # Now Owner 2 is the ONLY active owner left in Shop 11!
+    # Any attempt by Owner 2 to deactivate the only active owner must be blocked
+    res_last_owner = await client.patch(
+        "/api/v1/auth/staff/114",
+        json={"is_active": False},
+        headers=auth_header(token_owner2),
+    )
+    assert res_last_owner.status_code in (400, 422)
+
+    # Clean up: reactivate Owner 111 for subsequent tests
+    admin_engine = create_async_engine(settings.database_admin_url, isolation_level="AUTOCOMMIT")
+    async with admin_engine.connect() as conn:
+        await conn.execute(text("UPDATE cashiers SET is_active = TRUE WHERE id = 111;"))
+    await admin_engine.dispose()
+
 
 
 @pytest.mark.asyncio

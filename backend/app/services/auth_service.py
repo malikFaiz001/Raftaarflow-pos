@@ -585,6 +585,17 @@ class AuthService:
         if caller.role == "manager" and staff.role in ("owner", "manager"):
             raise ForbiddenException("Managers cannot modify other managers or owners")
 
+        # Guard rail: Cannot deactivate the only active owner in the shop
+        if staff.role == "owner" and is_active is False:
+            stmt = select(func.count(Cashier.id)).where(
+                Cashier.shop_id == caller.shop_id,
+                Cashier.role == "owner",
+                Cashier.is_active == True,
+            )
+            active_owners_count = await self.session.scalar(stmt)
+            if active_owners_count is not None and active_owners_count <= 1:
+                raise ValidationException("Cannot deactivate the only active owner account")
+
         if role is not None:
             if caller.role != "owner":
                 raise ForbiddenException("Only shop owners can change staff roles")
