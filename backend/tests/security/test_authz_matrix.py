@@ -497,6 +497,68 @@ async def test_constant_time_login_verification(client, monkeypatch):
     assert verify_calls[0][0] == "SecretPassword123!"
 
 
+@pytest.mark.asyncio
+async def test_login_progressive_lockout(client, auth_matrix_setup):
+    """Failed login attempts must trigger progressive temporary lockout (15s base delay) instead of hard/permanent 15min lock."""
+    # Attempt 4 failed logins
+    for i in range(4):
+        res = await client.post(
+            "/api/v1/auth/login",
+            json={"username": "cashier_alpha", "password": f"WrongPass{i}!"},
+        )
+        assert res.status_code == 401
+
+    # 5th failed attempt triggers first progressive lockout (15s)
+    res_5th = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "cashier_alpha", "password": "WrongPass5!"},
+    )
+    assert res_5th.status_code == 429
+    detail = res_5th.json().get("detail", {})
+    msg = detail.get("message", "") if isinstance(detail, dict) else str(detail)
+    retry_sec = detail.get("retry_after_seconds") if isinstance(detail, dict) else None
+    assert "15 seconds" in msg or "locked" in msg.lower()
+    assert retry_sec == 15
+
+
+@pytest.mark.asyncio
+async def test_db_backed_registration_rate_limiting(client, auth_matrix_setup):
+    """Registration endpoint must enforce DB-backed rate limiting per IP."""
+    test_ip = "192.168.1.100"
+    headers = {"X-Forwarded-For": test_ip}
+
+    # 5 registrations from this IP
+    for i in range(5):
+        res = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "name": f"User Test {i}",
+                "username": f"user_db_rate_{i}",
+                "password": "ValidPassword123!",
+                "shop_name": f"Shop DB Rate {i}",
+            },
+            headers=headers,
+        )
+        assert res.status_code == 201
+
+    # 6th registration from the same IP must be rate limited (429)
+    res_6th = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "User Test 6",
+            "username": "user_db_rate_6",
+            "password": "ValidPassword123!",
+            "shop_name": "Shop DB Rate 6",
+        },
+        headers=headers,
+    )
+    assert res_6th.status_code == 429
+    detail_6th = res_6th.json().get("detail", {})
+    msg_6th = detail_6th.get("message", "") if isinstance(detail_6th, dict) else str(detail_6th)
+    assert "Too many registration requests" in msg_6th
+
+
+
 
 
 

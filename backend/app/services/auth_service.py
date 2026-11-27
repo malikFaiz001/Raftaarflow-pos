@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 import jwt
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,14 +27,11 @@ from app.core.security import (
 from app.models.audit_log import AuditLog
 from app.models.cashier import Cashier
 from app.models.login_attempt import LoginAttempt
+from app.models.registration_attempt import RegistrationAttempt
 from app.models.shop import Shop
 from app.repositories.cashier_repo import CashierRepository
 from app.schemas.auth import CashierResponse, LogoutResponse, TokenResponse
 from app.schemas.shop import ShopResponse
-
-# In-memory registration attempt tracker for IP rate limiting
-_registration_attempts: dict[str, list[float]] = {}
-
 
 class AuthService:
     def __init__(self, session: AsyncSession) -> None:
@@ -43,8 +40,16 @@ class AuthService:
 
     @classmethod
     def reset_rate_limits(cls) -> None:
-        """Clear active registration throttles."""
-        _registration_attempts.clear()
+        """Clear in-memory trackers if any."""
+        pass
+
+    async def clear_registration_attempts(self, client_ip: Optional[str] = None) -> None:
+        """Clear database-backed registration attempts."""
+        stmt = delete(RegistrationAttempt)
+        if client_ip:
+            stmt = stmt.where(RegistrationAttempt.client_ip == client_ip)
+        await self.session.execute(stmt)
+        await self.session.flush()
 
     async def clear_login_attempts(self, username: Optional[str] = None, client_ip: Optional[str] = None) -> None:
         """Clear database-backed login attempts (A2)."""
@@ -95,7 +100,11 @@ class AuthService:
 
         if cashier is None or not is_valid_pwd:
             lockout_max = settings.lockout_max_attempts
-            lockout_sec = settings.lockout_duration_seconds
+            # Progressive lockout: base delay starts at 15s, doubling on each subsequent failure
+            # up to settings.lockout_duration_seconds.
+            # 5th attempt: 15s; 6th: 30s; 7th: 60s; 8th: 120s; 9th: 240s; 10th+: up to lockout_duration_seconds
+            base_delay = 15
+            max_delay = settings.lockout_duration_seconds
 
             if record is None:
                 record = LoginAttempt(
@@ -112,11 +121,13 @@ class AuthService:
                 record.last_failed_at = now
 
             if record.failed_count >= lockout_max:
-                record.locked_until = now + timedelta(seconds=lockout_sec)
+                exponent = min(record.failed_count - lockout_max, 6)
+                delay_sec = min(base_delay * (2 ** exponent), max_delay)
+                record.locked_until = now + timedelta(seconds=delay_sec)
                 await self.session.commit()
                 raise RateLimitException(
-                    f"Too many failed login attempts. Account locked for {lockout_sec} seconds.",
-                    retry_after_seconds=lockout_sec,
+                    f"Too many failed login attempts. Account locked for {delay_sec} seconds.",
+                    retry_after_seconds=delay_sec,
                 )
             await self.session.commit()
             raise AuthenticationException("Invalid username or password")
@@ -177,20 +188,47 @@ class AuthService:
         client_ip: str = "127.0.0.1",
     ) -> CashierResponse:
         """Register a new cashier account with open self-registration, rate-limited by client IP."""
-        now = datetime.now(timezone.utc).timestamp()
+        now = datetime.now(timezone.utc)
         window = settings.registration_window_seconds
         max_reg = settings.registration_max_per_ip
-        reg_times = _registration_attempts.get(client_ip, [])
-        reg_times = [t for t in reg_times if now - t < window]
-        if len(reg_times) >= max_reg:
-            oldest = reg_times[0]
-            retry_after = max(1, int(window - (now - oldest)))
+        cutoff = now - timedelta(seconds=window)
+
+        # 1. DB-backed registration rate limiting by IP across workers and restarts
+        stmt_count = select(func.count(RegistrationAttempt.id)).where(
+            RegistrationAttempt.client_ip == client_ip,
+            RegistrationAttempt.attempted_at >= cutoff,
+        )
+        count_res = await self.session.execute(stmt_count)
+        attempt_count = count_res.scalar_one()
+
+        if attempt_count >= max_reg:
+            stmt_oldest = (
+                select(RegistrationAttempt.attempted_at)
+                .where(
+                    RegistrationAttempt.client_ip == client_ip,
+                    RegistrationAttempt.attempted_at >= cutoff,
+                )
+                .order_by(RegistrationAttempt.attempted_at.asc())
+                .limit(1)
+            )
+            oldest_res = await self.session.execute(stmt_oldest)
+            oldest_at = oldest_res.scalar_one_or_none()
+            if oldest_at:
+                elapsed = (now - oldest_at).total_seconds()
+                retry_after = max(1, int(window - elapsed))
+            else:
+                retry_after = window
             raise RateLimitException(
                 f"Too many registration requests from this network. Please try again in {retry_after} seconds.",
                 retry_after_seconds=retry_after,
             )
-        reg_times.append(now)
-        _registration_attempts[client_ip] = reg_times
+
+        reg_attempt = RegistrationAttempt(
+            client_ip=client_ip,
+            attempted_at=now,
+        )
+        self.session.add(reg_attempt)
+        await self.session.flush()
 
         normalized_username = username.strip().lower()
         trimmed_name = name.strip()
@@ -587,22 +625,21 @@ class AuthService:
 
         now = datetime.now(timezone.utc)
         # Invalidate all prior sessions via user-wide marker
-        # revoked_at is placed 1 second prior so the fresh token issued immediately afterwards (iat = now)
-        # is not self-revoked by the marker comparison (iat <= marker.revoked_at).
         await self.repo.revoke_token(
             jti=f"ALL:{caller.id}",
             cashier_id=caller.id,
             expires_at=now + timedelta(days=30),
-            revoked_at=now - timedelta(seconds=1),
+            revoked_at=now,
         )
 
-        # Issue fresh access token
+        # Issue fresh access token with iat ahead of revocation marker
         access_token, _ = create_access_token(
             {
                 "sub": str(caller.id),
                 "username": caller.username,
                 "shop_id": caller.shop_id,
                 "role": caller.role,
+                "iat": now + timedelta(seconds=1),
             }
         )
 

@@ -44,9 +44,11 @@ def create_access_token(
         expire = now + timedelta(minutes=settings.jwt_access_token_expire_minutes)
 
     jti = str(uuid.uuid4())
+    token_iat = data.get("iat", now)
+    to_encode = data.copy()
     to_encode.update({
         "exp": expire,
-        "iat": now,
+        "iat": token_iat,
         "jti": jti,
     })
 
@@ -68,6 +70,7 @@ def decode_access_token(token: str) -> Dict[str, Any]:
         token,
         settings.jwt_secret_key,
         algorithms=[settings.jwt_algorithm],
+        leeway=10,
     )
 
 

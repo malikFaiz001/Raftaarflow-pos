@@ -68,13 +68,18 @@ class CashierRepository:
         expires_at: datetime,
         revoked_at: Optional[datetime] = None,
     ) -> None:
-        revoked = RevokedToken(
-            jti=jti,
-            cashier_id=cashier_id,
-            expires_at=expires_at,
-            revoked_at=revoked_at or datetime.now(timezone.utc),
-        )
-        self.session.add(revoked)
+        existing = await self.session.get(RevokedToken, jti)
+        if existing is not None:
+            existing.expires_at = expires_at
+            existing.revoked_at = revoked_at or datetime.now(timezone.utc)
+        else:
+            revoked = RevokedToken(
+                jti=jti,
+                cashier_id=cashier_id,
+                expires_at=expires_at,
+                revoked_at=revoked_at or datetime.now(timezone.utc),
+            )
+            self.session.add(revoked)
         await self.session.flush()
 
     async def is_token_revoked(

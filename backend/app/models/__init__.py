@@ -13,6 +13,7 @@ from app.models.cash_session import CashSession, CashMovement
 from app.models.sale_return import SaleReturn, SaleReturnItem
 from app.models.audit_log import AuditLog
 from app.models.login_attempt import LoginAttempt
+from app.models.registration_attempt import RegistrationAttempt
 
 __all__ = [
     "Base",
@@ -32,4 +33,5 @@ __all__ = [
     "SaleReturnItem",
     "AuditLog",
     "LoginAttempt",
+    "RegistrationAttempt",
 ]
