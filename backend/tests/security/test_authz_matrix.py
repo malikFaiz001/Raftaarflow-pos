@@ -773,4 +773,58 @@ async def test_cash_session_close_and_payout_authorization(client, auth_matrix_s
     assert res_close_auth.json()["status"] == "closed"
 
 
+@pytest.mark.asyncio
+async def test_cash_movement_request_validation(client, auth_matrix_setup):
+    """Verify CashMovementRequest enforces amount > 0.00 and movement_type as Literal['PAY_IN', 'PAY_OUT']."""
+    token_manager = auth_matrix_setup["manager"]
+
+    # Open a new session for testing validation
+    res_open = await client.post(
+        "/api/v1/cash-sessions/open",
+        json={"opening_float": "500.00"},
+        headers=auth_header(token_manager),
+    )
+    sess_id = res_open.json()["id"]
+
+    # 1. Zero amount (0.00) must fail validation (HTTP 422)
+    res_zero = await client.post(
+        f"/api/v1/cash-sessions/{sess_id}/movements",
+        json={"movement_type": "PAY_IN", "amount": "0.00", "reason": "Zero amount test"},
+        headers=auth_header(token_manager),
+    )
+    assert res_zero.status_code == 422, f"Expected 422 for zero amount, got {res_zero.status_code}"
+
+    # 2. Negative amount (-10.00) must fail validation (HTTP 422)
+    res_neg = await client.post(
+        f"/api/v1/cash-sessions/{sess_id}/movements",
+        json={"movement_type": "PAY_OUT", "amount": "-10.00", "reason": "Negative amount test"},
+        headers=auth_header(token_manager),
+    )
+    assert res_neg.status_code == 422, f"Expected 422 for negative amount, got {res_neg.status_code}"
+
+    # 3. Invalid movement_type ('INVALID_TYPE') must fail validation (HTTP 422)
+    res_bad_type = await client.post(
+        f"/api/v1/cash-sessions/{sess_id}/movements",
+        json={"movement_type": "INVALID_TYPE", "amount": "50.00", "reason": "Bad type test"},
+        headers=auth_header(token_manager),
+    )
+    assert res_bad_type.status_code == 422, f"Expected 422 for invalid movement type, got {res_bad_type.status_code}"
+
+    # 4. Valid movement_type and positive amount succeeds (HTTP 201)
+    res_valid = await client.post(
+        f"/api/v1/cash-sessions/{sess_id}/movements",
+        json={"movement_type": "PAY_IN", "amount": "50.00", "reason": "Valid pay in"},
+        headers=auth_header(token_manager),
+    )
+    assert res_valid.status_code == 201, f"Expected 201 for valid movement, got {res_valid.status_code}"
+
+    # Clean up by closing session
+    await client.post(
+        f"/api/v1/cash-sessions/{sess_id}/close",
+        json={"closing_counted_cash": "550.00"},
+        headers=auth_header(token_manager),
+    )
+
+
+
 

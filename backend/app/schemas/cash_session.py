@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from decimal import Decimal
-from typing import List, Optional
+from typing import Any, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.common import MoneyAmount
@@ -41,19 +41,20 @@ class CashSessionCloseRequest(BaseModel):
 class CashMovementRequest(BaseModel):
     """Payload to record a manual cash intake or pay-out."""
 
-    movement_type: str = Field(..., description="Must be 'PAY_IN' or 'PAY_OUT'")
-    amount: MoneyAmount = Field(..., description="Amount of cash moved (> 0.00)")
+    movement_type: Literal["PAY_IN", "PAY_OUT"] = Field(..., description="Must be 'PAY_IN' or 'PAY_OUT'")
+    amount: MoneyAmount = Field(..., gt=Decimal("0.00"), description="Amount of cash moved (> 0.00)")
     reason: str = Field(..., min_length=1, max_length=255, description="Explanation for the cash movement")
     reference_id: Optional[str] = Field(default=None, max_length=64, description="Optional receipt or receipt voucher number")
     idempotency_key: Optional[str] = Field(default=None, max_length=64, description="Client idempotency key (UUIDv4 recommended)")
 
-    @field_validator("movement_type")
+    @field_validator("movement_type", mode="before")
     @classmethod
-    def validate_type(cls, v: str) -> str:
-        upper = v.strip().upper()
-        if upper not in ("PAY_IN", "PAY_OUT"):
-            raise ValueError("movement_type must be either 'PAY_IN' or 'PAY_OUT'")
-        return upper
+    def validate_type(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            upper = v.strip().upper()
+            if upper in ("PAY_IN", "PAY_OUT"):
+                return upper
+        return v
 
     @field_validator("reason")
     @classmethod
