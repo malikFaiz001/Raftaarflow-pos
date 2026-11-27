@@ -14,6 +14,8 @@ class CashSessionOpenRequest(BaseModel):
     opening_float: MoneyAmount = Field(default=Decimal("0.00"), description="Opening cash float amount (>= 0.00)")
     notes: Optional[str] = Field(default=None, max_length=500, description="Optional opening notes")
 
+    model_config = ConfigDict(extra="forbid")
+
 
 class CashSessionCloseRequest(BaseModel):
     """Payload to close an active cash drawer session and count cash."""
@@ -27,6 +29,8 @@ class CashSessionCloseRequest(BaseModel):
         description="Alias for closing_counted_cash sent by mobile clients"
     )
     notes: Optional[str] = Field(default=None, max_length=500, description="Optional closing notes")
+
+    model_config = ConfigDict(extra="forbid")
 
     @model_validator(mode="after")
     def validate_and_resolve_count(self) -> "CashSessionCloseRequest":
@@ -46,6 +50,8 @@ class CashMovementRequest(BaseModel):
     reason: str = Field(..., min_length=1, max_length=255, description="Explanation for the cash movement")
     reference_id: Optional[str] = Field(default=None, max_length=64, description="Optional receipt or receipt voucher number")
     idempotency_key: Optional[str] = Field(default=None, max_length=64, description="Client idempotency key (UUIDv4 recommended)")
+
+    model_config = ConfigDict(extra="forbid")
 
     @field_validator("movement_type", mode="before")
     @classmethod

@@ -21,6 +21,8 @@ class CartItemRequest(BaseModel):
     is_custom: bool = Field(default=False, description="True for uncataloged items / services")
     bill_description: Optional[str] = Field(default=None, max_length=500, description="Optional bill-specific description (<= 50 words)")
 
+    model_config = ConfigDict(extra="forbid")
+
     @field_validator("bill_description")
     @classmethod
     def validate_bill_description(cls, v: Optional[str]) -> Optional[str]:
@@ -66,6 +68,8 @@ class CheckoutRequest(BaseModel):
     change_due: Optional[MoneyAmount] = Field(default=None, description="Change returned to customer")
     cash_session_id: Optional[int] = Field(default=None, description="Associated cash drawer session ID")
     items: List[CartItemRequest] = Field(..., min_length=1, max_length=500, description="Itemized cart lines")
+
+    model_config = ConfigDict(extra="forbid")
 
     @field_validator("idempotency_key")
     @classmethod

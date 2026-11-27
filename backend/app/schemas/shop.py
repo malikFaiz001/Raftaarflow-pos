@@ -32,7 +32,7 @@ class ShopUpdate(BaseModel):
     logo_url: Optional[str] = Field(default=None, max_length=500)
     timezone: Optional[str] = Field(default=None, max_length=50)
 
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
 
     @field_validator("logo_url")
     @classmethod

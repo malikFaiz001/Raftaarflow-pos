@@ -12,6 +12,8 @@ class CashierLoginRequest(BaseModel):
     username: str = Field(..., min_length=1, max_length=50, description="Cashier username")
     password: str = Field(..., min_length=1, description="Cashier password")
 
+    model_config = ConfigDict(extra="forbid")
+
     @field_validator("username")
     @classmethod
     def validate_username(cls, v: str) -> str:
@@ -26,6 +28,8 @@ class CashierRegistrationRequest(BaseModel):
 
     username: str = Field(..., min_length=1, max_length=50, description="Cashier username")
     password: str = Field(..., min_length=8, description="Cashier password (min 8 characters)")
+
+    model_config = ConfigDict(extra="forbid")
 
     @field_validator("username")
     @classmethod

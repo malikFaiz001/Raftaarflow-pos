@@ -18,6 +18,8 @@ class CategoryCreate(BaseModel):
     parent_id: Optional[int] = Field(default=None, description="Optional parent category ID for 2-level hierarchy")
     is_active: bool = Field(default=True, description="Whether the category is active")
 
+    model_config = ConfigDict(extra="forbid")
+
     @field_validator("name")
     @classmethod
     def validate_name(cls, v: str) -> str:
@@ -31,6 +33,8 @@ class CategoryUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=100, description="Updated category name")
     parent_id: Optional[int] = Field(default=None, description="Updated parent category ID")
     is_active: Optional[bool] = Field(default=None, description="Updated active status")
+
+    model_config = ConfigDict(extra="forbid")
 
     @field_validator("name")
     @classmethod
@@ -46,6 +50,8 @@ class CategoryUpdate(BaseModel):
 class CategoryResolveRequest(BaseModel):
     main_category: str = Field(min_length=1, max_length=100, description="Main category name")
     sub_category: Optional[str] = Field(default=None, max_length=100, description="Optional subcategory name")
+
+    model_config = ConfigDict(extra="forbid")
 
     @field_validator("main_category")
     @classmethod

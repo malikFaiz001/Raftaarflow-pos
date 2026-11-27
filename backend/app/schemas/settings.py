@@ -16,6 +16,8 @@ class ShopSettingsUpdate(BaseModel):
     warning_notice_days: Optional[int] = Field(default=None, ge=1, le=90, description="Days before retention cleanup to notify")
     retention_auto_purge: Optional[bool] = Field(default=None, description="Whether automatic purging is enabled (default False)")
 
+    model_config = ConfigDict(extra="forbid")
+
     @field_validator("timezone")
     @classmethod
     def validate_timezone(cls, v: Optional[str]) -> Optional[str]:

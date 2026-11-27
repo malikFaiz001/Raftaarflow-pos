@@ -16,6 +16,8 @@ class StockAdjustmentRequest(BaseModel):
         description="Optional reason or audit explanation for the adjustment",
     )
 
+    model_config = ConfigDict(extra="forbid")
+
     @field_validator("reason")
     @classmethod
     def validate_reason(cls, v: Optional[str]) -> Optional[str]:

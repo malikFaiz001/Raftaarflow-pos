@@ -78,6 +78,8 @@ class VariantCreate(BaseModel):
     description: Optional[str] = Field(default=None, max_length=255, description="Optional variant description (<= 30 words)")
     is_active: bool = Field(default=True, description="Whether variant is active")
 
+    model_config = ConfigDict(extra="forbid")
+
     @model_validator(mode="after")
     def sync_quantities_and_populate_sku(self) -> "VariantCreate":
         if not self.sku and self.barcode:
@@ -118,6 +120,8 @@ class ProductCreate(BaseModel):
     has_variants: bool = Field(default=False, description="Whether product has pack size variants")
     is_active: bool = Field(default=True, description="Whether the product is active")
     variants: Optional[List[VariantCreate]] = Field(default=None, description="Optional list of variants sharing product name")
+
+    model_config = ConfigDict(extra="forbid")
 
     @model_validator(mode="after")
     def sync_quantities_and_populate_sku(self) -> "ProductCreate":
@@ -190,6 +194,8 @@ class ProductUpdate(BaseModel):
     description: Optional[str] = Field(default=None, max_length=255, description="Updated description (<= 30 words)")
     is_active: Optional[bool] = Field(default=None, description="Updated active/archival status")
     version: Optional[int] = Field(default=None, ge=1, description="Expected product version for optimistic concurrency control")
+
+    model_config = ConfigDict(extra="forbid")
 
     @model_validator(mode="after")
     def sync_quantities_and_populate_sku(self) -> "ProductUpdate":

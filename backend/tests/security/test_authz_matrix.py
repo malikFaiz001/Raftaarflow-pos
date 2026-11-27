@@ -1049,6 +1049,45 @@ def test_authz_matrix_covers_all_app_routes():
     )
 
 
+@pytest.mark.asyncio
+async def test_request_schemas_reject_extra_fields(client, auth_matrix_setup):
+    """Verify that request schemas forbid unexpected fields to prevent mass-assignment attacks."""
+    token_cashier = auth_matrix_setup["cashier"]
+    token_manager = auth_matrix_setup["manager"]
+
+    # 1. LoginRequest with unexpected field
+    res_login = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "cashier_alpha", "password": "SecurePass123!", "extra_role": "admin", "is_admin": True},
+    )
+    assert res_login.status_code == 422, f"Expected 422 for extra fields on login, got {res_login.status_code}"
+
+    # 2. CategoryCreate with unexpected field
+    res_cat = await client.post(
+        "/api/v1/categories",
+        json={"name": "Valid Cat Name", "forbidden_field": "injected"},
+        headers=auth_header(token_manager),
+    )
+    assert res_cat.status_code == 422, f"Expected 422 for extra fields on category create, got {res_cat.status_code}"
+
+    # 3. ProductCreate with unexpected field
+    res_prod = await client.post(
+        "/api/v1/products",
+        json={"name": "Valid Prod", "sale_price": "10.00", "unit": "Piece", "malicious_attr": "hack"},
+        headers=auth_header(token_manager),
+    )
+    assert res_prod.status_code == 422, f"Expected 422 for extra fields on product create, got {res_prod.status_code}"
+
+    # 4. SettingsUpdate with unexpected field
+    res_settings = await client.put(
+        "/api/v1/settings",
+        json={"shop_name": "Valid Name", "admin_override": True},
+        headers=auth_header(token_manager),
+    )
+    assert res_settings.status_code == 422, f"Expected 422 for extra fields on settings update, got {res_settings.status_code}"
+
+
+
 
 
 

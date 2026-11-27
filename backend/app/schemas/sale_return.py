@@ -14,6 +14,8 @@ class ReturnItemRequest(BaseModel):
     quantity: Decimal = Field(..., gt=0, description="Quantity to return (<= remaining unrefunded quantity)")
     restock: bool = Field(default=True, description="True if item is returned to sellable stock; False if damaged/lost")
 
+    model_config = ConfigDict(extra="forbid")
+
 
 class SaleReturnCreate(BaseModel):
     """Payload to initiate a sale return / refund."""
@@ -23,6 +25,8 @@ class SaleReturnCreate(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=255, description="Reason for return")
     cash_session_id: Optional[int] = Field(default=None, description="Optional active cash session to deduct refund cash")
     items: List[ReturnItemRequest] = Field(..., min_length=1, max_length=100, description="Items being returned")
+
+    model_config = ConfigDict(extra="forbid")
 
     @field_validator("idempotency_key")
     @classmethod

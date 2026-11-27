@@ -21,6 +21,8 @@ class ReceivingCreate(BaseModel):
     notes: Optional[str] = Field(default=None, max_length=500, description="Optional receiving notes")
     idempotency_key: Optional[str] = Field(default=None, max_length=64, description="Optional idempotency key")
 
+    model_config = ConfigDict(extra="forbid")
+
     @model_validator(mode="before")
     @classmethod
     def populate_aliases(cls, data: Any) -> Any:
