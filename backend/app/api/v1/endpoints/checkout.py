@@ -7,7 +7,7 @@ import io
 from typing import List, Optional, Union
 from fastapi import APIRouter, HTTPException, Query, Response, status
 
-from app.api.deps import AuthenticatedCashier, DBSession
+from app.api.deps import AuthenticatedCashier, DBSession, RequireManager
 from app.core.retry import with_deadlock_retry
 from app.schemas.checkout import (
     CheckoutRequest,
@@ -53,11 +53,11 @@ async def checkout(
 @router.get(
     "/sales/export/csv",
     summary="Export Sales History to CSV",
-    description="Export historical sales for the current shop with line items and formula injection mitigation.",
+    description="Export historical sales for the current shop with line items and formula injection mitigation. Requires Manager or Owner role.",
 )
 async def export_sales_csv(
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
     start_date: Optional[datetime] = Query(default=None),
     end_date: Optional[datetime] = Query(default=None),
 ) -> Response:
@@ -184,4 +184,12 @@ async def get_sale(
     current_cashier: AuthenticatedCashier,
 ) -> SaleDetailResponse:
     service = CheckoutService(session)
-    return await service.get_sale(shop_id=current_cashier.shop_id, sale_id=sale_id)
+    res = await service.get_sale(shop_id=current_cashier.shop_id, sale_id=sale_id)
+    if current_cashier.role == "cashier":
+        res.total_cost = None
+        res.gross_profit = None
+        for item in res.items:
+            item.unit_cost_price_snapshot = None
+            item.line_cost = None
+            item.line_gross_profit = None
+    return res

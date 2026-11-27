@@ -37,11 +37,11 @@ def _sanitize_csv(val) -> str:
 @router.get(
     "/export/csv",
     summary="Export Products to CSV",
-    description="Export catalog products for the current shop with formula injection mitigation.",
+    description="Export catalog products for the current shop with formula injection mitigation. Requires Manager or Owner role.",
 )
 async def export_products_csv(
     session: DBSession,
-    current_cashier: AuthenticatedCashier,
+    current_cashier: RequireManager,
     is_active: Optional[bool] = Query(default=None),
 ) -> Response:
     service = ProductService(session)

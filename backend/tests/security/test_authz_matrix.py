@@ -445,6 +445,36 @@ async def test_authz_password_change_and_token_rotation(client, auth_matrix_setu
     assert res_new.status_code == 200
 
 
+@pytest.mark.asyncio
+async def test_authz_cost_and_profit_protection_from_cashiers(client, auth_matrix_setup):
+    """Cashiers must not access catalog or sales CSV exports, nor view profit in sale details."""
+    token_cashier = auth_matrix_setup["cashier"]
+    token_manager = auth_matrix_setup["manager"]
+
+    # 1. Product catalog CSV export must be 403 for cashier
+    res_prod_csv = await client.get("/api/v1/products/export/csv", headers=auth_header(token_cashier))
+    assert res_prod_csv.status_code == 403
+
+    # 2. Sales CSV export must be 403 for cashier
+    res_sale_csv = await client.get("/api/v1/sales/export/csv", headers=auth_header(token_cashier))
+    assert res_sale_csv.status_code == 403
+
+    # 3. Cashier viewing sale details gets masked profit and cost
+    res_cashier_sale = await client.get("/api/v1/sales/110001", headers=auth_header(token_cashier))
+    assert res_cashier_sale.status_code == 200
+    data_cashier = res_cashier_sale.json()
+    assert data_cashier.get("gross_profit") is None
+    assert data_cashier.get("total_cost") is None
+
+    # 4. Manager viewing sale details gets full cost and profit
+    res_manager_sale = await client.get("/api/v1/sales/110001", headers=auth_header(token_manager))
+    assert res_manager_sale.status_code == 200
+    data_manager = res_manager_sale.json()
+    assert data_manager.get("gross_profit") is not None
+    assert data_manager.get("total_cost") is not None
+
+
+
 
 
 
