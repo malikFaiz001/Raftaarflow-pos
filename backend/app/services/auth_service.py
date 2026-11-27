@@ -101,10 +101,10 @@ class AuthService:
         if cashier is None or not is_valid_pwd:
             lockout_max = settings.lockout_max_attempts
             # Progressive lockout: base delay starts at 15s, doubling on each subsequent failure
-            # up to settings.lockout_duration_seconds.
-            # 5th attempt: 15s; 6th: 30s; 7th: 60s; 8th: 120s; 9th: 240s; 10th+: up to lockout_duration_seconds
+            # up to a strict maximum of 15 minutes (900 seconds).
+            # 5th attempt: 15s; 6th: 30s; 7th: 60s; 8th: 120s; 9th: 240s; 10th+: up to 900s
             base_delay = 15
-            max_delay = settings.lockout_duration_seconds
+            max_delay = min(settings.lockout_duration_seconds, 900)
 
             if record is None:
                 record = LoginAttempt(
@@ -122,7 +122,7 @@ class AuthService:
 
             if record.failed_count >= lockout_max:
                 exponent = min(record.failed_count - lockout_max, 6)
-                delay_sec = min(base_delay * (2 ** exponent), max_delay)
+                delay_sec = min(base_delay * (2 ** exponent), max_delay, 900)
                 record.locked_until = now + timedelta(seconds=delay_sec)
                 await self.session.commit()
                 raise RateLimitException(

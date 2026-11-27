@@ -616,6 +616,24 @@ async def test_login_progressive_lockout(client, auth_matrix_setup):
     assert "15 seconds" in msg or "locked" in msg.lower()
     assert retry_sec == 15
 
+    # Simulate 20 subsequent failures: verify the progressive delay is strictly capped at 900 seconds (15 minutes)
+    admin_engine = create_async_engine(settings.database_admin_url, isolation_level="AUTOCOMMIT")
+    async with admin_engine.connect() as conn:
+        # Fast-forward failed_count to 20 and clear locked_until so the next attempt calculates lockout
+        await conn.execute(
+            text("UPDATE login_attempts SET failed_count = 20, locked_until = NULL WHERE username = 'cashier_alpha';")
+        )
+    await admin_engine.dispose()
+
+    res_capped = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "cashier_alpha", "password": "WrongPassCapped!"},
+    )
+    assert res_capped.status_code == 429
+    detail_capped = res_capped.json().get("detail", {})
+    retry_sec_capped = detail_capped.get("retry_after_seconds") if isinstance(detail_capped, dict) else None
+    assert retry_sec_capped == 900, f"Expected lockout to be strictly capped at 900 seconds, got {retry_sec_capped}"
+
 
 @pytest.mark.asyncio
 async def test_db_backed_registration_rate_limiting(client, auth_matrix_setup):
