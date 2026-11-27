@@ -64,6 +64,7 @@ scratch_*.*
 frontend/mobile/src/screens/gen_reg_1.py
 scratch/
 uploads/
+SECURITY_AUDIT.md
 
 # Bundler configuration, OS/editor noise, logs
 **/.bundle/

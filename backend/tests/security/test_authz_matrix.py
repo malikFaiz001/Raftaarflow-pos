@@ -1,0 +1,328 @@
+"""Comprehensive Authorization Matrix Test Suite.
+
+Tests endpoints across 5 principal contexts:
+1. Anonymous (Unauthenticated) -> HTTP 401 Unauthorized (or 200/201 if public)
+2. Cashier (Shop 1)           -> HTTP 403 if requires Manager/Owner, HTTP 200/201 if Cashier-allowed
+3. Manager (Shop 1)           -> HTTP 403 if requires Owner, HTTP 200/201 if Manager-allowed
+4. Owner (Shop 1)             -> HTTP 200/201 for all Shop 1 endpoints
+5. Cross-Shop Owner (Shop 2)  -> HTTP 404 for Shop 1 entities (IDOR protection) or returns isolated Shop 2 data
+"""
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from app.core.config import settings
+from app.core.security import create_access_token, hash_password
+from app.main import app
+
+
+@pytest.fixture
+async def client():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+
+
+@pytest.fixture
+async def auth_matrix_setup():
+    """Seed database with Shop 1 (Owner, Manager, Cashier) and Shop 2 (Owner) with sample data."""
+    admin_engine = create_async_engine(settings.database_admin_url, isolation_level="AUTOCOMMIT")
+    async with admin_engine.connect() as conn:
+        # Create Shop 1 and Shop 2
+        await conn.execute(
+            text(
+                "INSERT INTO shops (id, name, timezone, is_active) OVERRIDING SYSTEM VALUE "
+                "VALUES (11, 'Alpha Store', 'Asia/Karachi', TRUE), (22, 'Beta Store', 'Asia/Karachi', TRUE) "
+                "ON CONFLICT (id) DO NOTHING;"
+            )
+        )
+        pwd = hash_password("SecurePass123!")
+
+        # Create cashiers for Shop 1: Owner (111), Manager (112), Cashier (113)
+        # Create cashier for Shop 2: Owner (221)
+        await conn.execute(
+            text(
+                "INSERT INTO cashiers (id, shop_id, username, name, password_hash, role, is_active) OVERRIDING SYSTEM VALUE "
+                "VALUES "
+                "(111, 11, 'owner_alpha', 'Alice Owner', :pwd, 'owner', TRUE), "
+                "(112, 11, 'manager_alpha', 'Bob Manager', :pwd, 'manager', TRUE), "
+                "(113, 11, 'cashier_alpha', 'Charlie Cashier', :pwd, 'cashier', TRUE), "
+                "(221, 22, 'owner_beta', 'David Owner', :pwd, 'owner', TRUE) "
+                "ON CONFLICT (id) DO NOTHING;"
+            ),
+            {"pwd": pwd},
+        )
+
+        # Create sample category in Shop 1 (ID 1101) and Shop 2 (ID 2201)
+        await conn.execute(
+            text(
+                "INSERT INTO categories (id, shop_id, name) OVERRIDING SYSTEM VALUE "
+                "VALUES (1101, 11, 'Alpha Cat'), (2201, 22, 'Beta Cat') "
+                "ON CONFLICT (id) DO NOTHING;"
+            )
+        )
+
+        # Create sample product in Shop 1 (ID 11001) and Shop 2 (ID 22001)
+        await conn.execute(
+            text(
+                "INSERT INTO products (id, shop_id, name, sku, cost_price, sale_price, stock, min_stock, unit, is_active, category_id) "
+                "OVERRIDING SYSTEM VALUE VALUES "
+                "(11001, 11, 'Alpha Widget', 'SKU-A-01', 10.00, 20.00, 100.0, 5.0, 'Piece', TRUE, 1101), "
+                "(22001, 22, 'Beta Widget', 'SKU-B-01', 15.00, 30.00, 50.0, 2.0, 'Piece', TRUE, 2201) "
+                "ON CONFLICT (id) DO NOTHING;"
+            )
+        )
+
+        # Create sample sale in Shop 1 (ID 110001)
+        await conn.execute(
+            text(
+                "INSERT INTO sales (id, shop_id, cashier_id, sale_number, total_amount, items_count, total_cost, gross_profit, has_unknown_costs, payment_method, status, idempotency_key, payload_hash, cash_received, change_due) "
+                "OVERRIDING SYSTEM VALUE VALUES "
+                "(110001, 11, 111, 'SALE-ALPHA-110001', 20.00, 1, 10.00, 10.00, FALSE, 'cash', 'completed', 'key-alpha-110001', 'hash-alpha-110001', 20.00, 0.00) "
+                "ON CONFLICT (id) DO NOTHING;"
+            )
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO sale_items (id, shop_id, sale_id, product_id, item_name, quantity, unit_sale_price_snapshot, unit_cost_price_snapshot, cost_unknown, line_total, line_cost, line_gross_profit, is_custom) "
+                "OVERRIDING SYSTEM VALUE VALUES "
+                "(110001, 11, 110001, 11001, 'Alpha Widget', 1.0, 20.00, 10.00, FALSE, 20.00, 10.00, 10.00, FALSE) "
+                "ON CONFLICT (id) DO NOTHING;"
+            )
+        )
+
+        # Create sample receiving in Shop 1 (ID 110001)
+        await conn.execute(
+            text(
+                "INSERT INTO receiving_records (id, shop_id, product_id, quantity, unit_cost, total_cost, supplier_name) "
+                "OVERRIDING SYSTEM VALUE VALUES "
+                "(110001, 11, 11001, 10.0, 10.00, 100.00, 'Alpha Supplier') "
+                "ON CONFLICT (id) DO NOTHING;"
+            )
+        )
+
+    await admin_engine.dispose()
+
+    # Generate tokens
+    token_owner_a, _ = create_access_token({"sub": "111", "username": "owner_alpha", "shop_id": 11, "role": "owner"})
+    token_manager_a, _ = create_access_token({"sub": "112", "username": "manager_alpha", "shop_id": 11, "role": "manager"})
+    token_cashier_a, _ = create_access_token({"sub": "113", "username": "cashier_alpha", "shop_id": 11, "role": "cashier"})
+    token_owner_b, _ = create_access_token({"sub": "221", "username": "owner_beta", "shop_id": 22, "role": "owner"})
+
+    return {
+        "anon": None,
+        "cashier": token_cashier_a,
+        "manager": token_manager_a,
+        "owner": token_owner_a,
+        "cross_shop_owner": token_owner_b,
+    }
+
+
+def auth_header(token):
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+# ==============================================================================
+# 1. PUBLIC ENDPOINTS
+# ==============================================================================
+
+@pytest.mark.asyncio
+async def test_authz_public_endpoints(client, auth_matrix_setup):
+    for path in ["/health", "/ready", "/api/v1/health", "/api/v1/ready"]:
+        res = await client.get(path)
+        assert res.status_code == 200, f"Expected 200 on {path}, got {res.status_code}"
+
+
+# ==============================================================================
+# 2. OWNER-ONLY ENDPOINTS
+# ==============================================================================
+
+@pytest.mark.parametrize("role_key,expected_status", [
+    ("anon", 401),
+    ("cashier", 403),
+    ("manager", 403),
+    ("owner", 200),
+    ("cross_shop_owner", 200),
+])
+@pytest.mark.asyncio
+async def test_authz_admin_root(client, auth_matrix_setup, role_key, expected_status):
+    token = auth_matrix_setup[role_key]
+    res = await client.get("/admin", headers=auth_header(token))
+    assert res.status_code == expected_status
+    if expected_status == 200:
+        data = res.json()
+        assert data["status"] == "admin_granted"
+        if role_key == "owner":
+            assert data["shop_id"] == 11
+        elif role_key == "cross_shop_owner":
+            assert data["shop_id"] == 22
+
+
+@pytest.mark.parametrize("role_key,expected_status", [
+    ("anon", 401),
+    ("cashier", 403),
+    ("manager", 403),
+    ("owner", 200),
+    ("cross_shop_owner", 200),
+])
+@pytest.mark.asyncio
+async def test_authz_admin_check(client, auth_matrix_setup, role_key, expected_status):
+    token = auth_matrix_setup[role_key]
+    res = await client.get("/api/v1/auth/admin/check", headers=auth_header(token))
+    assert res.status_code == expected_status
+
+
+# ==============================================================================
+# 3. MANAGER/OWNER REQUIRED ENDPOINTS
+# ==============================================================================
+
+@pytest.mark.parametrize("role_key,expected_status", [
+    ("anon", 401),
+    ("cashier", 403),
+    ("manager", 200),
+    ("owner", 200),
+])
+@pytest.mark.asyncio
+async def test_authz_staff_list(client, auth_matrix_setup, role_key, expected_status):
+    token = auth_matrix_setup[role_key]
+    res = await client.get("/api/v1/auth/staff", headers=auth_header(token))
+    assert res.status_code == expected_status
+
+
+@pytest.mark.parametrize("role_key,expected_status", [
+    ("anon", 401),
+    ("cashier", 403),
+    ("manager", 200),
+    ("owner", 200),
+])
+@pytest.mark.asyncio
+async def test_authz_analysis(client, auth_matrix_setup, role_key, expected_status):
+    token = auth_matrix_setup[role_key]
+    res = await client.get("/api/v1/analysis", headers=auth_header(token))
+    assert res.status_code == expected_status
+
+
+@pytest.mark.parametrize("role_key,expected_status", [
+    ("anon", 401),
+    ("cashier", 403),
+    ("manager", 200),
+    ("owner", 200),
+])
+@pytest.mark.asyncio
+async def test_authz_receiving_list(client, auth_matrix_setup, role_key, expected_status):
+    token = auth_matrix_setup[role_key]
+    res = await client.get("/api/v1/receiving", headers=auth_header(token))
+    assert res.status_code == expected_status
+
+
+@pytest.mark.parametrize("role_key,expected_status", [
+    ("anon", 401),
+    ("cashier", 403),
+    ("manager", 200),
+    ("owner", 200),
+    ("cross_shop_owner", 200),
+])
+@pytest.mark.asyncio
+async def test_authz_settings_get(client, auth_matrix_setup, role_key, expected_status):
+    token = auth_matrix_setup[role_key]
+    res = await client.get("/api/v1/settings", headers=auth_header(token))
+    assert res.status_code == expected_status
+
+
+@pytest.mark.parametrize("role_key,expected_status", [
+    ("anon", 401),
+    ("cashier", 200),
+    ("manager", 200),
+    ("owner", 200),
+])
+@pytest.mark.asyncio
+async def test_authz_cash_sessions_history(client, auth_matrix_setup, role_key, expected_status):
+    token = auth_matrix_setup[role_key]
+    res = await client.get("/api/v1/cash-sessions", headers=auth_header(token))
+    assert res.status_code == expected_status
+
+
+# ==============================================================================
+# 4. CASHIER-ALLOWED ENDPOINTS
+# ==============================================================================
+
+@pytest.mark.parametrize("role_key,expected_status", [
+    ("anon", 401),
+    ("cashier", 200),
+    ("manager", 200),
+    ("owner", 200),
+])
+@pytest.mark.asyncio
+async def test_authz_get_me(client, auth_matrix_setup, role_key, expected_status):
+    token = auth_matrix_setup[role_key]
+    res = await client.get("/api/v1/auth/me", headers=auth_header(token))
+    assert res.status_code == expected_status
+
+
+@pytest.mark.parametrize("role_key,expected_status", [
+    ("anon", 401),
+    ("cashier", 200),
+    ("manager", 200),
+    ("owner", 200),
+])
+@pytest.mark.asyncio
+async def test_authz_products_list(client, auth_matrix_setup, role_key, expected_status):
+    token = auth_matrix_setup[role_key]
+    res = await client.get("/api/v1/products", headers=auth_header(token))
+    assert res.status_code == expected_status
+
+
+@pytest.mark.parametrize("role_key,expected_status", [
+    ("anon", 401),
+    ("cashier", 200),
+    ("manager", 200),
+    ("owner", 200),
+])
+@pytest.mark.asyncio
+async def test_authz_categories_list(client, auth_matrix_setup, role_key, expected_status):
+    token = auth_matrix_setup[role_key]
+    res = await client.get("/api/v1/categories", headers=auth_header(token))
+    assert res.status_code == expected_status
+
+
+@pytest.mark.parametrize("role_key,expected_status", [
+    ("anon", 401),
+    ("cashier", 200),
+    ("manager", 200),
+    ("owner", 200),
+])
+@pytest.mark.asyncio
+async def test_authz_cash_session_current(client, auth_matrix_setup, role_key, expected_status):
+    token = auth_matrix_setup[role_key]
+    res = await client.get("/api/v1/cash-sessions/current", headers=auth_header(token))
+    assert res.status_code == expected_status
+
+
+# ==============================================================================
+# 5. CROSS-TENANT IDOR VERIFICATION
+# ==============================================================================
+
+@pytest.mark.asyncio
+async def test_authz_cross_tenant_product_isolation(client, auth_matrix_setup):
+    token_shop2 = auth_matrix_setup["cross_shop_owner"]
+    # Shop 2 owner attempts to read Shop 1 product (11001)
+    res = await client.get("/api/v1/products/11001", headers=auth_header(token_shop2))
+    assert res.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_authz_cross_tenant_category_isolation(client, auth_matrix_setup):
+    token_shop2 = auth_matrix_setup["cross_shop_owner"]
+    # Shop 2 owner attempts to read Shop 1 category (1101)
+    res = await client.get("/api/v1/categories/1101", headers=auth_header(token_shop2))
+    assert res.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_authz_cross_tenant_sale_isolation(client, auth_matrix_setup):
+    token_shop2 = auth_matrix_setup["cross_shop_owner"]
+    # Shop 2 owner attempts to read Shop 1 sale (110001)
+    res = await client.get("/api/v1/sales/110001", headers=auth_header(token_shop2))
+    assert res.status_code == 404
