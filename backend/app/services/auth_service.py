@@ -271,6 +271,12 @@ class AuthService:
             self.session.add(shop)
             await self.session.flush()
 
+            # Set session variable for the newly registered shop context
+            await self.session.execute(
+                text("SELECT set_config('app.current_shop_id', :shop_id, true)"),
+                {"shop_id": str(shop.id)},
+            )
+
             # 2. Create cashier linked to shop as owner
             new_cashier = Cashier(
                 name=trimmed_name,
@@ -389,6 +395,12 @@ class AuthService:
         )
         self.session.add(shop)
         await self.session.flush()
+
+        # Set session variable for the newly registered shop context
+        await self.session.execute(
+            text("SELECT set_config('app.current_shop_id', :shop_id, true)"),
+            {"shop_id": str(shop.id)},
+        )
 
         pwd_hash = hash_password(password)
         first_cashier = Cashier(

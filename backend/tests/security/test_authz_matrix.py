@@ -681,3 +681,35 @@ async def test_logo_upload_decompression_bomb_rejected(client, auth_matrix_setup
     detail = res.json().get("detail", "")
     assert "4 megapixels" in detail or "exceeds" in detail.lower()
 
+
+@pytest.mark.asyncio
+async def test_postgres_row_level_security_enforcement(auth_matrix_setup):
+    """Verify that PostgreSQL Row-Level Security (RLS) strictly isolates tenants at the database engine level."""
+    from sqlalchemy.exc import DBAPIError
+
+    # Connect as runtime application user (lumapos_app)
+    app_engine = create_async_engine(settings.database_url)
+    async with app_engine.connect() as conn:
+        # 1. Unauthenticated query (no app.current_shop_id set): must return 0 rows
+        count_no_auth = await conn.scalar(text("SELECT COUNT(*) FROM products"))
+        assert count_no_auth == 0, f"Expected 0 rows without app.current_shop_id under RLS, got {count_no_auth}"
+
+        # 2. Authenticated for Shop 11: must return only Shop 11's products
+        await conn.execute(text("SELECT set_config('app.current_shop_id', '11', true)"))
+        shop11_count = await conn.scalar(text("SELECT COUNT(*) FROM products"))
+        assert shop11_count > 0, "Expected Shop 11 products to be visible under RLS"
+
+        # Verify Shop 22 products are completely invisible
+        shop22_visible = await conn.scalar(text("SELECT COUNT(*) FROM products WHERE shop_id = 22"))
+        assert shop22_visible == 0, "Shop 22 products must be invisible to Shop 11 under RLS"
+
+        # 3. Cross-tenant INSERT violation: Shop 11 attempting to insert row with shop_id = 22 must fail with RLS check violation
+        with pytest.raises(DBAPIError) as exc_info:
+            await conn.execute(
+                text("INSERT INTO categories (shop_id, name) VALUES (22, 'Illicit Category')")
+            )
+        assert "row-level security policy" in str(exc_info.value).lower()
+
+    await app_engine.dispose()
+
+
