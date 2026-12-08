@@ -1,4 +1,4 @@
-package com.lumapos
+package com.bitneka.raftaarflow
 
 import android.app.Application
 import com.facebook.react.PackageList
