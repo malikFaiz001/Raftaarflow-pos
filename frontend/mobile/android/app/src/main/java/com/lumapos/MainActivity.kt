@@ -1,4 +1,4 @@
-package com.lumapos
+package com.bitneka.raftaarflow
 
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
